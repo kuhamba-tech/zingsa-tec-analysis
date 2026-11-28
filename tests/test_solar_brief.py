@@ -10,6 +10,7 @@ from zgiis.space_weather.solar_brief import (
     recent_sun_events,
     monitor_region_rows,
     parse_daypre,
+    parse_daily_outlook,
     parse_forecast_outlook,
     solarham_images,
 )
@@ -40,6 +41,25 @@ positive polarity CH HSS influences.
 The geomagnetic field is likely to reach G1 (Minor) geomagnetic storm
 levels on 31 Oct-01 Nov due to influence from a positive polarity CH HSS.
 """
+
+
+def test_daily_outlook_keeps_noaa_forecast_days_aligned_across_new_year():
+    forecast = """:Issued: 2026 Dec 31 1230 UTC
+NOAA Kp index breakdown Dec 31-Jan 02 2026
+
+             Dec 31       Jan 01       Jan 02
+00-03UT       4.00         2.33         1.67
+03-06UT       2.67         5.00         2.00
+S1 or greater    1%      2%      3%
+R1-R2            5%     15%     25%
+R3 or greater    1%      5%     10%
+"""
+    days = parse_daily_outlook(forecast.replace("\n", "\r\n"))
+    assert [day["date"] for day in days] == ["2026-12-31", "2027-01-01", "2027-01-02"]
+    assert days[1] == {
+        "date": "2027-01-01", "max_kp": 5.0, "s1_percent": 2,
+        "r1_r2_percent": 15, "r3_percent": 5,
+    }
 
 
 def test_region_chances_sum_to_the_posted_c_flaring_figure():

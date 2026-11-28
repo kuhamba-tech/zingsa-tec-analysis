@@ -183,6 +183,14 @@ class SolarMonitorRegion(BaseModel):
     flare_yesterday: str | None = None
 
 
+class SolarBriefOutlookDay(BaseModel):
+    date: str
+    max_kp: float | None = None
+    r1_r2_percent: int | None = None
+    r3_percent: int | None = None
+    s1_percent: int | None = None
+
+
 class SolarBriefResponse(BaseModel):
     mode: str = "unavailable"
     issued: str | None = None
@@ -208,6 +216,7 @@ class SolarBriefResponse(BaseModel):
     expected_kp_scale: str | None = None
     expected_kp_window: str | None = None
     storm_window: str | None = None
+    daily_outlook: list[SolarBriefOutlookDay] = Field(default_factory=list)
     spotted_region_count: int | None = None
     plage_count: int | None = None
     monitor_issued: str | None = None

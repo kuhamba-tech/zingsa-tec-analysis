@@ -104,6 +104,44 @@ def parse_daypre(text: str) -> dict[str, Any]:
     }
 
 
+def parse_daily_outlook(text: str) -> list[dict[str, Any]]:
+    """Read daily values from NOAA's 3-Day Forecast tables."""
+    text = text.replace("\r\n", "\n")
+    issued = re.search(r"^:Issued:\s*(\d{4} [A-Za-z]{3} \d{1,2})", text, re.MULTILINE)
+    header = re.search(r"^NOAA Kp index breakdown[^\n]*\n(?:[ \t]*\n)*([^\n]+)", text, re.MULTILINE)
+    if not issued or not header:
+        return []
+    dates = []
+    try:
+        issued_day = datetime.strptime(issued[1], "%Y %b %d").date()
+        for month_day in re.findall(r"[A-Za-z]{3}\s+\d{1,2}", header[1]):
+            day = datetime.strptime(f"{issued_day.year} {month_day}", "%Y %b %d").date()
+            if day < issued_day - timedelta(days=180):
+                day = day.replace(year=day.year + 1)
+            dates.append(day.isoformat())
+    except ValueError:
+        return []
+    if len(dates) != 3:
+        return []
+
+    kp_value = r"(\d(?:\.\d+)?)"
+    kp_rows = re.findall(rf"^\d{{2}}-\d{{2}}UT\s+{kp_value}\s+{kp_value}\s+{kp_value}[ \t]*$", text, re.MULTILINE)
+    fields = {"s1_percent": "S1 or greater", "r1_r2_percent": "R1-R2", "r3_percent": "R3 or greater"}
+    probabilities = {}
+    for key, label in fields.items():
+        match = re.search(rf"^{label}\s+(\d+)%\s+(\d+)%\s+(\d+)%[ \t]*$", text, re.MULTILINE)
+        if match:
+            probabilities[key] = [int(value) for value in match.groups()]
+    return [
+        {
+            "date": day,
+            "max_kp": max((float(row[index]) for row in kp_rows), default=None),
+            **{key: values[index] for key, values in probabilities.items()},
+        }
+        for index, day in enumerate(dates)
+    ]
+
+
 def parse_forecast_outlook(forecast_text: str, discussion_text: str) -> dict[str, Any]:
     """Structured forecast facts. The wording is written by the page, not copied."""
     expected_kp = None
@@ -137,6 +175,7 @@ def parse_forecast_outlook(forecast_text: str, discussion_text: str) -> dict[str
         "expected_kp_scale": expected_scale or storm_scale,
         "expected_kp_window": expected_window,
         "storm_window": storm_window,
+        "daily_outlook": parse_daily_outlook(forecast_text),
     }
 
 

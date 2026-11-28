@@ -25,6 +25,7 @@ import ClickableMetricGrid from "@/components/spaceWeather/ClickableMetricGrid";
 import DeferredMount from "@/components/spaceWeather/DeferredMount";
 import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 const StormAnalysis = dynamic(() => import("@/components/spaceWeather/StormAnalysis"), { ssr: false });
+const SpaceWeatherNews = dynamic(() => import("@/components/spaceWeather/SpaceWeatherNews"), { ssr: false });
 const EquatorialElectricFieldChart = dynamic(
   () => import("@/components/spaceWeather/EquatorialElectricFieldChart"),
   { ssr: false, loading: () => sectionFallback },
@@ -491,6 +492,10 @@ export default function SpaceWeatherClient({
     try {
       const params = new URLSearchParams(window.location.search);
       const raw = (params.get("tab") || "").toLowerCase();
+      if (raw === "news") {
+        setTab(4);
+        return;
+      }
       if (raw === "analysis" || raw === "4") {
         setTab(3);
         return;
@@ -1251,7 +1256,7 @@ export default function SpaceWeatherClient({
 
       {/* ── Tabs ── */}
       <div className="tabs sw-space-tabs" role="tablist" aria-label="Space weather views" suppressHydrationWarning>
-        {["Live Metric Timelines", "Solar Activity", "Zimbabwe Ionospheric Response", "Analysis"].map((t, i) => (
+        {["Live Metric Timelines", "Solar Activity", "Zimbabwe Ionospheric Response", "Analysis", "Space Weather News"].map((t, i) => (
           <button
             key={t}
             type="button"
@@ -1268,6 +1273,8 @@ export default function SpaceWeatherClient({
           </button>
         ))}
       </div>
+
+      {tab === 4 && <SpaceWeatherNews solar={sa} />}
 
       {/* ── Tab 0: Timelines ── */}
       {tab === 3 && (

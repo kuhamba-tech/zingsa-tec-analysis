@@ -468,6 +468,13 @@ export type SolarBriefResponse = {
   expected_kp_scale: string | null;
   expected_kp_window: string | null;
   storm_window: string | null;
+  daily_outlook?: {
+    date: string;
+    max_kp: number | null;
+    r1_r2_percent: number | null;
+    r3_percent: number | null;
+    s1_percent: number | null;
+  }[];
   spotted_region_count: number | null;
   plage_count: number | null;
   monitor_issued: string | null;
