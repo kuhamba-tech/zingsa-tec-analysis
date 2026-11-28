@@ -179,6 +179,32 @@ def parse_forecast_outlook(forecast_text: str, discussion_text: str) -> dict[str
     }
 
 
+def load_daily_outlook() -> list[dict[str, Any]]:
+    """Load the forecast without waiting for the other solar brief feeds."""
+    import requests
+
+    from .source_cache import read_source, write_source
+
+    source = "noaa-daily-outlook"
+    fresh = read_source(source, FORECAST_URL, 300)
+    if fresh:
+        return parse_daily_outlook(fresh.decode("utf-8", errors="replace"))
+    days: list[dict[str, Any]] = []
+    try:
+        response = requests.get(FORECAST_URL, timeout=(4, 10))
+        response.raise_for_status()
+        days = parse_daily_outlook(response.text)
+        if any(day["max_kp"] is not None for day in days):
+            write_source(source, FORECAST_URL, response.content)
+            return days
+    except requests.RequestException:
+        pass
+    cached = read_source(source, FORECAST_URL, 86_400)
+    if cached:
+        return parse_daily_outlook(cached.decode("utf-8", errors="replace"))
+    return days
+
+
 def flare_day_label(c_count: int, m_count: int, x_count: int) -> str:
     parts: list[str] = []
     if c_count:

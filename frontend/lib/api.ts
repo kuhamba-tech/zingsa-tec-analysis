@@ -443,6 +443,14 @@ export type SolarMonitorRegion = {
   flare_yesterday: string | null;
 };
 
+export type SolarBriefOutlookDay = {
+  date: string;
+  max_kp: number | null;
+  r1_r2_percent: number | null;
+  r3_percent: number | null;
+  s1_percent: number | null;
+};
+
 export type SolarBriefResponse = {
   mode: string;
   issued: string | null;
@@ -468,13 +476,7 @@ export type SolarBriefResponse = {
   expected_kp_scale: string | null;
   expected_kp_window: string | null;
   storm_window: string | null;
-  daily_outlook?: {
-    date: string;
-    max_kp: number | null;
-    r1_r2_percent: number | null;
-    r3_percent: number | null;
-    s1_percent: number | null;
-  }[];
+  daily_outlook?: SolarBriefOutlookDay[];
   spotted_region_count: number | null;
   plage_count: number | null;
   monitor_issued: string | null;
@@ -487,6 +489,11 @@ export type SolarBriefResponse = {
 
 export const getSolarBrief = (forceRefresh = false) =>
   get<SolarBriefResponse>("/space-weather/solar-brief", { _ts: Date.now(), ...(forceRefresh ? { force_refresh: "true" } : {}) }, 70_000);
+
+export const getDailyOutlook = () =>
+  dedupeGet("space-weather/daily-outlook", () =>
+    get<SolarBriefOutlookDay[]>("/space-weather/daily-outlook", undefined, 20_000),
+  );
 
 export const getSolarActivity = (forceRefresh = false, requireNetwork = false) => {
   const cached = peekSolarActivity();

@@ -1,0 +1,147 @@
+.outlook {
+  display: grid;
+  gap: 1rem;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.header h3, .forecastBand h4, .forecastBand p, .source {
+  margin: 0;
+}
+
+.header span, .source, .forecastBand p {
+  font-size: .84rem;
+}
+
+.forecastBand {
+  --accent: #6ee7e0;
+  --scene: url("/images/space-weather-sun-earth.webp");
+  display: grid;
+  gap: .85rem;
+  border: 1px solid #29445b;
+  border-radius: .9rem;
+  padding: clamp(.65rem, 2vw, 1.15rem);
+  color: #f4f9ff;
+  background: linear-gradient(106deg, #071323 16%, #071323d9 52%, #071323b8), var(--scene) center 42% / cover;
+}
+
+.radio {
+  --accent: #ffce75;
+  --scene: url("/images/sun-earth-realistic.webp");
+}
+
+.radiation {
+  --accent: #bdb2ff;
+  --scene: url("/images/solar-proton-event.jpg");
+}
+
+.forecastBand h4 {
+  font-size: clamp(1rem, 2vw, 1.3rem);
+}
+
+.forecastBand a {
+  color: var(--accent);
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(.3rem, 1vw, .8rem);
+}
+
+.day {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: .35rem;
+  min-width: 0;
+  padding: .7rem .25rem;
+  border: 1px solid #bfd5f132;
+  border-top: 2px solid var(--accent);
+  border-radius: .65rem;
+  background: #0b1b30e8;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.day time {
+  display: grid;
+  gap: .15rem;
+  font-size: clamp(.72rem, 1.6vw, 1rem);
+}
+
+.day time span, .day > span, .day dt {
+  color: #c3d3e5;
+  font-size: .78rem;
+}
+
+.day dl, .day dd {
+  margin: 0;
+}
+
+.day dl {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem .85rem;
+}
+
+.day dd {
+  color: var(--accent);
+  font-size: clamp(.86rem, 2vw, 1.35rem);
+  font-weight: 750;
+}
+
+.icon {
+  position: relative;
+  width: 3rem;
+  height: 2.5rem;
+  margin: .25rem auto;
+  color: var(--accent);
+}
+
+.icon i {
+  display: block;
+  position: absolute;
+}
+
+.magnetic i {
+  inset: .31rem .65rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+
+.magnetic i:nth-child(2) { transform: rotate(48deg) scaleX(1.6); }
+.magnetic i:nth-child(3) { transform: rotate(-48deg) scaleX(1.6); }
+
+.solar i:first-child {
+  inset: .66rem 1rem;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 1rem currentColor;
+}
+
+.solar i:nth-child(2), .solar i:nth-child(3) {
+  inset: .28rem .63rem;
+  border: 1px dashed currentColor;
+  border-radius: 50%;
+}
+
+.solar i:nth-child(3) { inset: .05rem .4rem; opacity: .5; }
+
+.particles i {
+  inset: .88rem .45rem auto;
+  height: .18rem;
+  border-radius: 1rem;
+  background: linear-gradient(90deg, transparent, currentColor);
+  transform: rotate(-31deg);
+}
+
+.particles i:nth-child(2) { translate: .23rem .5rem; }
+.particles i:nth-child(3) { translate: .46rem 1rem; }

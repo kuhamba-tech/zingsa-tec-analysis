@@ -29,6 +29,7 @@ from backend.schemas import (
     StormDaysResponse,
     SolarActivityFull,
     SolarCycleIndicesResponse,
+    SolarBriefOutlookDay,
     SolarBriefResponse,
     SolarDiskResponse,
     SolarWindDetail,
@@ -1019,6 +1020,13 @@ def goes_proton_archive(start: date, end: date, _=Depends(require_api_key)):
     if not 0 <= (end - start).days < 30:
         raise HTTPException(status_code=422, detail="Select up to 30 UTC days per request.")
     return get_proton_archive(start, end)
+
+
+@router.get("/daily-outlook", response_model=list[SolarBriefOutlookDay])
+def daily_outlook(_=Depends(require_api_key)):
+    from zgiis.space_weather.solar_brief import load_daily_outlook
+
+    return load_daily_outlook()
 
 
 @router.get("/solar-brief", response_model=SolarBriefResponse)

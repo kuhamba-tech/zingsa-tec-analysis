@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getHeliosphericMonitor, getSolarBrief, getTimelines } from "@/lib/api";
+import { getDailyOutlook, getHeliosphericMonitor, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
+import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
 const FORECAST = "https://www.swpc.noaa.gov/products/3-day-forecast";
@@ -17,6 +18,59 @@ const number = (value: number) => value !== 0 && (Math.abs(value) < 0.01 || Math
   ? value.toExponential(2)
   : value.toLocaleString("en", { maximumFractionDigits: 2 });
 const probability = (value: number | null) => value == null ? "Unavailable" : `${value}%`;
+const dayLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
+
+function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]; now: number; loading: boolean }) {
+  const today = now ? utc(now).slice(0, 10) : "";
+  const currentDays = days.filter(day => day.date >= today);
+  const displayDays = currentDays.length || !now ? currentDays : Array.from({ length: 3 }, (_, offset) => ({
+    date: utc(Date.parse(today) + offset * 24 * HOUR).slice(0, 10),
+    max_kp: null, r1_r2_percent: null, r3_percent: null, s1_percent: null,
+  }));
+  const topics = [
+    { id: "geomagnetic", label: "Geomagnetic and aurora outlook", icon: "magnetic" },
+    { id: "radio", label: "Dayside radio blackout outlook", icon: "solar" },
+    { id: "radiation", label: "Solar radiation storm outlook", icon: "particles" },
+  ] as const;
+
+  return <section className={`card ${styles.outlook}`} aria-label="NOAA three-day outlook">
+    <header className={styles.header}>
+      <h3>NOAA three-day outlook</h3>
+      <span>Forecast dates in UTC</span>
+    </header>
+    {!currentDays.length && <p role="status">{loading ? "Loading the NOAA outlook…" : "Current NOAA forecast values are temporarily unavailable."}</p>}
+    {topics.map(topic => <section key={topic.id} className={`${styles.forecastBand} ${styles[topic.id]}`}>
+      <h4>{topic.label}</h4>
+      <div className={styles.days}>
+        {displayDays.map(day => {
+          const date = new Date(day.date);
+          const scale = noaaGScaleFromKp(day.max_kp);
+          return <article className={styles.day} key={day.date}>
+            <time dateTime={day.date}>
+              <strong>{weekday.format(date)}</strong>
+              <span>{dayLabel.format(date)}</span>
+            </time>
+            <div className={`${styles.icon} ${styles[topic.icon]}`} aria-hidden="true"><i /><i /><i /></div>
+            {topic.id === "geomagnetic" && <>
+              <strong style={{ color: scale.color }}>{scale.display}</strong>
+              <span>Peak Kp {day.max_kp == null ? "unavailable" : formatKpDisplay(day.max_kp)}</span>
+            </>}
+            {topic.id === "radio" && <dl>
+              <div><dt>R1–R2</dt><dd>{probability(day.r1_r2_percent)}</dd></div>
+              <div><dt>R3+</dt><dd>{probability(day.r3_percent)}</dd></div>
+            </dl>}
+            {topic.id === "radiation" && <dl>
+              <div><dt>S1+</dt><dd>{probability(day.s1_percent)}</dd></div>
+            </dl>}
+          </article>;
+        })}
+      </div>
+      {topic.id === "geomagnetic" && <p><a href={AURORA}>NOAA short-term aurora viewing maps</a></p>}
+    </section>)}
+    <p className={styles.source}><a href={FORECAST}>NOAA forecast bulletin</a></p>
+  </section>;
+}
 
 type Series = { times: string[]; epoch_ms?: (number | null)[] };
 
@@ -39,7 +93,7 @@ function hourReading(series: Series | undefined, values: (number | null)[] | und
 export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null }) {
   const [now, setNow] = useState(0);
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
-  const [brief, setBrief] = useState<Awaited<ReturnType<typeof getSolarBrief>> | null>(null);
+  const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
   const [timelines, setTimelines] = useState<Awaited<ReturnType<typeof getTimelines>> | null>(null);
   const [loadingOutlook, setLoadingOutlook] = useState(true);
 
@@ -50,7 +104,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
       setNow(Date.now());
       await Promise.allSettled([
         getHeliosphericMonitor().then(data => { if (active) setMonitor(data); }),
-        getSolarBrief().then(data => { if (active) setBrief(data); })
+        getDailyOutlook().then(days => { if (active && days.length) setOutlook(days); })
           .finally(() => { if (active) setLoadingOutlook(false); }),
         getTimelines(168).then(data => { if (active) setTimelines(data); }),
       ]);
@@ -88,7 +142,6 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
     const peak = readFlarePeak(row, true);
     return peak && peak.peakMs > now - HOUR && peak.peakMs <= now ? [peak] : [];
   }).sort((a, b) => b.peakMs - a.peakMs);
-  const outlook = brief?.daily_outlook?.filter(day => day.date >= new Date(now).toISOString().slice(0, 10)) ?? [];
 
   return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
     <section className="card">
@@ -118,26 +171,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
       <p className="sw-supporting-text">Change compares the first and last available sample in the hour. Sources include NOAA SWPC, Kyoto Dst, NASA DONKI and ZINGSA CORS.</p>
     </section>
 
-    <section className="card">
-      <h3>NOAA three-day outlook</h3>
-      <div style={{ display: "grid", gap: ".75rem", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 205px), 1fr))" }}>
-        {outlook.map(day => {
-          const scale = noaaGScaleFromKp(day.max_kp);
-          return <article className="card" key={day.date}>
-            <h4><time dateTime={day.date}>{day.date} UTC</time></h4>
-            <p style={{ color: scale.color }}><strong>{scale.display}</strong> · maximum Kp {day.max_kp == null ? "unavailable" : formatKpDisplay(day.max_kp)}</p>
-            <dl>
-              <dt>Dayside radio blackout · R1–R2 / R3+</dt>
-              <dd>{probability(day.r1_r2_percent)} / {probability(day.r3_percent)}</dd>
-              <dt>Solar radiation storm · S1+</dt>
-              <dd>{probability(day.s1_percent)}</dd>
-            </dl>
-          </article>;
-        })}
-      </div>
-      {!outlook.length && <p role="status">{loadingOutlook ? "Loading the NOAA outlook…" : "No current three-day forecast is available from the feed."}</p>}
-      <p><a href={FORECAST}>NOAA forecast bulletin</a> · <a href={AURORA}>NOAA aurora maps and short-term outlook</a></p>
-    </section>
+    <ForecastGraphics days={outlook} now={now} loading={loadingOutlook} />
 
     <ScientificSpaceWeatherUpdates solar={solar} />
   </div>;
