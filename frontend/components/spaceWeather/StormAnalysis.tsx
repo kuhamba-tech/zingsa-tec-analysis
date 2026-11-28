@@ -14,7 +14,7 @@ import { startVisiblePolling } from "@/lib/visiblePolling";
 import { runMeanVtecEkf } from "@/lib/meanVtecEkf";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
-import { latBandDiurnalTimeline, ZIMBABWE_LAT_BANDS } from "@/lib/zimbabweLatBands";
+import { latBandDiurnalTimeline, utcDaysInStationSeries, ZIMBABWE_LAT_BANDS, type ZimbabweLatBandId } from "@/lib/zimbabweLatBands";
 import AnalysisSolarDisk from "./AnalysisSolarDisk";
 import SolarActivityLevels from "./SolarActivityLevels";
 import flareTable from "./FlareActivityTable.module.css";
@@ -828,28 +828,125 @@ const GopiAnalysisChart = memo(function GopiAnalysisChart({ rows, domain, loadin
   loading: boolean;
   pick: (time: number) => void;
 }) {
-  const { min, max } = domain;
+  const [dayChoice, setDayChoice] = useState("all");
+  const [region, setRegion] = useState<"all" | ZimbabweLatBandId>("all");
+  const startDay = new Date(domain.min).toISOString().slice(0, 10);
+  const endDay = new Date(domain.max - 1).toISOString().slice(0, 10);
+  const availableDays = useMemo(
+    () => utcDaysInStationSeries(rows).filter(day => day >= startDay && day <= endDay),
+    [rows, startDay, endDay],
+  );
+  const selectedDay = dayChoice !== "all" && dayChoice >= startDay && dayChoice <= endDay ? dayChoice : null;
+  const visibleDomain = useMemo(() => {
+    if (!selectedDay) return domain;
+    const min = Date.parse(`${selectedDay}T00:00:00Z`);
+    return { min, max: min + 86_400_000 };
+  }, [domain, selectedDay]);
+  const { min, max } = visibleDomain;
   const timeline = useMemo(() => latBandDiurnalTimeline(rows, min, max), [rows, min, max]);
   const times = useMemo(() => timeline.map(point => point.time), [timeline]);
   const labels = useMemo(() => times.map(time => new Date(time).toISOString()), [times]);
-  const datasets = useMemo(() => ZIMBABWE_LAT_BANDS.map(band => ({
+  const bands = region === "all" ? ZIMBABWE_LAT_BANDS : ZIMBABWE_LAT_BANDS.filter(band => band.id === region);
+  const datasets = useMemo(() => bands.map(band => ({
     label: band.label,
     color: band.color,
     data: timeline.map(point => point.values[band.id]),
     spanGaps: false,
     tension: 0.25,
-  })), [timeline]);
+  })), [bands, timeline]);
   const hasData = datasets.some(dataset => dataset.data.some(value => value != null));
+  const dayIndex = selectedDay ? availableDays.indexOf(selectedDay) : -1;
+  const today = new Date().toISOString().slice(0, 10);
+  const dayLabel = (day: string) => {
+    if (day === today) return "Today";
+    return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
+      day: "2-digit",
+      month: "short",
+      timeZone: "UTC",
+    });
+  };
 
   return <section className="card" aria-label="Measured GOPI TEC by Zimbabwe latitude band" style={{ marginBottom: "1.25rem" }}>
     <h3>ZINGSA TEC comparison — GOPI</h3>
     <p style={{ fontSize: ".8rem" }}>
       Measured hourly VTEC from Zimbabwe CORS stations · {new Date(min).toISOString().slice(0, 10)} to {new Date(max - 1).toISOString().slice(0, 10)} UTC.
     </p>
+    <div className="station-vtec-plots-controls" style={{ marginBottom: ".75rem" }}>
+      <div className="station-vtec-day-filters" role="group" aria-label="GOPI TEC UTC day">
+        <label className="regional-tec-date-picker">
+          Day (UTC)
+          <input
+            type="date"
+            aria-label="Select GOPI TEC observation day in UTC"
+            value={selectedDay ?? endDay}
+            min={startDay}
+            max={endDay}
+            onChange={event => {
+              const day = event.currentTarget.value;
+              if (day && day >= startDay && day <= endDay) setDayChoice(day);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className={selectedDay == null ? "active" : ""}
+          onClick={() => setDayChoice("all")}
+        >
+          All days
+        </button>
+        <button
+          type="button"
+          disabled={dayIndex <= 0}
+          onClick={() => {
+            if (dayIndex > 0) setDayChoice(availableDays[dayIndex - 1]);
+          }}
+        >
+          Previous day
+        </button>
+        {availableDays.map(day => (
+          <button
+            key={day}
+            type="button"
+            className={selectedDay === day ? "active" : ""}
+            title={`${day} UTC`}
+            onClick={() => setDayChoice(day)}
+          >
+            {dayLabel(day)}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={dayIndex < 0 || dayIndex >= availableDays.length - 1}
+          onClick={() => {
+            if (dayIndex >= 0 && dayIndex < availableDays.length - 1) setDayChoice(availableDays[dayIndex + 1]);
+          }}
+        >
+          Next day
+        </button>
+      </div>
+      <div className="station-vtec-hour-filters" role="group" aria-label="GOPI TEC Zimbabwe region">
+        {[
+          { id: "all" as const, label: "All regions" },
+          { id: "northern" as const, label: "North" },
+          { id: "central" as const, label: "Central" },
+          { id: "southern" as const, label: "South" },
+        ].map(choice => (
+          <button
+            key={choice.id}
+            type="button"
+            className={region === choice.id ? "active" : ""}
+            aria-pressed={region === choice.id}
+            onClick={() => setRegion(choice.id)}
+          >
+            {choice.label}
+          </button>
+        ))}
+      </div>
+    </div>
     {!hasData && <p role="status">{loading ? "Loading measured GOPI station VTEC…" : "No measured GOPI station VTEC for this window."}</p>}
     <LineChart labels={labels} xValues={times} epochMs={times} datasets={datasets}
       yLabel="VTEC (TECU)" yAxisWidth={80} height={300} yMin={0} ySuggestedMax={45}
-      pointRadius={max - min <= 86_400_000 ? 4 : 0} preserveSamples onPickTime={pick} {...utcTimeAxisProps(domain)} />
+      pointRadius={max - min <= 86_400_000 ? 4 : 0} preserveSamples onPickTime={pick} {...utcTimeAxisProps(visibleDomain)} />
   </section>;
 });
 
