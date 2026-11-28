@@ -38,7 +38,7 @@ export function scientificSnapshot(solar: SolarActivityFull | null, now: number)
       reading: xray
         ? `Latest flux ${solar.flux!.toExponential(2)} W/m², class ${solar.flare_class}.`
         : "No fresh GOES sample in the last 20 minutes.",
-      meaning: "This card is the Sun's soft X-ray brightness at one sample time. It is the flare level seen on the sunlit side of Earth.",
+      meaning: "Soft X-ray brightness is the flare level measured on the sunlit side of Earth.",
       explanation: xray
         ? `GOES currently measures ${flareLevel || "soft X-ray emission"}. ${/^[MX]/.test(flareLevel)
           ? "This level can cause HF radio absorption on the sunlit side of Earth."
@@ -53,7 +53,7 @@ export function scientificSnapshot(solar: SolarActivityFull | null, now: number)
       reading: plasma && measured(wind?.speed)
         ? `Speed ${wind.speed.toFixed(0)} km/s${measured(wind.density) ? `; proton density ${wind.density.toFixed(1)} cm⁻³` : ""}${measured(wind.temperature) ? `; temperature ${wind.temperature.toExponential(2)} K` : ""}.`
         : "No fresh solar-wind plasma sample in the last 20 minutes.",
-      meaning: "This card is the solar wind measured upstream of Earth, before it reaches the magnetosphere.",
+      meaning: "The solar wind is measured upstream of Earth, before it reaches the magnetosphere.",
       explanation: speedBand && measured(wind?.speed)
         ? `Solar-wind speed is ${speedBand.label.toLowerCase()} at ${wind.speed.toFixed(0)} km/s. ${coupling}`
         : "Current solar-wind speed conditions are unavailable while the plasma feed has no fresh measurement.",
@@ -65,7 +65,7 @@ export function scientificSnapshot(solar: SolarActivityFull | null, now: number)
       reading: mag && measured(wind?.bz)
         ? `Bz ${wind.bz.toFixed(1)} nT${measured(wind.bt) ? `; Bt ${wind.bt.toFixed(1)} nT` : ""}.${measured(wind.southward_duration_minutes) ? ` Continuous southward duration ${wind.southward_duration_minutes} min.` : " Southward duration awaits a continuous Bz series."}`
         : "No fresh IMF sample in the last 20 minutes.",
-      meaning: "This card is Bz, the north–south part of the interplanetary field. Southward Bz is the direction that couples the solar wind to Earth's field.",
+      meaning: "Bz is the north–south part of the interplanetary field. Southward Bz couples the solar wind to Earth's magnetic field.",
       explanation: bz == null
         ? "Current magnetic coupling conditions are unavailable while the IMF feed has no fresh measurement."
         : `${coupling}${bz < 0 && measured(wind?.southward_duration_minutes) && wind.southward_duration_minutes > 0

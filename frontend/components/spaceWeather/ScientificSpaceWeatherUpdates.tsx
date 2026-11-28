@@ -113,8 +113,8 @@ export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarA
       meta={<span className={styles.badge}>Automatically assembled</span>}
     />
     <p className={styles.kicker}>Research briefing · Sun → solar wind → geospace → Zimbabwe</p>
-    <p>Each card keeps the bureau fields (code, serial, issue time, validity, scale) and then states what the product means for Zimbabwe TEC and S4.</p>
-    <p className={styles.meta}>Brief assembled: {now ? utcLabel(new Date(now).toISOString()) : "Preparing…"}. Instrument sample times appear on each card.</p>
+    <p>Measurements and bureau fields are followed directly by their meaning for Zimbabwe TEC and S4.</p>
+    <p className={styles.meta}>Brief assembled: {now ? utcLabel(new Date(now).toISOString()) : "Preparing…"}. Every measurement includes its instrument sample time.</p>
     <div className={styles.grid}>{snapshots.map(s=><article className={styles.observation} key={s.title}>
       <div className={styles.cardTop}>
         <span className={styles.tag}>Observation</span>
@@ -155,7 +155,7 @@ export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarA
         <p>{row.reading.meaning}</p>
         <h4>Scientific explanation</h4>
         <p>{row.reading.explanation}</p>
-      </article>)}</div> : <p>No NOAA bulletins in this response. The instrument cards above still show the latest samples.</p>}
+      </article>)}</div> : <p>No NOAA bulletins are included in this response. The instrument observations above show the latest samples.</p>}
       {bulletins.length > shown.length ? <p className={styles.meta}>{`${bulletins.length - shown.length} earlier ${bulletins.length - shown.length === 1 ? "bulletin is" : "bulletins are"} on the alerts page.`}</p> : null}
       <p className={styles.links}>
         <Link href="/storm-watch/">Open the full alerts page</Link>
