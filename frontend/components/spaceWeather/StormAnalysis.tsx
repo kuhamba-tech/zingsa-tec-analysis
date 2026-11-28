@@ -14,6 +14,7 @@ import { startVisiblePolling } from "@/lib/visiblePolling";
 import { runMeanVtecEkf } from "@/lib/meanVtecEkf";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
+import { latBandDiurnalTimeline, ZIMBABWE_LAT_BANDS } from "@/lib/zimbabweLatBands";
 import AnalysisSolarDisk from "./AnalysisSolarDisk";
 import SolarActivityLevels from "./SolarActivityLevels";
 import flareTable from "./FlareActivityTable.module.css";
@@ -94,7 +95,6 @@ const HeliosphericKpBars = dynamic(() => import("@/components/spaceWeather/Helio
 const DstKpOverview = dynamic(() => import("@/components/spaceWeather/ZimbabweIonoResponseFigures"), { ssr: false });
 const DstPressureComparison = dynamic(() => import("@/components/spaceWeather/DstPressureComparison"), { ssr: false });
 const ZimbabweMeanDiurnalTec = dynamic(() => import("@/components/charts/ZimbabweMeanDiurnalTec"), { ssr: false });
-const ZimbabweLatBandTecCharts = dynamic(() => import("./ZimbabweLatBandTecCharts"), { ssr: false });
 const PROTON_COLORS: Record<string, string> = {
   ">=10 MeV": "#38bdf8",
   ">=50 MeV": "#a78bfa",
@@ -773,9 +773,7 @@ export default function StormAnalysis({
           <SwarmZimbabwePasses day={new Date(selectedTime).toISOString().slice(0, 10)} />
           <EquatorialElectricFieldChart key={`${domain.min}/${domain.max}`}
             domain={domain} selectedTime={selectedTime} pick={pick} reportArea={plotLayout.reporters.electricField} />
-          <section aria-label="Measured GOPI TEC by Zimbabwe latitude band" style={{ marginBottom: "1.25rem" }}>
-            <ZimbabweLatBandTecCharts gopiOnly />
-          </section>
+          <GopiAnalysisChart rows={rows} domain={domain} loading={loading} pick={pick} />
         </>}
         {isNetworkMean && <div style={{ marginBottom: "1.25rem" }}>
           <strong>Mean daily TEC — northern, central and southern Zimbabwe</strong>
@@ -823,6 +821,37 @@ const AP_SOURCES = [
   { key: "gfz", label: "GFZ daily Ap", color: "#34d399" },
   { key: "kyoto", label: "Kyoto definitive Ap (via GFZ)", color: "#f472b6" },
 ] as const;
+
+const GopiAnalysisChart = memo(function GopiAnalysisChart({ rows, domain, loading, pick }: {
+  rows: LiveStationVtecSeries[];
+  domain: { min: number; max: number };
+  loading: boolean;
+  pick: (time: number) => void;
+}) {
+  const { min, max } = domain;
+  const timeline = useMemo(() => latBandDiurnalTimeline(rows, min, max), [rows, min, max]);
+  const times = useMemo(() => timeline.map(point => point.time), [timeline]);
+  const labels = useMemo(() => times.map(time => new Date(time).toISOString()), [times]);
+  const datasets = useMemo(() => ZIMBABWE_LAT_BANDS.map(band => ({
+    label: band.label,
+    color: band.color,
+    data: timeline.map(point => point.values[band.id]),
+    spanGaps: false,
+    tension: 0.25,
+  })), [timeline]);
+  const hasData = datasets.some(dataset => dataset.data.some(value => value != null));
+
+  return <section className="card" aria-label="Measured GOPI TEC by Zimbabwe latitude band" style={{ marginBottom: "1.25rem" }}>
+    <h3>ZINGSA TEC comparison — GOPI</h3>
+    <p style={{ fontSize: ".8rem" }}>
+      Measured hourly VTEC from Zimbabwe CORS stations · {new Date(min).toISOString().slice(0, 10)} to {new Date(max - 1).toISOString().slice(0, 10)} UTC.
+    </p>
+    {!hasData && <p role="status">{loading ? "Loading measured GOPI station VTEC…" : "No measured GOPI station VTEC for this window."}</p>}
+    <LineChart labels={labels} xValues={times} epochMs={times} datasets={datasets}
+      yLabel="VTEC (TECU)" yAxisWidth={80} height={300} yMin={0} ySuggestedMax={45}
+      pointRadius={max - min <= 86_400_000 ? 4 : 0} preserveSamples onPickTime={pick} {...utcTimeAxisProps(domain)} />
+  </section>;
+});
 
 function PlanetaryApChart({ domain, selectedTime, pick, reportArea }: {
   domain: { min: number; max: number };

@@ -241,19 +241,28 @@ export function latBandDiurnalTimeline(
   latByStation?: Map<string, number>,
 ): LatBandTimelinePoint[] {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return [];
-  const filtered = series.map(row => ({
-    ...row,
-    points: row.points.filter(point => {
+  const rowsByDay = new Map<number, LiveStationVtecSeries[]>();
+  for (const row of series) {
+    const pointsByDay = new Map<number, LiveStationVtecSeries["points"]>();
+    for (const point of row.points) {
       const time = Date.parse(point.time);
-      return Number.isFinite(time) && time >= startMs && time < endMs;
-    }),
-  })).filter(row => row.points.length > 0);
+      if (!Number.isFinite(time) || time < startMs || time >= endMs) continue;
+      const dayStart = Math.floor(time / 86_400_000) * 86_400_000;
+      const points = pointsByDay.get(dayStart) ?? [];
+      points.push(point);
+      pointsByDay.set(dayStart, points);
+    }
+    for (const [dayStart, points] of pointsByDay) {
+      const rows = rowsByDay.get(dayStart) ?? [];
+      rows.push({ ...row, points });
+      rowsByDay.set(dayStart, rows);
+    }
+  }
   const firstDay = Math.floor(startMs / 86_400_000) * 86_400_000;
   const output: LatBandTimelinePoint[] = [];
 
   for (let dayStart = firstDay; dayStart < endMs; dayStart += 86_400_000) {
-    const day = new Date(dayStart).toISOString().slice(0, 10);
-    const stats = latBandDiurnalMeanStd(filtered, latByStation, day);
+    const stats = latBandDiurnalMeanStd(rowsByDay.get(dayStart) ?? [], latByStation);
     for (let index = 0; index < stats.hours.length; index++) {
       const time = dayStart + stats.hours[index] * 3_600_000;
       if (time < startMs || time >= endMs) continue;
