@@ -18,7 +18,7 @@ const number = (value: number) => value !== 0 && (Math.abs(value) < 0.01 || Math
   ? value.toExponential(2)
   : value.toLocaleString("en", { maximumFractionDigits: 2 });
 const probability = (value: number | null) => value == null ? "Unavailable" : `${value}%`;
-const dayLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const dayLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 
 function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]; now: number; loading: boolean }) {
@@ -46,15 +46,17 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
         {displayDays.map(day => {
           const date = new Date(day.date);
           const scale = noaaGScaleFromKp(day.max_kp);
+          const active = topic.id === "geomagnetic" && day.max_kp != null && day.max_kp >= 4;
           return <article className={styles.day} key={day.date}>
             <time dateTime={day.date}>
               <strong>{weekday.format(date)}</strong>
               <span>{dayLabel.format(date)}</span>
             </time>
-            <div className={`${styles.icon} ${styles[topic.icon]}`} aria-hidden="true"><i /><i /><i /></div>
+            {topic.id === "geomagnetic" && <strong className={styles.condition} style={{ color: scale.color }}>{scale.display}</strong>}
+            <div className={`${styles.icon} ${styles[topic.icon]} ${active ? styles.activeField : ""}`} aria-hidden="true"><i /><i /><i /></div>
             {topic.id === "geomagnetic" && <>
-              <strong style={{ color: scale.color }}>{scale.display}</strong>
-              <span>Peak Kp {day.max_kp == null ? "unavailable" : formatKpDisplay(day.max_kp)}</span>
+              <div className={styles.kpValue}><span>Peak Kp</span><strong>{day.max_kp == null ? "—" : formatKpDisplay(day.max_kp)}</strong></div>
+              {day.max_kp != null && <span className={styles.scale}>NOAA {scale.code}</span>}
             </>}
             {topic.id === "radio" && <dl>
               <div><dt>R1–R2</dt><dd>{probability(day.r1_r2_percent)}</dd></div>
@@ -68,7 +70,10 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
       </div>
       {topic.id === "geomagnetic" && <p><a href={AURORA}>NOAA short-term aurora viewing maps</a></p>}
     </section>)}
-    <p className={styles.source}><a href={FORECAST}>NOAA forecast bulletin</a></p>
+    <footer className={styles.source}>
+      <a href={FORECAST}>NOAA forecast bulletin</a>
+      <span>Imagery · <a href="https://science.nasa.gov/earth/earth-observatory/purple-haze-aurora/">NASA Johnson Space Center</a> · <a href="https://science.nasa.gov/image-article/apod-2022-february-13-earth-at-night/">NASA / Suomi NPP VIIRS</a></span>
+    </footer>
   </section>;
 }
 

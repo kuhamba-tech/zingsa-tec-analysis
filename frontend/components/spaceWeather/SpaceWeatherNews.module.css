@@ -1,9 +1,9 @@
-.outlook {
+﻿.outlook {
   display: grid;
   gap: 1rem;
 }
 
-.header {
+.header, .source {
   display: flex;
   flex-wrap: wrap;
   gap: .4rem 1rem;
@@ -11,7 +11,7 @@
   justify-content: space-between;
 }
 
-.header h3, .forecastBand h4, .forecastBand p, .source {
+.header h3, .forecastBand h4, .forecastBand p {
   margin: 0;
 }
 
@@ -20,29 +20,39 @@
 }
 
 .forecastBand {
-  --accent: #6ee7e0;
-  --scene: url("/images/space-weather-sun-earth.webp");
+  --accent: #8ef6d5;
+  --scene: url("/images/outlook-aurora.jpg");
+  --focal-point: center 54%;
   display: grid;
-  gap: .85rem;
-  border: 1px solid #29445b;
+  gap: clamp(.7rem, 2vw, 1.25rem);
+  border: 1px solid #426681;
   border-radius: .9rem;
-  padding: clamp(.65rem, 2vw, 1.15rem);
+  padding: clamp(.65rem, 2.5vw, 1.75rem);
   color: #f4f9ff;
-  background: linear-gradient(106deg, #071323 16%, #071323d9 52%, #071323b8), var(--scene) center 42% / cover;
+  background:
+    linear-gradient(180deg, #05081ad9 0%, #0812283d 56%, #060b1dcc 100%),
+    var(--scene) var(--focal-point) / cover #0a1328;
 }
 
 .radio {
-  --accent: #ffce75;
-  --scene: url("/images/sun-earth-realistic.webp");
+  --accent: #ffe190;
+  --scene: url("/images/outlook-earth-night.jpg");
+  --focal-point: center 48%;
 }
 
 .radiation {
-  --accent: #bdb2ff;
+  --accent: #cbbfff;
   --scene: url("/images/solar-proton-event.jpg");
+  --focal-point: center 45%;
 }
 
 .forecastBand h4 {
-  font-size: clamp(1rem, 2vw, 1.3rem);
+  color: #fff;
+  font-size: clamp(1.25rem, 3.2vw, 2.4rem);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+  text-transform: none;
+  text-shadow: 0 2px 8px #000;
 }
 
 .forecastBand a {
@@ -52,33 +62,65 @@
 .days {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(.3rem, 1vw, .8rem);
+  gap: clamp(.3rem, 1.25vw, 1rem);
 }
 
 .day {
   display: grid;
-  align-content: start;
+  align-content: center;
   justify-items: center;
-  gap: .35rem;
+  gap: clamp(.4rem, 1vw, .75rem);
   min-width: 0;
-  padding: .7rem .25rem;
-  border: 1px solid #bfd5f132;
-  border-top: 2px solid var(--accent);
-  border-radius: .65rem;
-  background: #0b1b30e8;
+  min-height: clamp(11rem, 22vw, 18rem);
+  padding: clamp(.55rem, 2vw, 1.25rem) .25rem;
+  border: 1px solid #d8e8ff38;
+  border-top: 3px solid var(--accent);
+  border-radius: .25rem .25rem .8rem .8rem;
+  background: linear-gradient(180deg, #232a63e8, #141c4cc2 55%, #101937f0);
+  box-shadow: 0 .4rem 1.1rem #01061562;
   text-align: center;
   overflow-wrap: anywhere;
 }
 
 .day time {
   display: grid;
-  gap: .15rem;
-  font-size: clamp(.72rem, 1.6vw, 1rem);
+  gap: .1rem;
+  font-size: clamp(.73rem, 1.8vw, 1.25rem);
+  line-height: 1.2;
 }
 
-.day time span, .day > span, .day dt {
-  color: #c3d3e5;
-  font-size: .78rem;
+.day time span, .day dt, .kpValue span {
+  color: #d7e5fb;
+  font-size: clamp(.67rem, 1.1vw, .91rem);
+}
+
+.condition {
+  font-size: clamp(.7rem, 2.3vw, 1.6rem);
+  line-height: 1.12;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.kpValue {
+  display: grid;
+  justify-items: center;
+  gap: .1rem;
+}
+
+.kpValue strong, .day dd {
+  color: var(--accent);
+  font-size: clamp(1.1rem, 3.4vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.day .scale {
+  padding: .14rem .48rem;
+  border: 1px solid #a8dbff40;
+  border-radius: 1rem;
+  color: #e2edff;
+  font-size: clamp(.63rem, 1vw, .8rem);
 }
 
 .day dl, .day dd {
@@ -89,20 +131,21 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: .25rem .85rem;
+  gap: .4rem clamp(.5rem, 2vw, 1.5rem);
 }
 
-.day dd {
-  color: var(--accent);
-  font-size: clamp(.86rem, 2vw, 1.35rem);
-  font-weight: 750;
+.day dl div {
+  display: grid;
+  gap: .3rem;
 }
 
 .icon {
   position: relative;
-  width: 3rem;
-  height: 2.5rem;
-  margin: .25rem auto;
+  display: grid;
+  place-items: center;
+  width: clamp(2.4rem, 8vw, 6rem);
+  aspect-ratio: 1;
+  margin: .1rem auto;
   color: var(--accent);
 }
 
@@ -111,37 +154,68 @@
   position: absolute;
 }
 
-.magnetic i {
-  inset: .31rem .65rem;
-  border: 1px solid currentColor;
+.magnetic i:first-child {
+  inset: 29%;
   border-radius: 50%;
+  background:
+    radial-gradient(ellipse at 31% 24%, #bdffba 0 12%, transparent 17%),
+    radial-gradient(ellipse at 68% 62%, #6ee7a0 0 17%, transparent 25%),
+    radial-gradient(circle at 32% 25%, #8ddaff, #287aef 57%, #183278);
+  box-shadow: 0 0 14px #57b4ff8c;
 }
 
-.magnetic i:nth-child(2) { transform: rotate(48deg) scaleX(1.6); }
-.magnetic i:nth-child(3) { transform: rotate(-48deg) scaleX(1.6); }
+.magnetic i:nth-child(2), .magnetic i:nth-child(3) {
+  inset: 17%;
+  border: 2px solid #69ffd4b8;
+  border-radius: 50%;
+  transform: rotate(-26deg) scaleX(1.13) scaleY(.42);
+  box-shadow: 0 0 10px #69ffd481;
+}
+
+.magnetic i:nth-child(3) { transform: rotate(45deg) scaleX(1.13) scaleY(.42); }
+.activeField i:nth-child(2), .activeField i:nth-child(3) {
+  border-color: #f7d785;
+  box-shadow: 0 0 12px #ffc55b8c;
+}
 
 .solar i:first-child {
-  inset: .66rem 1rem;
+  inset: 29%;
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 1rem currentColor;
+  background: radial-gradient(circle at 35% 30%, #fff9ba, #ffcb53 62%, #ee7a31);
+  box-shadow: 0 0 20px #ffb145a6;
 }
 
-.solar i:nth-child(2), .solar i:nth-child(3) {
-  inset: .28rem .63rem;
-  border: 1px dashed currentColor;
+.solar i:nth-child(2) {
+  inset: 9%;
   border-radius: 50%;
+  background: repeating-conic-gradient(from 8deg, #ffd275 0deg 4deg, transparent 4deg 30deg);
+  mask-image: radial-gradient(transparent 51%, #000 53%);
 }
 
-.solar i:nth-child(3) { inset: .05rem .4rem; opacity: .5; }
+.solar i:nth-child(3) {
+  inset: 22%;
+  border: 1px solid #ffe19091;
+  border-radius: 50%;
+}
 
 .particles i {
-  inset: .88rem .45rem auto;
-  height: .18rem;
+  top: 33%;
+  width: 63%;
+  height: 4%;
   border-radius: 1rem;
   background: linear-gradient(90deg, transparent, currentColor);
-  transform: rotate(-31deg);
+  box-shadow: 0 0 10px #9f83ff75;
+  transform: rotate(-34deg);
 }
 
-.particles i:nth-child(2) { translate: .23rem .5rem; }
-.particles i:nth-child(3) { translate: .46rem 1rem; }
+.particles i:nth-child(2) { translate: 8% 430%; }
+.particles i:nth-child(3) { translate: 16% 860%; }
+
+@media (max-width: 480px) {
+  .day dl:has(div:nth-child(2)) {
+    gap: .4rem;
+  }
+  .day dd {
+    font-size: clamp(.86rem, 4.2vw, 1.1rem);
+  }
+}
