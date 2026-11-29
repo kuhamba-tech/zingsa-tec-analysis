@@ -7,9 +7,10 @@ import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { loadLineChart } from "@/lib/loadLineChart";
 import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
-import type { SolarActivityFull } from "@/lib/types";
+import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
+import ForecastCentre from "./ForecastCentre";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
@@ -102,12 +103,86 @@ function hourReading(series: Series | undefined, values: (number | null)[] | und
   };
 }
 
+const MINUTE = 60_000;
+
+function southwardInterval(samples: ReturnType<typeof samplesInWindow>) {
+  let start: number | undefined;
+  let previous = Number.NEGATIVE_INFINITY;
+  let latest: { start: number; end: number } | undefined;
+  for (const sample of samples) {
+    if (sample.value > -5) {
+      start = undefined;
+    } else {
+      if (start == null || sample.time - previous > 10 * MINUTE) start = sample.time;
+      if (sample.time - start >= 15 * MINUTE) latest = { start, end: sample.time };
+    }
+    previous = sample.time;
+  }
+  return latest;
+}
+
+function largestSpeedRise(samples: ReturnType<typeof samplesInWindow>) {
+  let event: { time: number; value: number; delta: number; minutes: number } | undefined;
+  for (let end = 1; end < samples.length; end++) {
+    const point = samples[end];
+    for (let start = end - 1; start >= 0; start--) {
+      const elapsed = point.time - samples[start].time;
+      if (elapsed > 15 * MINUTE) break;
+      const delta = point.value - samples[start].value;
+      if (elapsed > 0 && delta >= 50 && (!event || delta > event.delta)) {
+        event = { ...point, delta, minutes: elapsed / MINUTE };
+      }
+    }
+  }
+  return event;
+}
+
 function SolarWindExplainer({ monitor, now }: {
   monitor: Awaited<ReturnType<typeof getHeliosphericMonitor>> | null;
   now: number;
 }) {
   const { imf, solar_wind: wind, kp } = monitor ?? {};
   const domain = { min: now - 6 * HOUR, max: now };
+  const southward = southwardInterval(samplesInWindow(imf, imf?.bz, domain.min, domain.max));
+  const speedRise = largestSpeedRise(samplesInWindow(wind, wind?.speed, domain.min, domain.max));
+  const latestSample = (series: Series | undefined, values: (number | null)[] | undefined) =>
+    samplesInWindow(series, values, domain.min, domain.max).at(-1)?.value ?? null;
+  const bz = latestSample(imf, imf?.bz);
+  const speed = latestSample(wind, wind?.speed);
+  const density = latestSample(wind, wind?.density);
+  const observedKp = latestSample(kp, kp?.observed);
+  const snapshot = [
+    {
+      label: "What is happening",
+      text: speed == null
+        ? "The latest solar-wind plasma sample is unavailable."
+        : `Solar wind is ${number(speed)} km/s${density == null ? "" : ` with proton density ${number(density)} cm⁻³`}.`,
+    },
+    {
+      label: "Why it matters",
+      text: bz == null
+        ? "Without a current IMF Bz sample, magnetic coupling cannot be assessed."
+        : bz < 0
+          ? `Bz is southward at ${number(bz)} nT. This orientation favours transfer of solar-wind energy into Earth’s magnetosphere; longer persistence increases storm-driving potential.`
+          : `Bz is northward at ${number(bz)} nT. This orientation limits dayside magnetic coupling, even if solar-wind speed remains elevated.`,
+    },
+    {
+      label: "Measured response",
+      text: observedKp == null
+        ? "Observed Kp is unavailable, so a planetary storm level cannot yet be confirmed."
+        : observedKp >= 5
+          ? `Observed Kp is ${formatKpDisplay(observedKp)}, at or above the NOAA G1 geomagnetic-storm threshold.`
+          : `Observed Kp is ${formatKpDisplay(observedKp)}, below the NOAA G1 storm threshold. Solar-wind conditions alone are not a storm declaration.`,
+    },
+    {
+      label: "Zimbabwe impact check",
+      text: "Check Zimbabwe TEC and S4 together with Kp, Dst and southward Bz. A local GNSS effect is established by a measured ionospheric change, not by a flare or fast stream alone.",
+    },
+    {
+      label: "What to watch next",
+      text: "Watch for sustained southward Bz, rising density or pressure, increasing Kp, and a simultaneous change in Zimbabwe TEC or S4. Combined movements provide the clearest evidence of a developing local disturbance.",
+    },
+  ];
   const panels = [
     { name: "Magnetic field Bz", unit: "nT", color: "#ff858a", series: imf, values: imf?.bz, low: true,
       meaning: "Sustained negative Bz means the field points southward, which can increase energy transfer into Earth’s magnetic field." },
@@ -117,29 +192,52 @@ function SolarWindExplainer({ monitor, now }: {
       meaning: "Faster wind can strengthen geomagnetic driving when the magnetic field is favorable. Speed alone cannot predict aurora." },
     { name: "Proton temperature", unit: "K", color: "#7fe8ae", series: wind, values: wind?.temperature,
       meaning: "Heating alongside increases in density, pressure, and field strength can help identify compressed plasma." },
+    { name: "Dynamic pressure", unit: "nPa", color: "#7ee2f5", series: wind, values: wind?.pressure,
+      meaning: "Dynamic pressure reflects solar wind density and speed. Higher pressure can push Earth’s dayside magnetic boundary inward." },
+    { name: "Magnetic field strength Bt", unit: "nT", color: "#d4b0ff", series: imf, values: imf?.bt,
+      meaning: "Bt is the total field strength. Compare it with Bz to see whether a stronger field also had a southward orientation." },
     { name: "Observed Kp", unit: "Kp", color: "#aabaff", series: kp, values: kp?.observed,
       meaning: "Kp summarizes planetary geomagnetic activity in three-hour intervals. Kp 5 is the NOAA G1 storm threshold." },
   ];
   return <section className="card" aria-label="Solar wind with annotated charts">
     <h3>Solar wind · annotated observations</h3>
     {now > 0 && <p className="sw-supporting-text">{utc(domain.min)} to {utc(domain.max)} UTC · NOAA SWPC</p>}
+    <div className={styles.snapshot} aria-label="Space weather snapshot explanation">
+      {snapshot.map((item, index) => <article key={item.label}>
+        <span>0{index + 1}</span>
+        <div>
+          <h4>{item.label}</h4>
+          <p>{item.text}</p>
+        </div>
+        {index < snapshot.length - 1 && <strong aria-hidden="true">→</strong>}
+      </article>)}
+    </div>
+    <div className={styles.readingGuide}>
+      <article><ChainIllustration kind="imf" /><div><strong>Southward field → stronger coupling</strong><p>When Bz stays southward, the solar wind can transfer energy more efficiently into Earth’s magnetic field.</p></div></article>
+      <article><ChainIllustration kind="wind" /><div><strong>Faster, denser wind → more pressure</strong><p>Compare speed, density, Bt and temperature at the same UTC time to look for signs of compression.</p></div></article>
+    </div>
+    {southward && <p className={styles.intervalNote}>Shaded interval · {utc(southward.start)} to {utc(southward.end)} UTC. Bz stayed at or below −5 nT in the available readings.</p>}
     <div className={styles.explainer}>
       {panels.map(panel => {
         const samples = samplesInWindow(panel.series, panel.values, domain.min, domain.max);
-        const point = samples.reduce<(typeof samples)[number] | undefined>((best, sample) =>
+        const extreme = samples.reduce<(typeof samples)[number] | undefined>((best, sample) =>
           !best || (panel.low ? sample.value <= best.value : sample.value >= best.value) ? sample : best, undefined);
+        const rise = panel.name === "Solar wind speed" ? speedRise : undefined;
+        const point = rise ?? extreme;
         const label = panel.low ? "Low" : "Peak";
+        const annotation = point && (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`);
         return <article className={styles.explainerPanel} key={panel.name}>
           <h4 style={{ color: panel.color }}>{panel.name}</h4>
           {point ? <LineChart
             labels={samples.map(sample => utc(sample.time))}
             xValues={samples.map(sample => sample.time)}
             datasets={[{ label: panel.name, color: panel.color, data: samples.map(sample => sample.value), spanGaps: panel.name === "Observed Kp" ? 3 * HOUR : 15 * 60_000 }]}
-            pointCallout={{ x: point.time, y: point.value, color: panel.color, label: `${label} ${number(point.value)} ${panel.unit}` }}
+            pointCallout={{ x: point.time, y: point.value, color: panel.color, label: annotation ?? "" }}
+            highlightedWindow={southward}
             height={170} yLabel={panel.unit} pointRadius={samples.length < 3 ? 3 : 0} preserveSamples
             {...utcTimeAxisProps(domain, { majorHours: 1 })}
           /> : <p role="status">No readings available for this window.</p>}
-          <p>{point && <strong style={{ color: panel.color }}>→ {label} {number(point.value)} {panel.unit} at {utc(point.time).slice(11)} UTC. </strong>}{panel.meaning}</p>
+          <p>{point && <strong style={{ color: panel.color }}>→ {annotation}{rise ? ` in ${number(rise.minutes)} min` : ""} at {utc(point.time).slice(11)} UTC. </strong>}{panel.meaning}</p>
         </article>;
       })}
     </div>
@@ -188,7 +286,7 @@ function ChainIllustration({ kind }: { kind: "sun" | "wind" | "imf" | "storm" | 
   </svg>;
 }
 
-export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null }) {
+export default function SpaceWeatherNews({ solar, current }: { solar: SolarActivityFull | null; current: SpaceWeatherCurrent | null }) {
   const [now, setNow] = useState(0);
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
@@ -305,6 +403,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   }).sort((a, b) => b.peakMs - a.peakMs);
 
   return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
+    <ForecastCentre solar={solar} current={current} monitor={monitor} outlook={outlook} now={now} />
     <section className="card">
       <h2>Space Weather News</h2>
       <h3>Past hour</h3>
