@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { getDailyOutlook, getHeliosphericMonitor, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
-import { parseTimelineEpoch } from "@/lib/chartTimeAxis";
+import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
+import { loadLineChart } from "@/lib/loadLineChart";
 import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -11,6 +13,7 @@ import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
+const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
 const FORECAST = "https://www.swpc.noaa.gov/products/3-day-forecast";
 const AURORA = "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast";
 const utc = (time: number) => new Date(time).toISOString().slice(0, 16).replace("T", " ");
@@ -79,13 +82,17 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
 
 type Series = { times: string[]; epoch_ms?: (number | null)[] };
 
-function hourReading(series: Series | undefined, values: (number | null)[] | undefined, end: number) {
-  const samples = values?.flatMap((value, index) => {
+function samplesInWindow(series: Series | undefined, values: (number | null)[] | undefined, start: number, end: number) {
+  return values?.flatMap((value, index) => {
     const time = series?.epoch_ms?.[index] ?? (series?.times[index] ? parseTimelineEpoch(series.times[index]) : null);
-    return value != null && Number.isFinite(value) && time != null && time > end - HOUR && time <= end
+    return value != null && Number.isFinite(value) && time != null && time > start && time <= end
       ? [{ time, value }]
       : [];
   }).sort((a, b) => a.time - b.time) ?? [];
+}
+
+function hourReading(series: Series | undefined, values: (number | null)[] | undefined, end: number) {
+  const samples = samplesInWindow(series, values, end - HOUR, end);
   if (!samples.length) return null;
   return {
     latest: samples[samples.length - 1],
@@ -93,6 +100,92 @@ function hourReading(series: Series | undefined, values: (number | null)[] | und
     min: Math.min(...samples.map(({ value }) => value)),
     max: Math.max(...samples.map(({ value }) => value)),
   };
+}
+
+function SolarWindExplainer({ monitor, now }: {
+  monitor: Awaited<ReturnType<typeof getHeliosphericMonitor>> | null;
+  now: number;
+}) {
+  const { imf, solar_wind: wind, kp } = monitor ?? {};
+  const domain = { min: now - 6 * HOUR, max: now };
+  const panels = [
+    { name: "Magnetic field Bz", unit: "nT", color: "#ff858a", series: imf, values: imf?.bz, low: true,
+      meaning: "Sustained negative Bz means the field points southward, which can increase energy transfer into Earth’s magnetic field." },
+    { name: "Proton density", unit: "cm⁻³", color: "#ffbb70", series: wind, values: wind?.density,
+      meaning: "Denser solar wind can raise dynamic pressure and compress Earth’s magnetic field. A density peak alone cannot identify a storm sheath." },
+    { name: "Solar wind speed", unit: "km/s", color: "#ffe582", series: wind, values: wind?.speed,
+      meaning: "Faster wind can strengthen geomagnetic driving when the magnetic field is favorable. Speed alone cannot predict aurora." },
+    { name: "Proton temperature", unit: "K", color: "#7fe8ae", series: wind, values: wind?.temperature,
+      meaning: "Heating alongside increases in density, pressure, and field strength can help identify compressed plasma." },
+    { name: "Observed Kp", unit: "Kp", color: "#aabaff", series: kp, values: kp?.observed,
+      meaning: "Kp summarizes planetary geomagnetic activity in three-hour intervals. Kp 5 is the NOAA G1 storm threshold." },
+  ];
+  return <section className="card" aria-label="Solar wind with annotated charts">
+    <h3>Solar wind · annotated observations</h3>
+    {now > 0 && <p className="sw-supporting-text">{utc(domain.min)} to {utc(domain.max)} UTC · NOAA SWPC</p>}
+    <div className={styles.explainer}>
+      {panels.map(panel => {
+        const samples = samplesInWindow(panel.series, panel.values, domain.min, domain.max);
+        const point = samples.reduce<(typeof samples)[number] | undefined>((best, sample) =>
+          !best || (panel.low ? sample.value <= best.value : sample.value >= best.value) ? sample : best, undefined);
+        const label = panel.low ? "Low" : "Peak";
+        return <article className={styles.explainerPanel} key={panel.name}>
+          <h4 style={{ color: panel.color }}>{panel.name}</h4>
+          {point ? <LineChart
+            labels={samples.map(sample => utc(sample.time))}
+            xValues={samples.map(sample => sample.time)}
+            datasets={[{ label: panel.name, color: panel.color, data: samples.map(sample => sample.value), spanGaps: panel.name === "Observed Kp" ? 3 * HOUR : 15 * 60_000 }]}
+            pointCallout={{ x: point.time, y: point.value, color: panel.color, label: `${label} ${number(point.value)} ${panel.unit}` }}
+            height={170} yLabel={panel.unit} pointRadius={samples.length < 3 ? 3 : 0} preserveSamples
+            {...utcTimeAxisProps(domain, { majorHours: 1 })}
+          /> : <p role="status">No readings available for this window.</p>}
+          <p>{point && <strong style={{ color: panel.color }}>→ {label} {number(point.value)} {panel.unit} at {utc(point.time).slice(11)} UTC. </strong>}{panel.meaning}</p>
+        </article>;
+      })}
+    </div>
+  </section>;
+}
+
+function trendOf(reading: ReturnType<typeof hourReading>, unit: string): string {
+  if (!reading || reading.latest.time === reading.first.time) return "→ No change";
+  const difference = reading.latest.value - reading.first.value;
+  if (difference === 0) return "→ No change";
+  return `${difference > 0 ? "↑ Rising" : "↓ Falling"} · ${difference > 0 ? "+" : ""}${number(difference)} ${unit}`.trim();
+}
+
+function ChainIllustration({ kind }: { kind: "sun" | "wind" | "imf" | "storm" | "earth" }) {
+  const common = { viewBox: "0 0 120 76", className: styles.chainArt, "aria-hidden": true as const };
+  if (kind === "sun") return <svg {...common}>
+    <circle cx="60" cy="38" r="16" fill="#ffd35a" />
+    <g stroke="#ffd35a" strokeWidth="4" strokeLinecap="round">
+      <path d="M60 5v10M60 61v10M27 38h11M82 38h11M36 14l8 8M76 54l8 8M84 14l-8 8M44 54l-8 8" />
+    </g>
+    <path d="M6 67C36 55 78 54 114 67" fill="none" stroke="#ff9f43" strokeWidth="3" />
+  </svg>;
+  if (kind === "wind") return <svg {...common}>
+    <circle cx="12" cy="38" r="10" fill="#ffd35a" />
+    <g fill="none" stroke="#8be9fd" strokeWidth="3" strokeLinecap="round">
+      <path d="M28 18h70l-8-8M28 38h83l-9-8M28 58h70l-8 8" />
+      <path d="M90 10l8 8-8 8M102 30l9 8-9 8M90 58l8 8-8 8" />
+    </g>
+  </svg>;
+  if (kind === "imf") return <svg {...common}>
+    <path d="M8 15c28 12 58 12 104 0M8 38c30-15 67-15 104 0M8 61c28-12 58-12 104 0" fill="none" stroke="#9be7ff" strokeWidth="3" />
+    <path d="M75 8v60" stroke="#f78da7" strokeWidth="7" />
+    <path d="M68 53l7 12 7-12" fill="none" stroke="#f78da7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>;
+  if (kind === "storm") return <svg {...common}>
+    <circle cx="60" cy="38" r="17" fill="#2c73d9" />
+    <ellipse cx="60" cy="38" rx="51" ry="23" fill="none" stroke="#70f0ca" strokeWidth="2" transform="rotate(-18 60 38)" />
+    <ellipse cx="60" cy="38" rx="51" ry="23" fill="none" stroke="#b18cff" strokeWidth="2" transform="rotate(18 60 38)" />
+    <path d="M60 4v11M60 61v11M17 38h16M87 38h16" stroke="#e8f6ff" strokeWidth="3" />
+  </svg>;
+  return <svg {...common}>
+    <circle cx="60" cy="38" r="27" fill="#247fbc" />
+    <path d="M46 16c13 9 18 20 16 47M67 12c-10 12-9 36 3 51M34 32c15 8 37 11 53 7" fill="none" stroke="#72dc84" strokeWidth="6" />
+    <g fill="#ffd35a"><circle cx="53" cy="34" r="3" /><circle cx="68" cy="47" r="3" /><circle cx="59" cy="20" r="3" /></g>
+    <path d="M5 64c26-15 83-15 110 0" fill="none" stroke="#ffba66" strokeWidth="3" />
+  </svg>;
 }
 
 export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null }) {
@@ -143,6 +236,69 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   ];
   const speed = readings[0].reading;
   const bz = readings[6].reading;
+  const readingByLabel = new Map(readings.map(item => [item.label, item]));
+  const latest = (label: string) => readingByLabel.get(label)?.reading?.latest.value ?? null;
+  const kpValue = latest("Observed Kp (3-hour index)");
+  const dstValue = latest("Kyoto Dst");
+  const vtecValue = latest("Zimbabwe mean VTEC");
+  const s4Value = latest("Zimbabwe scintillation S4");
+  const xrayValue = latest("GOES X-ray flux (0.1–0.8 nm)");
+  const illustratedSteps = [
+    {
+      kind: "sun" as const,
+      title: "Solar flare and X-rays",
+      lead: xrayValue != null ? `GOES measured ${number(xrayValue)} W/m².` : "No fresh X-ray sample.",
+      text: "X-rays reach Earth in about eight minutes and ionise the sunlit lower ionosphere. Strong flares can absorb HF radio; local TEC and S4 must be checked separately.",
+    },
+    {
+      kind: "wind" as const,
+      title: "Solar wind at L1",
+      lead: speed ? `${number(speed.latest.value)} km/s · ${trendOf(speed, "km/s")}.` : "No fresh solar-wind speed.",
+      text: "Speed, density and pressure describe the plasma approaching Earth. A faster stream does not by itself prove a geomagnetic storm; the IMF and geospace response determine coupling.",
+    },
+    {
+      kind: "imf" as const,
+      title: "Magnetic coupling",
+      lead: bz ? `Bz ${number(bz.latest.value)} nT · ${trendOf(bz, "nT")}.` : "No fresh IMF Bz sample.",
+      text: bz && bz.latest.value < 0
+        ? "Southward Bz opens Earth’s magnetic field to the solar wind. Longer sustained southward intervals generally permit stronger energy transfer."
+        : "Northward Bz limits dayside coupling. A later southward turn can change the geomagnetic response quickly.",
+    },
+    {
+      kind: "storm" as const,
+      title: "Geomagnetic response",
+      lead: kpValue != null || dstValue != null
+        ? `Kp ${kpValue == null ? "unavailable" : formatKpDisplay(kpValue)} · Dst ${dstValue == null ? "unavailable" : `${number(dstValue)} nT`}.`
+        : "Kp and Dst are unavailable.",
+      text: "Kp measures planetary disturbance on a 3-hour scale. Dst tracks the ring current; more negative values indicate stronger storm-time magnetic disturbance.",
+    },
+    {
+      kind: "earth" as const,
+      title: "Zimbabwe ionosphere",
+      lead: `${vtecValue == null ? "VTEC unavailable" : `VTEC ${number(vtecValue)} TECU`} · ${s4Value == null ? "S4 unavailable" : `S4 ${number(s4Value)}`}.`,
+      text: "TEC is the electron-column density affecting GNSS delay. S4 describes amplitude scintillation. Zimbabwe impacts are confirmed only when local observations change together with the driver conditions.",
+    },
+  ];
+  const chainExplanation = [
+    bz?.latest.value != null
+      ? bz.latest.value < 0
+        ? "↓ Southward IMF Bz favours energy transfer into the magnetosphere."
+        : "↑ Northward IMF Bz reduces dayside magnetic coupling."
+      : "IMF Bz is unavailable, so magnetic coupling cannot be confirmed.",
+    kpValue != null
+      ? kpValue >= 5
+        ? `↑ Kp ${formatKpDisplay(kpValue)} indicates a NOAA G-scale geomagnetic storm.`
+        : `→ Kp ${formatKpDisplay(kpValue)} remains below the G1 storm threshold.`
+      : "Kp is unavailable.",
+    dstValue != null
+      ? dstValue <= -50
+        ? `↓ Dst ${number(dstValue)} nT indicates ring-current storm conditions.`
+        : `→ Dst ${number(dstValue)} nT does not show a G1-strength ring-current disturbance.`
+      : "Dst is unavailable.",
+    vtecValue != null || s4Value != null
+      ? `${vtecValue != null ? `Zimbabwe VTEC ${number(vtecValue)} TECU` : "Zimbabwe VTEC unavailable"}${s4Value != null ? `; S4 ${number(s4Value)}` : "; S4 unavailable"}. Confirm local GNSS impact from these observations, not from solar activity alone.`
+      : "Zimbabwe TEC and S4 are unavailable, so a local GNSS impact cannot be confirmed.",
+  ].join(" ");
   const flares = (solar?.donki_flares ?? []).flatMap(row => {
     const peak = readFlarePeak(row, true);
     return peak && peak.peakMs > now - HOUR && peak.peakMs <= now ? [peak] : [];
@@ -157,6 +313,26 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
         {speed ? `Solar wind speed ranged from ${number(speed.min)} to ${number(speed.max)} km/s and was most recently ${number(speed.latest.value)} km/s.` : "No solar wind speed samples in this hour."}
         {" "}{bz ? `IMF Bz ranged from ${number(bz.min)} to ${number(bz.max)} nT${bz.min < 0 ? ", with southward values during the hour" : ""}.` : "No IMF Bz samples in this hour."}
       </p>
+      <div className={styles.chain} aria-label="Measured Sun to Zimbabwe space weather chain">
+        <span>Sun / flare</span><strong aria-hidden="true">→</strong>
+        <span>Solar wind</span><strong aria-hidden="true">→</strong>
+        <span>IMF Bz</span><strong aria-hidden="true">→</strong>
+        <span>Magnetosphere · Kp / Dst</span><strong aria-hidden="true">→</strong>
+        <span>Zimbabwe · TEC / S4</span>
+      </div>
+      <p className={styles.chainExplanation}>{chainExplanation}</p>
+      <div className={styles.illustratedChain} aria-label="Illustrated Sun to Zimbabwe explanation">
+        {illustratedSteps.map((step, index) => <div className={styles.stepWrap} key={step.title}>
+          <article className={styles.step}>
+            <ChainIllustration kind={step.kind} />
+            <span className={styles.stepNumber}>0{index + 1}</span>
+            <h4>{step.title}</h4>
+            <strong>{step.lead}</strong>
+            <p>{step.text}</p>
+          </article>
+          {index < illustratedSteps.length - 1 && <span className={styles.stepArrow} aria-hidden="true">→</span>}
+        </div>)}
+      </div>
       <p>{flares.length
         ? `Cataloged flare peaks · ${flares.map(flare => `${flare.classText} at ${utc(flare.peakMs)} UTC`).join(" · ")}`
         : "No cataloged flare peaks available for this hour."}</p>
@@ -168,7 +344,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
             {reading ? <>
               <td>{number(reading.latest.value)} {unit} · {utc(reading.latest.time).slice(11)} UTC</td>
               <td>{number(reading.min)} to {number(reading.max)} {unit}</td>
-              <td>{reading.latest.time === reading.first.time ? "—" : `${reading.latest.value > reading.first.value ? "+" : ""}${number(reading.latest.value - reading.first.value)} ${unit}`}</td>
+              <td>{trendOf(reading, unit)}</td>
             </> : <td colSpan={3}>No samples in this hour</td>}
           </tr>)}</tbody>
         </table>
@@ -177,6 +353,8 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
     </section>
 
     <ForecastGraphics days={outlook} now={now} loading={loadingOutlook} />
+
+    <SolarWindExplainer monitor={monitor} now={now} />
 
     <ScientificSpaceWeatherUpdates solar={solar} />
   </div>;

@@ -19,6 +19,102 @@
   font-size: .84rem;
 }
 
+.chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .45rem clamp(.35rem, 1.3vw, .8rem);
+  margin: .9rem 0 .65rem;
+  padding: .8rem;
+  border: 1px solid #3f5772;
+  border-radius: .75rem;
+  background: linear-gradient(110deg, #13263e, #182c4d);
+  color: #eaf4ff;
+  text-align: center;
+}
+
+.chain span {
+  padding: .35rem .6rem;
+  border: 1px solid #5e7c9c;
+  border-radius: 1rem;
+  background: #0b1830;
+  font-size: .82rem;
+  font-weight: 700;
+}
+
+.chain strong {
+  color: #f7d467;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.chainExplanation {
+  padding: .7rem .85rem;
+  border-left: 3px solid #5eead4;
+  background: #0d2134;
+  color: #dbeafe;
+  line-height: 1.55;
+}
+
+.illustratedChain {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .7rem;
+  margin: .9rem 0 1rem;
+}
+
+.stepWrap {
+  display: contents;
+}
+
+.step {
+  position: relative;
+  min-width: 0;
+  padding: .8rem;
+  border: 1px solid #405d7b;
+  border-radius: .75rem;
+  background: linear-gradient(155deg, #142941, #0a1426);
+}
+
+.step h4 {
+  margin: .25rem 0 .4rem;
+  color: #fff;
+  font-size: .95rem;
+}
+
+.step strong {
+  color: #85e7db;
+  font-size: .78rem;
+}
+
+.step p {
+  margin: .45rem 0 0;
+  color: #d4e4f5;
+  font-size: .78rem;
+  line-height: 1.5;
+}
+
+.stepNumber {
+  position: absolute;
+  top: .55rem;
+  right: .6rem;
+  color: #87a9c9;
+  font-size: .72rem;
+  font-weight: 800;
+}
+
+.chainArt {
+  display: block;
+  width: 100%;
+  max-height: 5.5rem;
+  margin: 0 auto .25rem;
+}
+
+.stepArrow {
+  display: none;
+}
+
 .forecastBand {
   --accent: #8ef6d5;
   --scene: url("/images/outlook-aurora.jpg");
@@ -218,4 +314,74 @@
   .day dd {
     font-size: clamp(.86rem, 4.2vw, 1.1rem);
   }
+}
+
+@media (max-width: 900px) {
+  .illustratedChain {
+    grid-template-columns: 1fr;
+  }
+  .step {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    column-gap: .75rem;
+    align-items: center;
+  }
+  .chainArt {
+    grid-row: 1 / span 4;
+  }
+  .stepArrow {
+    display: block;
+    justify-self: center;
+    color: #f7d467;
+    font-size: 1.5rem;
+    transform: rotate(90deg);
+  }
+  .stepNumber {
+    top: .45rem;
+    right: .55rem;
+  }
+}
+
+@media (min-width: 901px) {
+  .illustratedChain {
+    position: relative;
+  }
+  .illustratedChain::before {
+    content: "";
+    position: absolute;
+    top: 2.8rem;
+    right: 6%;
+    left: 6%;
+    height: 2px;
+    background: linear-gradient(90deg, #ffd35a, #8be9fd, #f78da7, #70f0ca);
+    opacity: .45;
+    pointer-events: none;
+  }
+  .step {
+    background: linear-gradient(155deg, #142941f2, #0a1426f7);
+  }
+}
+
+.explainer {
+  display: grid;
+  gap: .8rem;
+}
+
+.explainerPanel {
+  min-width: 0;
+  padding: .8rem;
+  border: 1px solid #42668180;
+  border-radius: .65rem;
+  background: #0e192b;
+}
+
+.explainerPanel h4, .explainerPanel p {
+  margin: 0;
+}
+
+.explainerPanel p {
+  margin-top: .45rem;
+  color: #d7e5fb;
+  font-size: .86rem;
+  line-height: 1.45;
 }

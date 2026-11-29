@@ -71,6 +71,7 @@ interface Props {
   onPickTime?: (ms: number) => void;
   /** UTC/numeric x positions for independently timed event markers. */
   verticalMarkers?: { x: number; label: string; color?: string; highlighted?: boolean }[];
+  pointCallout?: { x: number; y: number; label: string; color: string };
   /** Scientific source series: retain all samples and do not smooth curves. */
   preserveSamples?: boolean;
   labels: string[];
@@ -211,6 +212,7 @@ export default function LineChart({
   yAxisWidth,
   onPickTime,
   verticalMarkers,
+  pointCallout,
   preserveSamples = false,
   labels,
   datasets,
@@ -288,11 +290,17 @@ export default function LineChart({
   const [visible, setVisible] = useState<boolean[]>(() => drawDatasets.map(() => true));
   const chartRef = useRef<ChartInstance<"line"> | null>(null);
   const verticalMarkersRef = useRef(verticalMarkers);
+  const pointCalloutRef = useRef(pointCallout);
 
   useEffect(() => {
     verticalMarkersRef.current = verticalMarkers;
     chartRef.current?.update("none");
   }, [verticalMarkers]);
+
+  useEffect(() => {
+    pointCalloutRef.current = pointCallout;
+    chartRef.current?.draw();
+  }, [pointCallout]);
 
   useEffect(() => {
     setVisible((prev) => {
@@ -312,6 +320,47 @@ export default function LineChart({
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const plugins: any[] = [];
+  plugins.push({
+    id: "pointCallout",
+    afterDraw(chart: ChartInstance<"line">) {
+      const callout = pointCalloutRef.current;
+      const { ctx, chartArea, scales: { x, y } } = chart;
+      if (!callout || !chartArea || !x || !y || !chart.isDatasetVisible(0)) return;
+      const px = x.getPixelForValue(callout.x);
+      const py = y.getPixelForValue(callout.y);
+      const { left, right, top, bottom } = chartArea;
+      if (px < left || px > right || py < top || py > bottom) return;
+
+      ctx.save();
+      ctx.font = "bold 12px sans-serif";
+      const width = Math.min(right - left - 8, ctx.measureText(callout.label).width + 16);
+      if (width <= 16) { ctx.restore(); return; }
+      const boxX = Math.max(left + 4, Math.min(right - width - 4, px - width / 2));
+      const above = py - top >= bottom - py;
+      const boxY = above ? top + 5 : bottom - 28;
+      const fromY = above ? boxY + 23 : boxY;
+      const fromX = Math.max(boxX + 8, Math.min(boxX + width - 8, px));
+      const angle = Math.atan2(py - fromY, px - fromX);
+
+      ctx.strokeStyle = callout.color;
+      ctx.fillStyle = callout.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(fromX, fromY); ctx.lineTo(px, py); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px - 8 * Math.cos(angle - .48), py - 8 * Math.sin(angle - .48));
+      ctx.lineTo(px - 8 * Math.cos(angle + .48), py - 8 * Math.sin(angle + .48));
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#091526";
+      ctx.fillRect(boxX, boxY, width, 23);
+      ctx.strokeRect(boxX, boxY, width, 23);
+      ctx.fillStyle = callout.color;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(callout.label, boxX + width / 2, boxY + 11.5, width - 12);
+      ctx.restore();
+    },
+  });
   if (markerReadout) plugins.push({
     id: "selectedMarkerReadout",
     afterDraw(chart: ChartInstance<"line">) {
