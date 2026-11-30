@@ -28,6 +28,9 @@ CREATE INDEX IF NOT EXISTS space_weather_advisory_level_idx
     ON space_weather_advisory_log (level, issued_utc DESC);
 CREATE INDEX IF NOT EXISTS space_weather_advisory_state_idx
     ON space_weather_advisory_log (state, issued_utc DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS space_weather_forecast_dedup_idx
+    ON space_weather_advisory_log ((payload->>'forecast_fingerprint'))
+    WHERE payload ? 'forecast_fingerprint';
 """
 
 
@@ -67,25 +70,31 @@ class AdvisoryCentreDB:
         conn.autocommit = True
         return conn, RealDictCursor
 
-    def save_draft(self, assessment: dict[str, Any]) -> None:
+    def save_draft(self, assessment: dict[str, Any], *, publish_hourly: bool = False) -> bool:
         conn, _ = self._conn()
         try:
             with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    INSERT INTO space_weather_advisory_log (advisory_id, issued_utc, level, state, payload)
-                    VALUES (%s, %s, %s, 'draft', %s::jsonb)
+                conflict = "ON CONFLICT DO NOTHING" if publish_hourly or assessment.get("forecast_fingerprint") else """
                     ON CONFLICT (advisory_id) DO UPDATE SET
                         payload = EXCLUDED.payload,
                         level = EXCLUDED.level
-                    """,
+                    WHERE space_weather_advisory_log.state = 'draft'
+                """
+                cur.execute(
+                    """
+                    INSERT INTO space_weather_advisory_log (advisory_id, issued_utc, level, state, payload, published_at)
+                    VALUES (%s, %s, %s, %s, %s::jsonb, CASE WHEN %s THEN NOW() ELSE NULL END)
+                    """ + conflict,
                     (
                         assessment["advisory_id"],
                         assessment["issued_utc"],
                         assessment["advisory_level"],
+                        "published" if publish_hourly else "draft",
                         json.dumps(assessment),
+                        publish_hourly,
                     ),
                 )
+                return cur.rowcount > 0
         finally:
             conn.close()
 
@@ -153,31 +162,45 @@ class AdvisoryCentreDB:
         finally:
             conn.close()
 
-    def history(self, *, limit: int = 50, level: str | None = None) -> list[dict[str, Any]]:
+    def hourly_news(self, *, reference: str | None = None, limit: int = 24):
+        """Return public hourly records. Drafts and withdrawn records stay private."""
         conn, cursor_factory = self._conn()
         try:
             with conn.cursor(cursor_factory=cursor_factory) as cur:
-                if level:
+                if reference:
                     cur.execute(
-                        """
-                        SELECT advisory_id, issued_utc, level, state, approved_by, approved_at, published_at, payload
-                        FROM space_weather_advisory_log
-                        WHERE level = %s
-                        ORDER BY issued_utc DESC
-                        LIMIT %s
-                        """,
-                        (level, limit),
+                        """SELECT payload->'hourly_bulletin' AS bulletin
+                           FROM space_weather_advisory_log
+                           WHERE advisory_id = %s AND state = 'published'""",
+                        (reference,),
                     )
-                else:
-                    cur.execute(
-                        """
-                        SELECT advisory_id, issued_utc, level, state, approved_by, approved_at, published_at, payload
-                        FROM space_weather_advisory_log
-                        ORDER BY issued_utc DESC
-                        LIMIT %s
-                        """,
-                        (limit,),
-                    )
+                    row = cur.fetchone()
+                    return row["bulletin"] if row else None
+                cur.execute(
+                    """SELECT advisory_id AS id, issued_utc, payload->'statement'->>'title' AS headline
+                       FROM space_weather_advisory_log
+                       WHERE state = 'published' AND payload ? 'hourly_bulletin'
+                       ORDER BY issued_utc DESC LIMIT %s""",
+                    (limit,),
+                )
+                return [dict(row) for row in cur.fetchall()]
+        finally:
+            conn.close()
+
+    def history(self, *, limit: int = 50, level: str | None = None, state: str | None = None) -> list[dict[str, Any]]:
+        conn, cursor_factory = self._conn()
+        try:
+            with conn.cursor(cursor_factory=cursor_factory) as cur:
+                cur.execute(
+                    """
+                    SELECT advisory_id, issued_utc, level, state, approved_by, approved_at, published_at, payload
+                    FROM space_weather_advisory_log
+                    WHERE level = COALESCE(%s, level) AND state = COALESCE(%s, state)
+                    ORDER BY issued_utc DESC
+                    LIMIT %s
+                    """,
+                    (level, state, limit),
+                )
                 return [dict(row) for row in cur.fetchall()]
         finally:
             conn.close()

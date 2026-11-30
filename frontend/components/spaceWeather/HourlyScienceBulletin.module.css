@@ -1,0 +1,23 @@
+﻿.bulletin { display: grid; gap: .8rem; min-width: 0; }
+.bulletin h3, .bulletin p, .headline { margin: 0; }
+.headline { font-size: clamp(1.5rem, 3.4vw, 2.65rem); line-height: 1.13; text-transform: none; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .65rem; }
+.metrics article { display: grid; gap: .28rem; background: #12243a; border: 1px solid #355978; border-radius: .55rem; padding: .75rem; }
+.metrics strong { color: #92ecfa; font-size: 1.45rem; font-variant-numeric: tabular-nums; }
+.metrics small { color: #bfcee0; }
+.summary { margin: 0; padding-inline-start: 1.2rem; }
+.summary li { margin-bottom: .3rem; }
+.details { border: 1px solid #355978; border-radius: .5rem; padding: .75rem; min-width: 0; }
+.details > summary { font-weight: 700; cursor: pointer; }
+.stage { padding: .75rem .2rem; border-bottom: 1px solid #3a576475; }
+.stage:last-child { border-bottom: 0; }
+.stage h4 { margin: 0 0 .35rem; color: #a5deef; }
+.stage p + p { margin-top: .32rem; }
+.stage ul { margin: .4rem 0; padding-inline-start: 1.1rem; }
+.scroll { width: 100%; overflow-x: auto; margin: .6rem 0; }
+.scroll table { min-width: 66rem; width: 100%; border-spacing: .55rem; text-align: left; }
+.scroll td { vertical-align: top; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.solar { margin: .5rem 0; max-width: 15rem; }
+.solar img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #030913; border-radius: .5rem; }
+.solar figcaption { color: #bfcee0; font-size: .8rem; margin-top: .25rem; }

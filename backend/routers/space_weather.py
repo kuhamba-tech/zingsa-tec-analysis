@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
 import threading
 import os
 import time
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeout
-from datetime import date
+from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from backend.deps import require_api_key, require_broadcast_admin
@@ -1283,10 +1284,99 @@ async def advisory_centre_current(
     return await asyncio.to_thread(build_live_advisory, persist_draft=persist, observed=observed)
 
 
+async def _science_bulletin(now: datetime):
+    from backend.routers.live import live_vtec_by_station
+    from backend.routers.tec import tec_gradients, zimbabwe_roti
+    from zgiis.space_weather.heliospheric_monitor import build_heliospheric_monitor
+    from zgiis.space_weather.hourly_bulletin import HOUR, build_hourly_bulletin, numeric, stamp
+    from zgiis.space_weather.kyoto_asysym import fetch as fetch_asysym
+    from zgiis.space_weather.solar_brief import build_solar_brief, load_daily_outlook
+
+    async def source(name, call, fallback):
+        try:
+            return await asyncio.wait_for(call, timeout=26)
+        except Exception:
+            log.warning("Hourly science bulletin source unavailable: %s", name, exc_info=True)
+            return fallback
+
+    monitor, brief, history, forecast, regional, roti, gradients, asysym = await asyncio.gather(
+        source("heliospheric", asyncio.to_thread(build_heliospheric_monitor), {}),
+        source("solar brief", asyncio.to_thread(build_solar_brief), {}),
+        source("recorded timelines", timelines(max_points=2000), SpaceWeatherTimelines()),
+        source("NOAA forecast", asyncio.to_thread(load_daily_outlook), []),
+        source("CORS regional series", live_vtec_by_station(hours=26, resample_minutes=15, latest_only=False, day=None, stations=None), []),
+        source("CORS ROTI", asyncio.to_thread(zimbabwe_roti, Response()), {}),
+        source("TEC gradients", tec_gradients(), {}),
+        source("Kyoto SYM-H", asyncio.to_thread(fetch_asysym, 6), {}),
+    )
+    local_roti = [row for row in roti.get("stations", []) if (when := stamp(row.get("observed_at"))) and now - HOUR < when <= now and numeric(row.get("roti"))]
+    gradient_time = stamp(gradients.get("window_end"))
+    gradient = gradients.get("spatial_max_tecu_per_deg") if gradients.get("available") and gradient_time and now - HOUR < gradient_time <= now else None
+    local = {
+        "roti_station_count": len(local_roti),
+        "roti_max": max((row["roti"] for row in local_roti), default=None),
+        "gradient_max": gradient if numeric(gradient) else None,
+    }
+    rows = [row.model_dump() if isinstance(row, BaseModel) else row for row in regional]
+    return build_hourly_bulletin(
+        monitor=monitor, brief=brief, timelines=history.model_dump(), outlook=forecast,
+        now=now, stations=rows, local=local, asysym=asysym.get("rows") or [],
+    )
+
+
+@router.get("/hourly-science")
+async def hourly_science(_=Depends(require_api_key)):
+    return await _science_bulletin(datetime.now(timezone.utc))
+
+
+@router.get("/hourly-science/archive")
+def hourly_science_archive(
+    reference: str | None = Query(None, pattern=r"^ZSW-HOURLY-\d{8}-\d{2}$"),
+    _=Depends(require_api_key),
+):
+    from zgiis.db.advisory_centre_db import AdvisoryCentreDB
+
+    db = AdvisoryCentreDB()
+    if not db.ready:
+        return {"items": [], "bulletin": None}
+    result = db.hourly_news(reference=reference)
+    return {"items": [] if reference else result, "bulletin": result if reference else None}
+
+
+@router.post("/forecast-centre/evaluate")
+async def evaluate_forecast_centre(
+    x_cron_secret: str = Header(default=""),
+    _=Depends(require_api_key),
+):
+    from zgiis.space_weather.advisory_centre_service import archive_forecast_assessment
+
+    secret = os.getenv("CRON_SECRET")
+    if not secret or not hmac.compare_digest(secret.encode(), x_cron_secret.encode()):
+        raise HTTPException(status_code=403, detail="Cron authorization required")
+    hourly_enabled = os.getenv("ZGIIS_HOURLY_NEWS_PUBLISH") == "1"
+    draft_enabled = os.getenv("ZGIIS_FORECAST_CENTRE_AUTO_DRAFT") == "1"
+    if not hourly_enabled and not draft_enabled:
+        return {"created": False, "reason": "automatic_drafts_disabled"}
+    if hourly_enabled:
+        from zgiis.space_weather.hourly_bulletin import publish_hourly_bulletin
+
+        end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+        bulletin = await _science_bulletin(end)
+        result = await asyncio.to_thread(publish_hourly_bulletin, bulletin)
+    else:
+        result = {}
+    if draft_enabled:
+        assessment = await advisory_centre_current(persist=False)
+        draft = await asyncio.to_thread(archive_forecast_assessment, assessment)
+        return {**draft, **({"hourly_news": result} if hourly_enabled else {})}
+    return result
+
+
 @router.get("/advisory-centre/history")
 def advisory_centre_history(
     limit: int = Query(50, ge=1, le=200),
     level: str | None = Query(None),
+    state: str | None = Query(None),
     _=Depends(require_api_key),
 ):
     from zgiis.db.advisory_centre_db import AdvisoryCentreDB
@@ -1294,7 +1384,7 @@ def advisory_centre_history(
     db = AdvisoryCentreDB()
     if not db.ready:
         return {"items": [], "note": "Advisory archive database is unavailable."}
-    rows = db.history(limit=limit, level=level)
+    rows = db.history(limit=limit, level=level, state=state)
     items = []
     for row in rows:
         payload = row.get("payload") or {}
@@ -1314,6 +1404,7 @@ def advisory_centre_history(
                 "approved_by": row.get("approved_by"),
                 "published_at": str(row.get("published_at")) if row.get("published_at") else None,
                 "statement": (payload.get("statement") if isinstance(payload, dict) else None),
+                "forecast_snapshot": payload.get("forecast_snapshot") if row.get("state") == "published" and isinstance(payload, dict) else None,
             }
         )
     return {"items": items}

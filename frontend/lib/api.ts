@@ -445,6 +445,11 @@ export type SolarMonitorRegion = {
 
 export type SolarBriefOutlookDay = {
   date: string;
+  issued_utc?: string | null;
+  geomag_issued_utc?: string | null;
+  g1_percent?: number | null;
+  g2_percent?: number | null;
+  g3_g5_percent?: number | null;
   max_kp: number | null;
   r1_r2_percent: number | null;
   r3_percent: number | null;
@@ -494,6 +499,17 @@ export const getDailyOutlook = () =>
   dedupeGet("space-weather/daily-outlook", () =>
     get<SolarBriefOutlookDay[]>("/space-weather/daily-outlook", undefined, 20_000),
   );
+
+export const getHourlyScience = () =>
+  dedupeGet("space-weather/hourly-science", () =>
+    get<import("./hourlyScience").HourlyScience>("/space-weather/hourly-science", undefined, 35_000),
+  );
+
+export const getHourlyScienceArchive = (reference?: string) =>
+  get<{
+    items: { id: string; issued_utc: string; headline: string }[];
+    bulletin: import("./hourlyScience").HourlyScience | null;
+  }>("/space-weather/hourly-science/archive", { reference }, 15_000);
 
 export const getSolarActivity = (forceRefresh = false, requireNetwork = false) => {
   const cached = peekSolarActivity();
@@ -858,10 +874,10 @@ export const getAdvisoryCentre = (persist = false) =>
     _ts: Date.now(),
   });
 
-export const getAdvisoryCentreHistory = (limit = 50, level?: string) =>
-  get<{ items: Array<{ advisory_id: string; issued_utc: string; level: string; state: string; statement?: AdvisoryCentreAssessment["statement"] }> }>(
+export const getAdvisoryCentreHistory = (limit = 50, level?: string, state?: "published") =>
+  get<{ items: Array<{ advisory_id: string; issued_utc: string; level: string; state: string; statement?: AdvisoryCentreAssessment["statement"]; forecast_snapshot?: { days: SolarBriefOutlookDay[]; sources: string[] } | null }> }>(
     "/space-weather/advisory-centre/history",
-    { limit, ...(level ? { level } : {}), _ts: Date.now() },
+    { limit, ...(level ? { level } : {}), state, _ts: Date.now() },
   );
 
 export async function postAdvisoryCentreAction(
