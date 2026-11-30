@@ -10,7 +10,7 @@ import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
-import ForecastCentre from "./ForecastCentre";
+import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
@@ -286,7 +286,7 @@ function ChainIllustration({ kind }: { kind: "sun" | "wind" | "imf" | "storm" | 
   </svg>;
 }
 
-export default function SpaceWeatherNews({ solar, current }: { solar: SolarActivityFull | null; current: SpaceWeatherCurrent | null }) {
+export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null; current?: SpaceWeatherCurrent | null }) {
   const [now, setNow] = useState(0);
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
@@ -403,7 +403,7 @@ export default function SpaceWeatherNews({ solar, current }: { solar: SolarActiv
   }).sort((a, b) => b.peakMs - a.peakMs);
 
   return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
-    <ForecastCentre solar={solar} current={current} monitor={monitor} outlook={outlook} now={now} />
+    <HourlyScienceBulletin />
     <section className="card">
       <h2>Space Weather News</h2>
       <h3>Past hour</h3>
