@@ -10,6 +10,7 @@ import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
+import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
@@ -415,6 +416,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   }).sort((a, b) => b.peakMs - a.peakMs);
 
   return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
+    <HourlyScienceBulletin />
     <section className="card">
       <h2>Space Weather News</h2>
       <h3>Past hour</h3>

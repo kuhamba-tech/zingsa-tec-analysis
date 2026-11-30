@@ -58,6 +58,7 @@ interface ThresholdLine {
   color?: string;
   /** Shade the band above this line (e.g. fast-stream region ≥ 500 km/s). */
   fillAbove?: boolean;
+  fillBelow?: boolean;
 }
 
 interface Props {
@@ -72,6 +73,7 @@ interface Props {
   /** UTC/numeric x positions for independently timed event markers. */
   verticalMarkers?: { x: number; label: string; color?: string; highlighted?: boolean }[];
   pointCallout?: { x: number; y: number; label: string; color: string };
+  highlightedWindow?: { start: number; end: number };
   /** Scientific source series: retain all samples and do not smooth curves. */
   preserveSamples?: boolean;
   labels: string[];
@@ -213,6 +215,7 @@ export default function LineChart({
   onPickTime,
   verticalMarkers,
   pointCallout,
+  highlightedWindow,
   preserveSamples = false,
   labels,
   datasets,
@@ -291,6 +294,7 @@ export default function LineChart({
   const chartRef = useRef<ChartInstance<"line"> | null>(null);
   const verticalMarkersRef = useRef(verticalMarkers);
   const pointCalloutRef = useRef(pointCallout);
+  const highlightedWindowRef = useRef(highlightedWindow);
 
   useEffect(() => {
     verticalMarkersRef.current = verticalMarkers;
@@ -299,8 +303,9 @@ export default function LineChart({
 
   useEffect(() => {
     pointCalloutRef.current = pointCallout;
+    highlightedWindowRef.current = highlightedWindow;
     chartRef.current?.draw();
-  }, [pointCallout]);
+  }, [pointCallout, highlightedWindow]);
 
   useEffect(() => {
     setVisible((prev) => {
@@ -322,6 +327,20 @@ export default function LineChart({
   const plugins: any[] = [];
   plugins.push({
     id: "pointCallout",
+    beforeDatasetsDraw(chart: ChartInstance<"line">) {
+      const window = highlightedWindowRef.current;
+      const { ctx, chartArea, scales: { x } } = chart;
+      if (!window || !chartArea || !x) return;
+      const left = Math.max(chartArea.left, x.getPixelForValue(window.start));
+      const right = Math.min(chartArea.right, x.getPixelForValue(window.end));
+      if (right <= left) return;
+      ctx.save();
+      ctx.fillStyle = "#3ad8ae30";
+      ctx.fillRect(left, chartArea.top, right - left, chartArea.height);
+      ctx.strokeStyle = "#70f0ca";
+      ctx.strokeRect(left, chartArea.top, right - left, chartArea.height);
+      ctx.restore();
+    },
     afterDraw(chart: ChartInstance<"line">) {
       const callout = pointCalloutRef.current;
       const { ctx, chartArea, scales: { x, y } } = chart;
@@ -479,6 +498,10 @@ export default function LineChart({
               chartArea.right - chartArea.left,
               Math.max(0, yPx - chartArea.top),
             );
+          }
+          if (line.fillBelow) {
+            ctx.fillStyle = `${color}22`;
+            ctx.fillRect(chartArea.left, yPx, chartArea.width, chartArea.bottom - yPx);
           }
           ctx.strokeStyle = color;
           ctx.lineWidth = 1.5;
