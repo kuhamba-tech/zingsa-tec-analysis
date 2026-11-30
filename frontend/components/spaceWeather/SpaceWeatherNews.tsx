@@ -10,7 +10,6 @@ import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
-import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
@@ -141,7 +140,7 @@ function SolarWindExplainer({ monitor, now }: {
   monitor: Awaited<ReturnType<typeof getHeliosphericMonitor>> | null;
   now: number;
 }) {
-  const { imf, solar_wind: wind, kp } = monitor ?? {};
+  const { imf, solar_wind: wind, kp, dst } = monitor ?? {};
   const domain = { min: now - 6 * HOUR, max: now };
   const southward = southwardInterval(samplesInWindow(imf, imf?.bz, domain.min, domain.max));
   const speedRise = largestSpeedRise(samplesInWindow(wind, wind?.speed, domain.min, domain.max));
@@ -198,6 +197,8 @@ function SolarWindExplainer({ monitor, now }: {
       meaning: "Bt is the total field strength. Compare it with Bz to see whether a stronger field also had a southward orientation." },
     { name: "Observed Kp", unit: "Kp", color: "#aabaff", series: kp, values: kp?.observed,
       meaning: "Kp summarizes planetary geomagnetic activity in three-hour intervals. Kp 5 is the NOAA G1 storm threshold." },
+    { name: "Kyoto Dst", unit: "nT", color: "#91dbff", series: dst, values: dst?.dst, low: true,
+      meaning: "More negative Dst indicates a stronger global disturbance. Identify a storm phase only from a sequence of readings." },
   ];
   return <section className="card" aria-label="Solar wind with annotated charts">
     <h3>Solar wind · annotated observations</h3>
@@ -225,13 +226,24 @@ function SolarWindExplainer({ monitor, now }: {
         const rise = panel.name === "Solar wind speed" ? speedRise : undefined;
         const point = rise ?? extreme;
         const label = panel.low ? "Low" : "Peak";
+        const magnetic = panel.name === "Magnetic field Bz";
+        const fieldStrength = magnetic ? new Map(samplesInWindow(imf, imf?.bt, domain.min, domain.max).map(sample => [sample.time, sample.value])) : null;
         const annotation = point && (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`);
         return <article className={styles.explainerPanel} key={panel.name}>
           <h4 style={{ color: panel.color }}>{panel.name}</h4>
           {point ? <LineChart
             labels={samples.map(sample => utc(sample.time))}
             xValues={samples.map(sample => sample.time)}
-            datasets={[{ label: panel.name, color: panel.color, data: samples.map(sample => sample.value), spanGaps: panel.name === "Observed Kp" ? 3 * HOUR : 15 * 60_000 }]}
+            datasets={[
+              { label: panel.name, color: panel.color, data: samples.map(sample => sample.value), spanGaps: panel.name === "Observed Kp" ? 3 * HOUR : panel.name === "Kyoto Dst" ? HOUR : 15 * 60_000 },
+              ...(fieldStrength?.size ? [{ label: "Field strength Bt", color: "#d4b0ff", data: samples.map(sample => fieldStrength.get(sample.time) ?? null), spanGaps: 15 * 60_000 }] : []),
+            ]}
+            thresholds={magnetic ? [
+              { value: 0, label: "", color: "#57c8af", fillAbove: true },
+              { value: 0, label: "Northward above zero · southward below", color: "#ef8188", fillBelow: true },
+            ] : undefined}
+            ySuggestedMin={magnetic ? -1 : undefined}
+            ySuggestedMax={magnetic ? 1 : undefined}
             pointCallout={{ x: point.time, y: point.value, color: panel.color, label: annotation ?? "" }}
             highlightedWindow={southward}
             height={170} yLabel={panel.unit} pointRadius={samples.length < 3 ? 3 : 0} preserveSamples
@@ -403,7 +415,6 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   }).sort((a, b) => b.peakMs - a.peakMs);
 
   return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
-    <HourlyScienceBulletin />
     <section className="card">
       <h2>Space Weather News</h2>
       <h3>Past hour</h3>
