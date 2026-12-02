@@ -8449,7 +8449,7 @@ a.home-map-layer-btn {
   align-items: center;
   gap: 0.5rem;
   font-size: 0.85rem;
-  color: var(--text-muted);
+  color: #fff;
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -8474,7 +8474,8 @@ a.home-map-layer-btn {
   flex-wrap: wrap;
 }
 .space-weather-page h2:not(.sw-section-banner-title) { margin: 0 0 0.65rem; }
-.space-weather-page .sw-supporting-text { font-size: .78rem; line-height: 1.45; color: var(--text-muted); }
+.space-weather-page .sw-supporting-text { font-size: .78rem; line-height: 1.45; color: #fff; }
+.space-weather-page .sw-noaa-shortcut .sw-supporting-text { color: #fff; }
 .space-weather-page .sw-metric-hint { font-size: .68rem; line-height: 1.3; margin: 0; }
 .space-weather-page .metric-label { font-size: .78rem; line-height: 1.35; }
 /* Keep metric cards dense — do not inflate label/meta back to body size. */

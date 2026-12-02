@@ -5,13 +5,24 @@
   --diagram-fill: rgba(0, 0, 0, 0.94);
   --diagram-fill-deep: #000;
   --diagram-value: #ffffff;
-  --diagram-muted: rgba(255, 255, 255, 0.72);
+  --diagram-muted: #ffffff;
   --diagram-quiet: var(--accent-ok, #00ff88);
   --diagram-warn: var(--accent-warn, #ff8c00);
   --diagram-alert: var(--accent-alert, #ff4444);
   --diagram-data: #4dbbff;
+  --text: #ffffff;
+  --text-muted: #ffffff;
+  color: #fff;
   display: grid;
   gap: 1rem;
+}
+
+.newsPanel :global(.sw-supporting-text),
+.newsPanel :global(.sw-alerts-watch-title),
+.newsPanel :global(.sw-alerts-watch-issued),
+.newsPanel :global(.sw-alerts-watch-message),
+.newsPanel :global(.sw-alerts-bulletin-note) {
+  color: #fff !important;
 }
 
 .audienceBar {
@@ -68,7 +79,7 @@
   display: grid;
   gap: 0.28rem;
   margin-left: 0;
-  color: rgba(255, 255, 255, 0.72);
+  color: #fff;
   font-size: 0.68rem;
   font-weight: 750;
   letter-spacing: 0.05em;
