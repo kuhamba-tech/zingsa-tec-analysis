@@ -75,9 +75,48 @@ function pickDidYouKnow(periodEnd: string) {
   return DID_YOU_KNOW[((hour % DID_YOU_KNOW.length) + DID_YOU_KNOW.length) % DID_YOU_KNOW.length];
 }
 
+function catHour(iso?: string | null) {
+  const source = iso
+    ? new Date(/Z|[+-]\d{2}:?\d{2}$/i.test(iso) ? iso : `${iso}Z`)
+    : new Date();
+  const when = Number.isFinite(source.getTime()) ? source : new Date();
+  return Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Harare",
+    hour: "2-digit",
+    hourCycle: "h23",
+  }).format(when));
+}
+
+function greetingForCat(iso?: string | null) {
+  const hour = catHour(iso);
+  if (hour < 12) return "Good morning";
+  if (hour < 18) return "Good afternoon";
+  return "Good evening";
+}
+
+function withCatGreeting(article: PublicArticle, periodEnd?: string | null, useNow = true): PublicArticle {
+  const greeting = greetingForCat(useNow ? null : periodEnd);
+  const rewrite = (text: string) =>
+    text.replace(/^(Good day|Good morning|Good afternoon|Good evening)\b/i, greeting);
+  return {
+    ...article,
+    welcome: rewrite(article.welcome),
+    sections: article.sections.map(section =>
+      section.id !== "welcome"
+        ? section
+        : {
+            ...section,
+            paragraphs: section.paragraphs.map((paragraph, index) =>
+              index === 0 ? rewrite(paragraph) : paragraph),
+          }),
+  };
+}
+
 /** Build a public TV-style article when the API bulletin lacks public_article (older backends/archives). */
-export function resolvePublicArticle(data: HourlyScience): PublicArticle {
-  if (data.public_article) return data.public_article;
+export function resolvePublicArticle(data: HourlyScience, options?: { archived?: boolean }): PublicArticle {
+  if (data.public_article) {
+    return withCatGreeting(data.public_article, data.period_end, !options?.archived);
+  }
 
   const speed = data.metrics.speed?.latest ?? null;
   const density = data.metrics.density?.latest ?? null;
@@ -89,7 +128,7 @@ export function resolvePublicArticle(data: HourlyScience): PublicArticle {
   const delay = gpsDelay(vtec);
   const bzDirection = bz == null ? "near zero" : bz < 0 ? "southward" : bz > 0 ? "northward" : "near zero";
   const welcome = (
-    "Good day and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, "
+    `${greetingForCat(options?.archived ? data.period_end : null)} and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, `
     + "activity on its surface can influence navigation on mobile phones, satellites, agricultural machinery, "
     + "aircraft and electricity networks here on Earth."
   );

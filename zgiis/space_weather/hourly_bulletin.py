@@ -273,6 +273,15 @@ def format_cat(instant: datetime | None) -> str:
     return local.strftime("%d %b %Y, %H:%M") + " CAT"
 
 
+def greeting_for_cat(instant: datetime) -> str:
+    hour = instant.astimezone(CAT).hour
+    if hour < 12:
+        return "Good morning"
+    if hour < 18:
+        return "Good afternoon"
+    return "Good evening"
+
+
 def format_value(value: float | None, unit: str = "", digits: int = 2) -> str:
     if value is None or not numeric(value):
         return "unavailable"
@@ -404,7 +413,7 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
     bz_dir = "southward" if bz["latest"] is not None and bz["latest"] < 0 else "northward" if bz["latest"] is not None and bz["latest"] > 0 else "near zero"
     public_title = public_headline(headline, metrics, activity)
     welcome = (
-        "Good day and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, "
+        f"{greeting_for_cat(period_end)} and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, "
         "activity on its surface can influence navigation on mobile phones, satellites, agricultural machinery, "
         "aircraft and electricity networks here on Earth."
     )

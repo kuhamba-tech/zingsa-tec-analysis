@@ -194,7 +194,7 @@ export default function ComparisonDriverCharts({ request, stormDates = [], selec
           formatXTick={ms => new Date(ms).toISOString().slice(0, 16).replace("T", " ")}
           yLabel={panel.yLabel}
           yLogScale={panel.title === "GOES X-ray flux"}
-          yMin={panel.title === "GOES X-ray flux" ? 1e-9 : undefined}
+          yMin={panel.title === "GOES X-ray flux" ? 1e-10 : undefined}
           yMax={panel.title === "GOES X-ray flux" ? 1e-3 : undefined}
           formatYTick={panel.title === "GOES X-ray flux" ? flareTick : undefined}
           thresholds={panel.title === "GOES X-ray flux" ? FLARE_THRESHOLDS : undefined}

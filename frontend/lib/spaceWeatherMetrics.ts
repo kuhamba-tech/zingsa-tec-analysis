@@ -140,7 +140,7 @@ export interface NoaaGScale {
 
 /** NOAA G-scale colour strip — storm codes G0–G5. */
 export const NOAA_G_SCALE = [
-  { code: "G0", color: "#22c55e", desc: "Quiet / below storm (Kp 0–4)" },
+  { code: "G0", color: "#00ff88", desc: "Quiet / below storm (Kp 0–4)" },
   { code: "G1", color: "#f97316", desc: "Minor (Kp 5)" },
   { code: "G2", color: "#ef4444", desc: "Moderate (Kp 6)" },
   { code: "G3", color: "#dc2626", desc: "Strong (Kp 7)" },
@@ -153,7 +153,7 @@ export const NOAA_G_SCALE = [
  * (Quiet → Unsettled → Active → Minor Storm → Moderate G2 … Extreme G5).
  */
 export const KP_GEOMAGNETIC_SCALE = [
-  { id: "quiet", code: "G0", desc: "Quiet", short: "Quiet", color: "#22c55e", kpMin: 0, kpMaxExclusive: 3 },
+  { id: "quiet", code: "G0", desc: "Quiet", short: "Quiet", color: "#00ff88", kpMin: 0, kpMaxExclusive: 3 },
   { id: "unsettled", code: "G0", desc: "Unsettled", short: "Unsettled", color: "#84cc16", kpMin: 3, kpMaxExclusive: 4 },
   { id: "active", code: "G0", desc: "Active", short: "Active", color: "#eab308", kpMin: 4, kpMaxExclusive: 5 },
   { id: "minor", code: "G1", desc: "Minor Storm", short: "Minor", color: "#f97316", kpMin: 5, kpMaxExclusive: 6 },
@@ -238,7 +238,7 @@ export function noaaGScaleFromKp(kp: number | null | undefined, loading = false)
       title: "Quiet",
       display: "Quiet",
       note: `Kp ${formatKpDisplay(kp)}`,
-      color: "#22c55e",
+      color: "#00ff88",
       isStorm: false,
       bandId: "quiet",
     };
@@ -326,7 +326,7 @@ export function noaaGScaleFromKp(kp: number | null | undefined, loading = false)
  * −100 nT is Intense, and −200 nT is Severe.
  */
 export const DST_RING_SCALE = [
-  { id: "quiet", range: "> −30", short: ">−30", label: "Quiet", status: "Quiet / Weak Disturbance", color: "#22c55e" },
+  { id: "quiet", range: "> −30", short: ">−30", label: "Quiet", status: "Quiet / Weak Disturbance", color: "#00ff88" },
   { id: "disturbed", boundary: -30, range: "−30 to −50", short: "−30–−50", label: "Disturbed", status: "Disturbed", color: "#eab308" },
   { id: "moderate", boundary: -50, range: "−50 to −100", short: "−50–−100", label: "Moderate", status: "Moderate", color: "#f97316" },
   { id: "intense", boundary: -100, range: "−100 to −200", short: "−100–−200", label: "Intense", status: "Intense", color: "#ef4444" },
@@ -366,7 +366,7 @@ function apColor(ap: number | null): string {
 
 /** Solar-wind bulk speed bands, km/s. Exactly 500 km/s is High. Exactly 700 km/s is High. */
 export const SOLAR_WIND_SPEED_SCALE = [
-  { id: "normal", boundary: 0, range: "<400 km/s", short: "<400", label: "Normal", color: "#22c55e" },
+  { id: "normal", boundary: 0, range: "<400 km/s", short: "<400", label: "Normal", color: "#00ff88" },
   { id: "elevated", boundary: 400, range: "400–500 km/s", short: "400–500", label: "Elevated", color: "#eab308" },
   { id: "high", boundary: 500, range: "500–700 km/s", short: "500–700", label: "High", color: "#f97316" },
   { id: "extreme", boundary: 700, range: ">700 km/s", short: ">700", label: "Extreme", color: "#fb7185" },
@@ -385,7 +385,7 @@ export function solarWindSpeedScaleId(speed: number | null | undefined): SolarWi
 
 /** IMF Bt magnitude bands, nT. Exactly 5 nT is Moderate. Exactly 20 nT is Elevated. */
 export const IMF_BT_SCALE = [
-  { id: "quiet", boundary: 0, range: "<5 nT", short: "<5", label: "Quiet", color: "#22c55e" },
+  { id: "quiet", boundary: 0, range: "<5 nT", short: "<5", label: "Quiet", color: "#00ff88" },
   { id: "moderate", boundary: 5, range: "5–10 nT", short: "5–10", label: "Moderate", color: "#eab308" },
   { id: "elevated", boundary: 10, range: "10–20 nT", short: "10–20", label: "Elevated", color: "#f97316" },
   { id: "severe", boundary: 20, range: ">20 nT", short: ">20", label: "Strong/Severe", color: "#fb7185" },
@@ -419,8 +419,8 @@ function solarWindInterpretation(speed: number | null): string {
  * Values above +20 stay on Strong shield. Values below −10 are severe.
  */
 export const IMF_BZ_SCALE = [
-  { id: "shield", range: "+5 to +20", short: "≥+5", label: "Strong shield", color: "#22c55e" },
-  { id: "quiet", range: "0 to +5", short: "0–+5", label: "Quiet", color: "#4ade80" },
+  { id: "shield", range: "+5 to +20", short: "≥+5", label: "Strong shield", color: "#00ff88" },
+  { id: "quiet", range: "0 to +5", short: "0–+5", label: "Quiet", color: "#00ff88" },
   { id: "mild", range: "0 to −5", short: "0–−5", label: "Mild opening", color: "#eab308" },
   { id: "moderate", range: "−5 to −10", short: "−5–−10", label: "Moderate storm risk", color: "#f97316" },
   { id: "severe", range: "below −10", short: "<−10", label: "Strong/Severe storm", color: "#ef4444" },

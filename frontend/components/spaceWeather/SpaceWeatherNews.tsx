@@ -794,7 +794,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
 
     {audience === "public" ? (
       bulletin ? (
-        <SpaceWeatherNewsArticle data={bulletin} outlookSlot={outlookBlock} />
+        <SpaceWeatherNewsArticle data={bulletin} outlookSlot={outlookBlock} archived={!!archiveReference} />
       ) : (
         <section className={`card ${styles.pastHour}`}>
           <SwSectionBanner title="ZINGSA Space Weather News" tone="off" meta={<span>Loading</span>} />

@@ -9,6 +9,7 @@ import { PUBLIC_SITE_ORIGIN, whatsAppShareUrl } from "@/lib/advisoryShare";
 import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type NewsSnapshotKind } from "@/lib/newsSnapshot";
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
+import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -140,13 +141,15 @@ function Gallery({ images, failed, onFail }: {
 export default function SpaceWeatherNewsArticle({
   data,
   outlookSlot,
+  archived = false,
 }: {
   data: HourlyScience;
   outlookSlot?: ReactNode;
+  archived?: boolean;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState("");
-  const article = resolvePublicArticle(data);
+  const article = resolvePublicArticle(data, { archived });
   const highlights = article.highlights;
   const gallery = data.solar_gallery?.length
     ? data.solar_gallery
@@ -255,34 +258,42 @@ export default function SpaceWeatherNewsArticle({
       <div className={styles.statGrid} aria-label="Key observations">
         <article className={styles.stat}>
           <span>Solar wind speed</span>
-          <strong>{formatNumber(highlights?.solar_wind_speed_km_s)} km/s</strong>
-          <small>{highlights?.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
+          <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
+            {formatNumber(highlights.solar_wind_speed_km_s)} km/s
+          </strong>
+          <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
         </article>
         <article className={styles.stat}>
           <span>Magnetic field Bz</span>
-          <strong>{formatNumber(highlights?.bz_nT)} nT</strong>
-          <small>{highlights?.bz_direction ?? "Direction unavailable"}</small>
+          <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
+            {formatNumber(highlights.bz_nT)} nT
+          </strong>
+          <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
         </article>
         <article className={styles.stat}>
           <span>Kyoto Dst</span>
-          <strong>{formatNumber(highlights?.dst_nT)} nT</strong>
+          <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
+            {formatNumber(highlights.dst_nT)} nT
+          </strong>
           <small>Global magnetic disturbance</small>
         </article>
         <article className={styles.stat}>
           <span>Zimbabwe VTEC</span>
-          <strong>{formatNumber(highlights?.vtec_tecu)} TECU</strong>
+          <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
+            {formatNumber(highlights.vtec_tecu)} TECU
+          </strong>
           <small>
-            {highlights?.gps_l1_delay_m != null
+            {highlights.gps_l1_delay_m != null
               ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
               : "Ionospheric electron content"}
           </small>
         </article>
       </div>
 
-      {article.sections.map(section => (
+      {article.sections.filter(section => section.id !== "welcome").map(section => (
         <section className={styles.section} key={section.id} id={`news-${section.id}`}>
           <h3 className={styles.sectionTitle}>{section.title}</h3>
-          {section.id !== "welcome" && section.id !== "impacts" && section.paragraphs.map((paragraph, index) =>
+          {section.id !== "impacts" && section.paragraphs.map((paragraph, index) =>
             section.id === "monitoring" && index > 0
               ? null
               : <p key={`${section.id}-${index}`}>{paragraph}</p>)}
@@ -317,7 +328,9 @@ export default function SpaceWeatherNewsArticle({
                 {data.regional_tec.map(region => (
                   <article className={styles.stat} key={region.region}>
                     <span>{region.region} Zimbabwe</span>
-                    <strong>{formatNumber(region.mean)} TECU</strong>
+                    <strong className={styles.statValue} style={{ color: vtecColor(region.mean ?? null) }}>
+                      {formatNumber(region.mean)} TECU
+                    </strong>
                     <small>{region.stations} station{region.stations === 1 ? "" : "s"} · yesterday {formatNumber(region.previous_day_mean)}</small>
                   </article>
                 ))}
