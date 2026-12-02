@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { HourlyScience, SeriesPoint, SolarGalleryImage } from "@/lib/hourlyScience";
 import { utcTimeAxisProps } from "@/lib/chartTimeAxis";
@@ -12,6 +12,18 @@ import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
+
+function useNarrowViewport(query = "(max-width: 640px)") {
+  return useSyncExternalStore(
+    onStoreChange => {
+      const media = window.matchMedia(query);
+      media.addEventListener("change", onStoreChange);
+      return () => media.removeEventListener("change", onStoreChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
 
 const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
 const NEWS_PATH = "/space-weather/?tab=news";
@@ -46,6 +58,7 @@ function SeriesChart({ seriesKey, points, overlay }: {
   overlay?: SeriesPoint[] | undefined;
 }) {
   const meta = SERIES_META[seriesKey];
+  const narrow = useNarrowViewport();
   const samples = useMemo(() => parseSeries(points), [points]);
   const overlaySamples = useMemo(() => parseSeries(overlay), [overlay]);
   if (!meta || samples.length < 2) return null;
@@ -92,13 +105,13 @@ function SeriesChart({ seriesKey, points, overlay }: {
           { value: -100, label: "Intense disturbance", color: "#ef4444" },
         ] : undefined}
         pointCallout={{ x: extreme.time, y: extreme.value, color: meta.color, label }}
-        height={260}
+        height={narrow ? 200 : 260}
         yLabel={meta.unit}
         ySuggestedMin={seriesKey === "dst" ? -20 : seriesKey === "bz" ? -1 : undefined}
         ySuggestedMax={seriesKey === "dst" ? 25 : seriesKey === "bz" ? 1 : undefined}
         yMin={seriesKey === "dst" ? -20 : undefined}
         yMax={seriesKey === "dst" ? 25 : undefined}
-        yAxisWidth={72}
+        yAxisWidth={narrow ? 52 : 72}
         pointRadius={samples.length < 3 ? 3 : 0}
         preserveSamples
         {...utcTimeAxisProps(domain, { majorHours: 1 })}
@@ -239,40 +252,6 @@ export default function SpaceWeatherNewsArticle({
             <p className={styles.kicker}>{article.kicker}</p>
             <h2 className={styles.headline}>{article.headline}</h2>
             <p className={styles.lede}>{article.welcome}</p>
-            <div className={styles.statGrid} aria-label="Key observations">
-              <article className={styles.stat}>
-                <span>Solar wind speed</span>
-                <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
-                  {formatNumber(highlights.solar_wind_speed_km_s)} km/s
-                </strong>
-                <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
-              </article>
-              <article className={styles.stat}>
-                <span>Magnetic field Bz</span>
-                <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
-                  {formatNumber(highlights.bz_nT)} nT
-                </strong>
-                <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
-              </article>
-              <article className={styles.stat}>
-                <span>Kyoto Dst</span>
-                <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
-                  {formatNumber(highlights.dst_nT)} nT
-                </strong>
-                <small>Global magnetic disturbance</small>
-              </article>
-              <article className={styles.stat}>
-                <span>Zimbabwe VTEC</span>
-                <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
-                  {formatNumber(highlights.vtec_tecu)} TECU
-                </strong>
-                <small>
-                  {highlights.gps_l1_delay_m != null
-                    ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
-                    : "Ionospheric electron content"}
-                </small>
-              </article>
-            </div>
           </div>
           {heroSrc && (
             <figure className={styles.heroMedia}>
@@ -288,6 +267,40 @@ export default function SpaceWeatherNewsArticle({
               </figcaption>
             </figure>
           )}
+          <div className={styles.statGrid} aria-label="Key observations">
+            <article className={styles.stat}>
+              <span>Solar wind speed</span>
+              <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
+                {formatNumber(highlights.solar_wind_speed_km_s)} km/s
+              </strong>
+              <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
+            </article>
+            <article className={styles.stat}>
+              <span>Magnetic field Bz</span>
+              <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
+                {formatNumber(highlights.bz_nT)} nT
+              </strong>
+              <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
+            </article>
+            <article className={styles.stat}>
+              <span>Kyoto Dst</span>
+              <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
+                {formatNumber(highlights.dst_nT)} nT
+              </strong>
+              <small>Global magnetic disturbance</small>
+            </article>
+            <article className={styles.stat}>
+              <span>Zimbabwe VTEC</span>
+              <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
+                {formatNumber(highlights.vtec_tecu)} TECU
+              </strong>
+              <small>
+                {highlights.gps_l1_delay_m != null
+                  ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
+                  : "Ionospheric electron content"}
+              </small>
+            </article>
+          </div>
         </div>
       </section>
 
