@@ -2,14 +2,16 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { getDailyOutlook, getHeliosphericMonitor, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
+import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
+import type { HourlyScience } from "@/lib/hourlyScience";
 import { loadLineChart } from "@/lib/loadLineChart";
 import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
-import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
+import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
+import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
 
@@ -221,12 +223,18 @@ function largestSpeedRise(samples: ReturnType<typeof samplesInWindow>) {
   return event;
 }
 
-function SolarWindExplainer({ monitor, now }: {
+function SolarWindExplainer({ monitor, now, ekfPoints }: {
   monitor: Awaited<ReturnType<typeof getHeliosphericMonitor>> | null;
   now: number;
+  ekfPoints: EkfPoint[];
 }) {
   const { imf, solar_wind: wind, kp, dst } = monitor ?? {};
   const domain = { min: now - 6 * HOUR, max: now };
+  const kpEkfByTime = new Map<number, EkfPoint>();
+  for (const point of ekfPoints) {
+    const time = parseTimelineEpoch(point.t);
+    if (time != null && Number.isFinite(time) && Number.isFinite(point.predicted)) kpEkfByTime.set(time, point);
+  }
   const southward = southwardInterval(samplesInWindow(imf, imf?.bz, domain.min, domain.max));
   const speedRise = largestSpeedRise(samplesInWindow(wind, wind?.speed, domain.min, domain.max));
   const latestSample = (series: Series | undefined, values: (number | null)[] | undefined) =>
@@ -355,6 +363,11 @@ function SolarWindExplainer({ monitor, now }: {
         const fieldStrength = magnetic ? new Map(samplesInWindow(imf, imf?.bt, domain.min, domain.max).map(sample => [sample.time, sample.value])) : null;
         const annotation = point && (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`);
         const spanGaps = panel.name === "Observed Kp" ? 3 * HOUR : panel.name === "Kyoto Dst" ? HOUR : 15 * 60_000;
+        const kpEkf = panel.name === "Observed Kp"
+          ? samples.map(sample => kpEkfByTime.get(sample.time) ?? null)
+          : null;
+        const kpEkfValues = kpEkf?.map(sample => sample?.predicted ?? null) ?? [];
+        const hasKpEkf = kpEkfValues.some(value => value != null && Number.isFinite(value));
         return <article className={styles.explainerPanel} key={panel.name}>
           <header className={styles.explainerHead}>
             <h4 style={{ color: panel.color }}>{panel.name}</h4>
@@ -365,13 +378,24 @@ function SolarWindExplainer({ monitor, now }: {
             xValues={samples.map(sample => sample.time)}
             datasets={[
               {
-                label: panel.name,
+                label: panel.name === "Observed Kp" ? "Observed" : panel.name,
                 color: panel.color,
                 data: samples.map(sample => sample.value),
                 fill: panel.fill,
                 borderWidth: 2,
                 spanGaps,
               },
+              ...(hasKpEkf ? [{
+                label: "EKF Predicted",
+                color: "#38bdf8",
+                data: kpEkfValues,
+                dashed: true,
+                borderWidth: 2,
+                spanGaps,
+                meta: kpEkf!.map(sample => sample
+                  ? { error: sample.error, confidence: sample.confidence }
+                  : null),
+              }] : []),
               ...(fieldStrength?.size ? [{
                 label: "Field strength Bt",
                 color: "#f8fafc",
@@ -382,12 +406,14 @@ function SolarWindExplainer({ monitor, now }: {
               }] : []),
             ]}
             thresholds={panel.thresholds}
-            ySuggestedMin={magnetic ? -1 : undefined}
-            ySuggestedMax={magnetic ? 1 : undefined}
+            ySuggestedMin={magnetic ? -1 : panel.name === "Kyoto Dst" ? -20 : undefined}
+            ySuggestedMax={magnetic ? 1 : panel.name === "Kyoto Dst" ? 25 : undefined}
             pointCallout={point ? { x: point.time, y: point.value, color: panel.color, label: annotation ?? "" } : undefined}
             highlightedWindow={southward}
             height={300}
             yLabel={panel.unit}
+            yMin={panel.name === "Observed Kp" ? 0 : panel.name === "Kyoto Dst" ? -20 : undefined}
+            yMax={panel.name === "Observed Kp" ? 9 : panel.name === "Kyoto Dst" ? 25 : undefined}
             yAxisWidth={72}
             pointRadius={samples.length < 3 ? 3 : 0}
             preserveSamples
@@ -517,7 +543,14 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
   const [timelines, setTimelines] = useState<Awaited<ReturnType<typeof getTimelines>> | null>(null);
+  const [ekfStatus, setEkfStatus] = useState<EkfStatus | null>(null);
   const [loadingOutlook, setLoadingOutlook] = useState(true);
+  const [audience, setAudience] = useState<"public" | "engineers">("public");
+  const [liveBulletin, setLiveBulletin] = useState<HourlyScience | null>(null);
+  const [archivedBulletin, setArchivedBulletin] = useState<HourlyScience | null>(null);
+  const [archiveItems, setArchiveItems] = useState<Awaited<ReturnType<typeof getHourlyScienceArchive>>["items"]>([]);
+  const [archiveReference, setArchiveReference] = useState("");
+  const [bulletinStatus, setBulletinStatus] = useState("Loading space weather news…");
 
   useEffect(() => {
     let active = true;
@@ -529,10 +562,42 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
         getDailyOutlook().then(days => { if (active && days.length) setOutlook(days); })
           .finally(() => { if (active) setLoadingOutlook(false); }),
         getTimelines(168).then(data => { if (active) setTimelines(data); }),
+        getEkfStatus().then(data => { if (active) setEkfStatus(data); }),
+        getHourlyScienceArchive().then(value => { if (active) setArchiveItems(value.items); }).catch(() => {}),
+        getHourlyScience().then(bulletin => {
+          if (!active) return;
+          setLiveBulletin(bulletin);
+          setBulletinStatus("");
+        }).catch(() => {
+          if (active) setBulletinStatus("The space weather news feed could not be refreshed.");
+        }),
       ]);
     }, 5 * 60_000);
     return () => { active = false; stop(); window.clearInterval(clock); };
   }, []);
+
+  useEffect(() => {
+    if (!archiveReference) {
+      setArchivedBulletin(null);
+      return;
+    }
+    let active = true;
+    getHourlyScienceArchive(archiveReference).then(result => {
+      if (!active) return;
+      setArchivedBulletin(result.bulletin);
+      if (!result.bulletin) setBulletinStatus("That archived bulletin is unavailable.");
+    }).catch(() => {
+      if (active) setBulletinStatus("The archived bulletin could not be loaded.");
+    });
+    return () => { active = false; };
+  }, [archiveReference]);
+
+  const bulletin = archiveReference && archivedBulletin ? archivedBulletin : liveBulletin;
+  const archiveClock = new Intl.DateTimeFormat("en-ZW", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Harare" });
+  const archiveLabel = (time: string | null) => {
+    const date = new Date(time || "");
+    return Number.isFinite(date.getTime()) ? `${archiveClock.format(date)} CAT` : "Unavailable";
+  };
 
   const wind = monitor?.solar_wind;
   const imf = monitor?.imf;
@@ -683,8 +748,64 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
     return peak && peak.peakMs > now - HOUR && peak.peakMs <= now ? [peak] : [];
   }).sort((a, b) => b.peakMs - a.peakMs);
 
+  const outlookBlock = <ForecastGraphics days={outlook} now={now} loading={loadingOutlook} />;
+
   return <div role="tabpanel" aria-label="Space Weather News" className={styles.newsPanel}>
-    <HourlyScienceBulletin />
+    <div className={styles.audienceBar} role="group" aria-label="News audience">
+      <button
+        type="button"
+        className={`${styles.audienceBtn} ${audience === "public" ? styles.audienceActive : ""}`}
+        aria-pressed={audience === "public"}
+        onClick={() => setAudience("public")}
+      >
+        Public news
+      </button>
+      <button
+        type="button"
+        className={`${styles.audienceBtn} ${audience === "engineers" ? styles.audienceActive : ""}`}
+        aria-pressed={audience === "engineers"}
+        onClick={() => setAudience("engineers")}
+      >
+        Engineers
+      </button>
+      {!!archiveItems.length && (
+        <label className={styles.archiveLabel}>
+          Published archive
+          <select
+            value={archiveReference}
+            onChange={event => {
+              setArchivedBulletin(null);
+              setBulletinStatus("");
+              setArchiveReference(event.target.value);
+            }}
+          >
+            <option value="">Live analysis</option>
+            {archiveItems.map(record => (
+              <option key={record.id} value={record.id}>
+                {archiveLabel(record.issued_utc)} · {record.headline}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+
+    {audience === "public" ? (
+      bulletin ? (
+        <SpaceWeatherNewsArticle data={bulletin} outlookSlot={outlookBlock} />
+      ) : (
+        <section className={`card ${styles.pastHour}`}>
+          <SwSectionBanner title="ZINGSA Space Weather News" tone="off" meta={<span>Loading</span>} />
+          <p role="status">{bulletinStatus || "Loading space weather news…"}</p>
+        </section>
+      )
+    ) : (
+      <>
+        <HourlyScienceBulletin
+          bulletin={bulletin}
+          status={bulletinStatus}
+          hideArchivePicker
+        />
     <section className={`card ${styles.pastHour}`}>
       <SwSectionBanner
         title="Past hour"
@@ -775,8 +896,10 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
       <p className="sw-supporting-text">Change compares the first and last available sample in the hour. Sources include NOAA SWPC, Kyoto Dst, NASA DONKI and ZINGSA CORS.</p>
     </section>
 
-    <ForecastGraphics days={outlook} now={now} loading={loadingOutlook} />
+    {outlookBlock}
 
-    <SolarWindExplainer monitor={monitor} now={now} />
+    <SolarWindExplainer monitor={monitor} now={now} ekfPoints={ekfStatus?.series.kp?.points ?? []} />
+      </>
+    )}
   </div>;
 }

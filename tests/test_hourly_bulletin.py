@@ -92,3 +92,75 @@ def test_hourly_publication_is_idempotent_and_archives_structured_input(monkeypa
     assert publish_hourly_bulletin(report)["created"]
     assert publish_hourly_bulletin(report)["reason"] == "unchanged"
     assert next(iter(saved.values()))["hourly_bulletin"] == report
+
+
+def test_dual_audience_payload_includes_public_story_figures_and_whatsapp():
+    wind = panel("speed", timed([443, 440.6, 448.6, 442.1]))
+    wind["density"] = [1.23, 1.2, 1.25, 1.22]
+    brief = {
+        "monitor_images": [
+            {
+                "key": "aia193",
+                "title": "AIA 193 Å",
+                "url": "https://example.test/aia193.jpg",
+                "image_time": "2026-11-30T08:00:00Z",
+                "credit": "NASA SDO / GSFC",
+            },
+            {
+                "key": "continuum",
+                "title": "HMI continuum",
+                "url": "https://example.test/hmi.jpg",
+                "credit": "NASA SDO / GSFC",
+            },
+        ],
+        "earth_facing_region_count": 2,
+        "earth_directed_cme": False,
+    }
+    report = build_hourly_bulletin(
+        monitor={"solar_wind": wind, "imf": panel("bz", timed([-1.2, -1.4, -1.1, -1.5]))},
+        brief=brief,
+        timelines={"mean_vtec": [{"t": (NOW - timedelta(minutes=offset)).isoformat(), "v": value}
+                                 for offset, value in zip((55, 40, 20, 5), (38.0, 39.0, 39.5, 39.48))]},
+        outlook=[{"date": NOW.date().isoformat(), "issued_utc": NOW.isoformat(),
+                  "max_kp": 3, "r1_r2_percent": 5, "s1_percent": 1}],
+        now=NOW,
+    )
+    assert report["rules_version"] == "hourly-science-v2"
+    assert len(report["solar_gallery"]) == 2
+    assert "speed" in report["series"] and len(report["series"]["speed"]) >= 3
+    assert any(item["figure_type"] == "solar_image" for item in report["figure_plan"])
+    assert any(item["figure_type"] == "line_chart" for item in report["figure_plan"])
+    public = report["public_article"]
+    assert "Zimbabwe" in public["headline"] or "solar" in public["headline"].lower()
+    assert public["reading_minutes"] >= 5
+    assert public["did_you_know"]["id"]
+    assert "150 million" in public["welcome"]
+    assert "IMF Bz" not in public["welcome"]
+    assert report["engineer_article"]["headline"] == report["headline"]
+    assert "whatsapp_public_detailed" in report and "ZINGSA" in report["whatsapp_public_short"]
+    assert "video_narration" in report and report["video_minutes"] >= 5
+    assert report["publish_slots_cat"] == ["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]
+    assert report["remote_media"]["soho_lasco"] is None
+    assert report["remote_media"]["stereo"] is None
+    # Archive freeze: gallery URLs and series travel with the bulletin blob
+    frozen = report["solar_gallery"][0]["url"]
+    assert frozen == "https://example.test/aia193.jpg"
+
+
+def test_missing_sdo_and_tec_omit_unsupported_figures_without_fabrication():
+    report = bulletin({"solar_wind": panel("speed", timed([400, 410, 420, 430]))})
+    assert report["solar_gallery"] == []
+    assert report["public_article"]["highlights"]["vtec_tecu"] is None
+    assert not any(item["figure_type"] == "tec_map" for item in report["figure_plan"])
+    assert "do not establish widespread technological disruption" in report["whatsapp_public_short"].lower() or \
+           "disruption" in report["whatsapp_public_short"].lower()
+
+
+def test_publish_slots_and_remote_media_respect_configuration(monkeypatch):
+    from zgiis.space_weather.remote_media import publish_slots_cat, remote_media_status
+
+    monkeypatch.setenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", "09:00, 15:00")
+    assert publish_slots_cat() == ["09:00", "15:00"]
+    status = remote_media_status()
+    assert status["soho_lasco"] is None and status["stereo"] is None
+    assert "not yet integrated" in status["note"]

@@ -7,7 +7,7 @@ import threading
 import os
 import time
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError as FuturesTimeout
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from pydantic import BaseModel, Field
@@ -1359,10 +1359,16 @@ async def evaluate_forecast_centre(
         return {"created": False, "reason": "automatic_drafts_disabled"}
     if hourly_enabled:
         from zgiis.space_weather.hourly_bulletin import publish_hourly_bulletin
+        from zgiis.space_weather.remote_media import publish_slots_cat
 
         end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-        bulletin = await _science_bulletin(end)
-        result = await asyncio.to_thread(publish_hourly_bulletin, bulletin)
+        cat_slot = (end + timedelta(hours=2)).strftime("%H:00")
+        slot_gate = os.getenv("ZGIIS_HOURLY_NEWS_SLOT_GATE") == "1"
+        if slot_gate and cat_slot not in publish_slots_cat():
+            result = {"created": False, "reason": "outside_configured_cat_slots", "slot_cat": cat_slot}
+        else:
+            bulletin = await _science_bulletin(end)
+            result = await asyncio.to_thread(publish_hourly_bulletin, bulletin)
     else:
         result = {}
     if draft_enabled:

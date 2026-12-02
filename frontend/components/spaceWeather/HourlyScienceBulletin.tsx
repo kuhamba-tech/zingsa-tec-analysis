@@ -27,7 +27,16 @@ function flareSummary(window: HourlyScience["solar"]["hour_flares"]) {
     : "No cataloged peaks in the available feed";
 }
 
-export default function HourlyScienceBulletin() {
+export default function HourlyScienceBulletin({
+  bulletin,
+  status: externalStatus,
+  hideArchivePicker = false,
+}: {
+  bulletin?: HourlyScience | null;
+  status?: string;
+  hideArchivePicker?: boolean;
+} = {}) {
+  const controlled = bulletin !== undefined;
   const [liveData, setData] = useState<HourlyScience | null>(null);
   const [archived, setArchived] = useState<HourlyScience | null>(null);
   const [records, setRecords] = useState<Awaited<ReturnType<typeof getHourlyScienceArchive>>["items"]>([]);
@@ -37,21 +46,22 @@ export default function HourlyScienceBulletin() {
   const [failedImage, setFailedImage] = useState("");
 
   useEffect(() => {
+    if (controlled) return;
     let active = true;
     const stop = startVisiblePolling(async () => {
       void getHourlyScienceArchive().then(value => { if (active) setRecords(value.items); }).catch(() => {});
       try {
-        const bulletin = await getHourlyScience();
-        if (active) { setData(bulletin); setStatus(""); }
+        const next = await getHourlyScience();
+        if (active) { setData(next); setStatus(""); }
       } catch {
         if (active) setStatus("The hourly analysis feed could not be refreshed.");
       }
     }, 5 * 60_000);
     return () => { active = false; stop(); };
-  }, []);
+  }, [controlled]);
 
   useEffect(() => {
-    if (!reference) return;
+    if (controlled || !reference) return;
     let active = true;
     getHourlyScienceArchive(reference).then(result => {
       if (!active) return;
@@ -59,10 +69,10 @@ export default function HourlyScienceBulletin() {
       if (!result.bulletin) setFeedback("That archived bulletin is unavailable.");
     }).catch(() => { if (active) setFeedback("The archived bulletin could not be loaded."); });
     return () => { active = false; };
-  }, [reference]);
+  }, [controlled, reference]);
 
-  const data = reference && archived ? archived : liveData;
-  const archivePicker = !!records.length && <label>Published archive <select value={reference} onChange={event => {
+  const data = controlled ? bulletin ?? null : reference && archived ? archived : liveData;
+  const archivePicker = !hideArchivePicker && !!records.length && <label>Published archive <select value={reference} onChange={event => {
     setArchived(null);
     setFeedback("");
     selectReference(event.target.value);
@@ -76,13 +86,16 @@ export default function HourlyScienceBulletin() {
       <section className={`card ${styles.bulletin}`} aria-label="Hourly scientific bulletin">
         <SwSectionBanner title="Hourly scientific bulletin" tone="off" meta={<span>Loading</span>} />
         {archivePicker && <div className={styles.toolbar}>{archivePicker}</div>}
-        <p role="status">{feedback || status}</p>
+        <p role="status">{feedback || externalStatus || status}</p>
       </section>
     );
   }
 
   const dateLine = `${cat(data.period_start)} – ${cat(data.period_end)}`;
-  const publicText = [data.headline, dateLine, ...data.summary, NEWS_URL].join("\n");
+  const publicText = data.whatsapp_public_detailed
+    || [data.headline, dateLine, ...data.summary, NEWS_URL].join("\n");
+  const engineerShare = data.whatsapp_engineer
+    || [data.headline, dateLine, ...data.summary, NEWS_URL].join("\n");
   const technicalText = [
     data.headline, dateLine, ...data.summary,
     ...data.sections.flatMap(section => [section.title, ...section.observations, section.interpretation, section.coverage]),
@@ -113,20 +126,20 @@ export default function HourlyScienceBulletin() {
 
   return <section className={`card ${styles.bulletin}`} aria-label="Hourly scientific bulletin">
     <SwSectionBanner
-      title="Hourly scientific bulletin"
-      tone={reference ? "warn" : "ok"}
-      meta={<span>{reference ? "Archived bulletin" : "Live assessment"}</span>}
+      title="Hourly scientific bulletin · Engineers"
+      tone={!controlled && reference ? "warn" : "ok"}
+      meta={<span>{!controlled && reference ? "Archived bulletin" : "Technical assessment"}</span>}
     />
 
-    {(archivePicker || reference) && (
+    {(archivePicker || (!controlled && reference)) && (
       <div className={styles.toolbar}>
         {archivePicker}
-        {reference && <p className={styles.dateline} role="status">{archived ? "Showing archived observations and forecast." : feedback || "Loading archived bulletin…"}</p>}
+        {!controlled && reference && <p className={styles.dateline} role="status">{archived ? "Showing archived observations and forecast." : feedback || "Loading archived bulletin…"}</p>}
       </div>
     )}
 
     <p className={styles.dateline}>{dateLine} · Next hourly assessment window ends {cat(data.next_review)}</p>
-    {status && <p role="status">{status} The retained report is dated above.</p>}
+    {(externalStatus || status) && <p role="status">{externalStatus || status} The retained report is dated above.</p>}
 
     <div className={styles.hero}>
       <div className={styles.heroCopy}>
@@ -225,8 +238,11 @@ export default function HourlyScienceBulletin() {
     <div className={styles.actions}>
       <button type="button" className="btn" onClick={() => void download()}>Download hourly PDF</button>
       <button type="button" className="btn" onClick={async () => setFeedback(await safeClipboardWrite(publicText) ? "Hourly summary copied." : "Clipboard unavailable.")}>Copy public summary</button>
+      <button type="button" className="btn" onClick={async () => setFeedback(await safeClipboardWrite(engineerShare) ? "Engineer WhatsApp text copied." : "Clipboard unavailable.")}>Copy engineer WhatsApp</button>
       <button type="button" className="btn" onClick={async () => setFeedback(await safeClipboardWrite(technicalText) ? "Technical report copied." : "Clipboard unavailable.")}>Copy technical report</button>
-      <a href={`https://wa.me/?text=${encodeURIComponent(publicText)}`} target="_blank" rel="noreferrer">Share via WhatsApp</a>
+      {data.video_narration && <button type="button" className="btn" onClick={async () => setFeedback(await safeClipboardWrite(data.video_narration || "") ? "Video narration copied." : "Clipboard unavailable.")}>Copy video narration</button>}
+      <a href={`https://wa.me/?text=${encodeURIComponent(engineerShare)}`} target="_blank" rel="noreferrer">Share engineer WhatsApp</a>
+      <a href={`https://wa.me/?text=${encodeURIComponent(publicText)}`} target="_blank" rel="noreferrer">Share public WhatsApp</a>
       <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(NEWS_URL)}`} target="_blank" rel="noreferrer">Share via Facebook</a>
       {feedback && <span role="status">{feedback}</span>}
     </div>

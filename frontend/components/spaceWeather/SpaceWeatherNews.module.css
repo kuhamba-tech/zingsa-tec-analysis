@@ -14,6 +14,57 @@
   gap: 1rem;
 }
 
+.audienceBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.55rem 0.75rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--diagram-border);
+  border-radius: 8px;
+  background: var(--diagram-fill);
+}
+
+.audienceBtn {
+  appearance: none;
+  border: 1px solid var(--diagram-border);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.45rem 0.9rem;
+  cursor: pointer;
+}
+
+.audienceActive {
+  border-color: #4dbbff;
+  background: rgba(36, 77, 115, 0.85);
+  color: #fff;
+}
+
+.archiveLabel {
+  display: grid;
+  gap: 0.28rem;
+  margin-left: auto;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.archiveLabel select {
+  min-width: min(100%, 18rem);
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--diagram-border);
+  border-radius: 0.45rem;
+  background: #000;
+  color: #fff;
+}
+
 .pastHour {
   display: grid;
   gap: 0.9rem;
@@ -22,7 +73,7 @@
 .lead,
 .flareNote {
   margin: 0;
-  color: var(--diagram-muted);
+  color: #fff;
   line-height: 1.55;
 }
 
@@ -31,6 +82,11 @@
   border: 1px solid var(--diagram-border);
   border-radius: 8px;
   background: var(--diagram-fill);
+  color: #fff;
+}
+
+.pastHour :global(.sw-supporting-text) {
+  color: #fff !important;
 }
 
 .tableWrap {
@@ -65,7 +121,7 @@
   top: 0;
   z-index: 1;
   background: #000;
-  color: rgba(255, 255, 255, 0.72);
+  color: #fff;
   font-size: 0.68rem;
   font-weight: 750;
   letter-spacing: 0.06em;
@@ -80,7 +136,7 @@
 }
 
 .pastTable tbody td {
-  color: rgba(255, 255, 255, 0.88);
+  color: #fff;
 }
 
 .pastTable tbody tr:nth-child(even) {
@@ -113,14 +169,14 @@
 }
 
 .latestTime {
-  color: rgba(255, 255, 255, 0.55);
+  color: #fff;
   font-size: 0.72rem;
   font-weight: 650;
   letter-spacing: 0.03em;
 }
 
 .rangeCell {
-  color: rgba(255, 255, 255, 0.78);
+  color: #fff;
   font-variant-numeric: tabular-nums;
   font-size: 0.88rem;
 }
@@ -160,11 +216,11 @@
 }
 
 .trendFlat {
-  color: rgba(255, 255, 255, 0.55);
+  color: #fff;
 }
 
 .emptyCell {
-  color: rgba(255, 255, 255, 0.45) !important;
+  color: #fff !important;
   font-style: italic;
   font-size: 0.84rem;
 }
