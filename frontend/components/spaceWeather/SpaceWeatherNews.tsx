@@ -752,22 +752,24 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
 
   return <div role="tabpanel" aria-label="Space Weather News" className={styles.newsPanel}>
     <div className={styles.audienceBar} role="group" aria-label="News audience">
-      <button
-        type="button"
-        className={`${styles.audienceBtn} ${audience === "public" ? styles.audienceActive : ""}`}
-        aria-pressed={audience === "public"}
-        onClick={() => setAudience("public")}
-      >
-        Public news
-      </button>
-      <button
-        type="button"
-        className={`${styles.audienceBtn} ${audience === "engineers" ? styles.audienceActive : ""}`}
-        aria-pressed={audience === "engineers"}
-        onClick={() => setAudience("engineers")}
-      >
-        Engineers
-      </button>
+      <div className={styles.audienceToggle}>
+        <button
+          type="button"
+          className={`btn ${styles.audienceBtn} ${audience === "public" ? styles.audienceActive : ""}`}
+          aria-pressed={audience === "public"}
+          onClick={() => setAudience("public")}
+        >
+          Public news
+        </button>
+        <button
+          type="button"
+          className={`btn ${styles.audienceBtn} ${audience === "engineers" ? styles.audienceActive : ""}`}
+          aria-pressed={audience === "engineers"}
+          onClick={() => setAudience("engineers")}
+        >
+          Engineers
+        </button>
+      </div>
       {!!archiveItems.length && (
         <label className={styles.archiveLabel}>
           Published archive

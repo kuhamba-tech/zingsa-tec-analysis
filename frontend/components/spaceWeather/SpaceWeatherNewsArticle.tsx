@@ -222,12 +222,12 @@ export default function SpaceWeatherNewsArticle({
       <header className={styles.brandBlock}>
         <p className={styles.brand}>{article.brand}</p>
         <p className={styles.tagline}>{article.tagline}</p>
-        <p className={styles.metaRow}>
-          <span>{article.published_cat}</span>
-          <span>Observation window {article.window_cat}</span>
-          <span>Next update {article.next_update_cat}</span>
-          <span>About {article.reading_minutes} min read</span>
-        </p>
+        <ul className={styles.metaRow} aria-label="Bulletin timing">
+          <li>{article.published_cat}</li>
+          <li>Observation window {article.window_cat}</li>
+          <li>Next update {article.next_update_cat}</li>
+          <li>About {article.reading_minutes} min read</li>
+        </ul>
       </header>
 
       <div className={styles.hero}>
@@ -322,9 +322,12 @@ export default function SpaceWeatherNewsArticle({
                   </article>
                 ))}
               </div>
-              <div className={styles.figure}>
+              <div className={styles.mapEmbed}>
                 <ZimbabweIonoTecMaps />
-                <p className={styles.chartNote}>Operational ZINGSA national TEC map from GNSS reference stations. Educational illustrations are not used in place of this map.</p>
+                <p className={styles.chartNote}>
+                  Operational ZINGSA national TEC map from GNSS reference stations.{" "}
+                  <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
+                </p>
               </div>
             </>
           )}

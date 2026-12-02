@@ -17,38 +17,57 @@
 .audienceBar {
   display: flex;
   flex-wrap: wrap;
-  align-items: end;
-  gap: 0.55rem 0.75rem;
-  padding: 0.75rem 0.85rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  padding: 0.85rem 1rem;
   border: 1px solid var(--diagram-border);
   border-radius: 8px;
   background: var(--diagram-fill);
 }
 
+.audienceToggle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
 .audienceBtn {
   appearance: none;
-  border: 1px solid var(--diagram-border);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  border: 1px solid var(--diagram-border) !important;
+  border-radius: 999px !important;
+  background: rgba(0, 0, 0, 0.55) !important;
+  color: #fff !important;
   font-size: 0.78rem;
   font-weight: 750;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 0.45rem 0.9rem;
+  padding: 0.5rem 1rem !important;
+  min-height: 2.4rem;
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.audienceBtn + .audienceBtn {
+  margin-left: 0;
 }
 
 .audienceActive {
-  border-color: #4dbbff;
-  background: rgba(36, 77, 115, 0.85);
-  color: #fff;
+  border-color: #4dbbff !important;
+  background: rgba(36, 77, 115, 0.95) !important;
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1px rgba(77, 187, 255, 0.35);
 }
 
 .archiveLabel {
   display: grid;
   gap: 0.28rem;
-  margin-left: auto;
+  margin-left: 0;
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.68rem;
   font-weight: 750;
