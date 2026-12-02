@@ -239,6 +239,40 @@ export default function SpaceWeatherNewsArticle({
             <p className={styles.kicker}>{article.kicker}</p>
             <h2 className={styles.headline}>{article.headline}</h2>
             <p className={styles.lede}>{article.welcome}</p>
+            <div className={styles.statGrid} aria-label="Key observations">
+              <article className={styles.stat}>
+                <span>Solar wind speed</span>
+                <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
+                  {formatNumber(highlights.solar_wind_speed_km_s)} km/s
+                </strong>
+                <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
+              </article>
+              <article className={styles.stat}>
+                <span>Magnetic field Bz</span>
+                <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
+                  {formatNumber(highlights.bz_nT)} nT
+                </strong>
+                <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
+              </article>
+              <article className={styles.stat}>
+                <span>Kyoto Dst</span>
+                <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
+                  {formatNumber(highlights.dst_nT)} nT
+                </strong>
+                <small>Global magnetic disturbance</small>
+              </article>
+              <article className={styles.stat}>
+                <span>Zimbabwe VTEC</span>
+                <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
+                  {formatNumber(highlights.vtec_tecu)} TECU
+                </strong>
+                <small>
+                  {highlights.gps_l1_delay_m != null
+                    ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
+                    : "Ionospheric electron content"}
+                </small>
+              </article>
+            </div>
           </div>
           {heroSrc && (
             <figure className={styles.heroMedia}>
@@ -254,41 +288,6 @@ export default function SpaceWeatherNewsArticle({
               </figcaption>
             </figure>
           )}
-        </div>
-
-        <div className={styles.statGrid} aria-label="Key observations">
-          <article className={styles.stat}>
-            <span>Solar wind speed</span>
-            <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
-              {formatNumber(highlights.solar_wind_speed_km_s)} km/s
-            </strong>
-            <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
-          </article>
-          <article className={styles.stat}>
-            <span>Magnetic field Bz</span>
-            <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
-              {formatNumber(highlights.bz_nT)} nT
-            </strong>
-            <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
-          </article>
-          <article className={styles.stat}>
-            <span>Kyoto Dst</span>
-            <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
-              {formatNumber(highlights.dst_nT)} nT
-            </strong>
-            <small>Global magnetic disturbance</small>
-          </article>
-          <article className={styles.stat}>
-            <span>Zimbabwe VTEC</span>
-            <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
-              {formatNumber(highlights.vtec_tecu)} TECU
-            </strong>
-            <small>
-              {highlights.gps_l1_delay_m != null
-                ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
-                : "Ionospheric electron content"}
-            </small>
-          </article>
         </div>
       </section>
 
