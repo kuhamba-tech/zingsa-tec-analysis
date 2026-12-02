@@ -222,73 +222,75 @@ export default function SpaceWeatherNewsArticle({
 
   return (
     <article className={styles.article} aria-label="ZINGSA Space Weather News public bulletin">
-      <header className={styles.brandBlock}>
-        <p className={styles.brand}>{article.brand}</p>
-        <p className={styles.tagline}>{article.tagline}</p>
-        <ul className={styles.metaRow} aria-label="Bulletin timing">
-          <li>{article.published_cat}</li>
-          <li>Observation window {article.window_cat}</li>
-          <li>Next update {article.next_update_cat}</li>
-          <li>About {article.reading_minutes} min read</li>
-        </ul>
-      </header>
+      <section className={styles.leadCard}>
+        <header className={styles.brandBlock}>
+          <p className={styles.brand}>{article.brand}</p>
+          <p className={styles.tagline}>{article.tagline}</p>
+          <ul className={styles.metaRow} aria-label="Bulletin timing">
+            <li>{article.published_cat}</li>
+            <li>Observation window {article.window_cat}</li>
+            <li>Next update {article.next_update_cat}</li>
+            <li>About {article.reading_minutes} min read</li>
+          </ul>
+        </header>
 
-      <div className={styles.hero}>
-        <div className={styles.heroCopy}>
-          <p className={styles.kicker}>{article.kicker}</p>
-          <h2 className={styles.headline}>{article.headline}</h2>
-          <p className={styles.lede}>{article.welcome}</p>
+        <div className={styles.leadTop}>
+          <div className={styles.heroCopy}>
+            <p className={styles.kicker}>{article.kicker}</p>
+            <h2 className={styles.headline}>{article.headline}</h2>
+            <p className={styles.lede}>{article.welcome}</p>
+          </div>
+          {heroSrc && (
+            <figure className={styles.heroMedia}>
+              <img
+                src={heroSrc}
+                alt={hero?.title || "Earth-facing Sun"}
+                loading="lazy"
+                onError={() => markFailed(heroSrc)}
+              />
+              <figcaption>
+                {hero?.caption_public || hero?.title}
+                {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
+              </figcaption>
+            </figure>
+          )}
         </div>
-        {heroSrc && (
-          <figure className={styles.heroMedia}>
-            <img
-              src={heroSrc}
-              alt={hero?.title || "Earth-facing Sun"}
-              loading="lazy"
-              onError={() => markFailed(heroSrc)}
-            />
-            <figcaption>
-              {hero?.caption_public || hero?.title}
-              {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
-            </figcaption>
-          </figure>
-        )}
-      </div>
 
-      <div className={styles.statGrid} aria-label="Key observations">
-        <article className={styles.stat}>
-          <span>Solar wind speed</span>
-          <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
-            {formatNumber(highlights.solar_wind_speed_km_s)} km/s
-          </strong>
-          <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
-        </article>
-        <article className={styles.stat}>
-          <span>Magnetic field Bz</span>
-          <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
-            {formatNumber(highlights.bz_nT)} nT
-          </strong>
-          <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
-        </article>
-        <article className={styles.stat}>
-          <span>Kyoto Dst</span>
-          <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
-            {formatNumber(highlights.dst_nT)} nT
-          </strong>
-          <small>Global magnetic disturbance</small>
-        </article>
-        <article className={styles.stat}>
-          <span>Zimbabwe VTEC</span>
-          <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
-            {formatNumber(highlights.vtec_tecu)} TECU
-          </strong>
-          <small>
-            {highlights.gps_l1_delay_m != null
-              ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
-              : "Ionospheric electron content"}
-          </small>
-        </article>
-      </div>
+        <div className={styles.statGrid} aria-label="Key observations">
+          <article className={styles.stat}>
+            <span>Solar wind speed</span>
+            <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
+              {formatNumber(highlights.solar_wind_speed_km_s)} km/s
+            </strong>
+            <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
+          </article>
+          <article className={styles.stat}>
+            <span>Magnetic field Bz</span>
+            <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
+              {formatNumber(highlights.bz_nT)} nT
+            </strong>
+            <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
+          </article>
+          <article className={styles.stat}>
+            <span>Kyoto Dst</span>
+            <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
+              {formatNumber(highlights.dst_nT)} nT
+            </strong>
+            <small>Global magnetic disturbance</small>
+          </article>
+          <article className={styles.stat}>
+            <span>Zimbabwe VTEC</span>
+            <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
+              {formatNumber(highlights.vtec_tecu)} TECU
+            </strong>
+            <small>
+              {highlights.gps_l1_delay_m != null
+                ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
+                : "Ionospheric electron content"}
+            </small>
+          </article>
+        </div>
+      </section>
 
       {article.sections.filter(section => section.id !== "welcome").map(section => (
         <section className={styles.section} key={section.id} id={`news-${section.id}`}>
