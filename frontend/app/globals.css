@@ -9183,6 +9183,16 @@ a.home-map-layer-btn {
   text-transform: uppercase;
   color: var(--text);
 }
+/* Public Space Weather News headline stays a readable story title. */
+.app-main h2[class*="headline"] {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.6vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  text-transform: none;
+  color: #fff;
+}
 .app-main h3:not(.sw-section-banner-title) {
   margin: 0.15rem 0 0.4rem;
   font-size: 1rem;
