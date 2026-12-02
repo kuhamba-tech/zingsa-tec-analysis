@@ -7,6 +7,8 @@ the display board, and Live Space Weather stay aligned.
 from __future__ import annotations
 
 import logging
+import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Any, Callable
 
@@ -125,3 +127,30 @@ def build_live_advisory(
             _call_with_timeout("archive_draft", _archive, _DB_TIMEOUT_S, False)
         )
     return assessment
+
+
+def archive_forecast_assessment(assessment: dict[str, Any]) -> dict[str, Any]:
+    """Archive a source-backed draft once per UTC day, forecast and severity state."""
+    from zgiis.db.advisory_centre_db import AdvisoryCentreDB
+    from zgiis.space_weather.solar_brief import FORECAST_URL, GEOMAG_FORECAST_URL, load_daily_outlook
+
+    day = assessment["issued_utc"][:10]
+    forecast = [row for row in load_daily_outlook() if row["date"] >= day]
+    if not forecast or not any(row.get("max_kp") is not None for row in forecast):
+        return {"created": False, "reason": "current_forecast_unavailable"}
+    fingerprint_inputs = {
+        "day": day,
+        "forecast": forecast,
+        "tracks": {name: track["level"] for name, track in assessment["tracks"].items()},
+    }
+    fingerprint = hashlib.sha256(json.dumps(fingerprint_inputs, sort_keys=True).encode()).hexdigest()
+    archive = {
+        **assessment,
+        "forecast_fingerprint": fingerprint,
+        "forecast_snapshot": {"days": forecast, "sources": [FORECAST_URL, GEOMAG_FORECAST_URL]},
+    }
+    db = AdvisoryCentreDB()
+    if not db.ready:
+        return {"created": False, "reason": "archive_unavailable"}
+    created = db.save_draft(archive)
+    return {"created": created, "reason": "draft_created" if created else "unchanged"}

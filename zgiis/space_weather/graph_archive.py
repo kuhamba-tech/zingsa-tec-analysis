@@ -87,7 +87,7 @@ def iter_monitor_rows(payload: dict[str, Any]):
     """Yield (metric, time, value) for one heliospheric monitor payload."""
     panels = (
         ("xray", {"xray_flux": "flux", "xray_short_flux": "short_flux"}),
-        ("imf", {"imf_bt": "bt", "imf_by": "by", "imf_bz": "bz"}),
+        ("imf", {"imf_bt": "bt", "imf_bx": "bx", "imf_by": "by", "imf_bz": "bz"}),
         (
             "solar_wind",
             {
@@ -296,7 +296,7 @@ def extend_monitor_payload(
     )
     merged["imf"] = _merge_panel(
         payload.get("imf") or {},
-        {"imf_bt": "bt", "imf_by": "by", "imf_bz": "bz"},
+        {"imf_bt": "bt", "imf_bx": "bx", "imf_by": "by", "imf_bz": "bz"},
         stored,
         live_points=_LIVE_POINTS,
         preserve_history=True,
@@ -371,6 +371,7 @@ def _read_archive() -> dict[str, list[tuple[datetime, float]]]:
         "xray_flux",
         "xray_short_flux",
         "imf_bt",
+        "imf_bx",
         "imf_by",
         "imf_bz",
         "solar_wind_speed",

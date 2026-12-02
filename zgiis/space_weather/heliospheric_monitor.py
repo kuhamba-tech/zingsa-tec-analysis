@@ -173,15 +173,17 @@ def parse_imf_series(rows: list[Any], *, max_points: int | None = 288) -> dict[s
             continue
         stamp = _parse_utc(row.get("time_tag"))
         bt = _float_or_none(row.get("bt"))
+        bx = _float_or_none(row.get("bx_gsm"))
         by = _float_or_none(row.get("by_gsm"))
         bz = _float_or_none(row.get("bz_gsm"))
-        if stamp is None or (bt is None and by is None and bz is None):
+        if stamp is None or all(value is None for value in (bt, bx, by, bz)):
             continue
         points.append(
             {
                 "t": stamp.isoformat().replace("+00:00", "Z"),
                 "label": _label_hour(stamp),
                 "bt": bt,
+                "bx": bx,
                 "by": by,
                 "bz": bz,
                 "epoch_ms": int(stamp.timestamp() * 1000),
@@ -194,6 +196,7 @@ def parse_imf_series(rows: list[Any], *, max_points: int | None = 288) -> dict[s
         "times": [p["t"] for p in points],
         "epoch_ms": [p["epoch_ms"] for p in points],
         "bt": [p["bt"] for p in points],
+        "bx": [p["bx"] for p in points],
         "by": [p["by"] for p in points],
         "bz": [p["bz"] for p in points],
         "unit": "nT",

@@ -46,6 +46,9 @@ _PRODUCTS = (
     ("aia193", "0193", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg", "AIA 193 Å"),
     ("continuum", "HMIIF", DISK_IMAGE_URL, "HMI continuum"),
     ("magnetogram", "HMIB", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIB.jpg", "HMI magnetogram"),
+    ("aia171", "0171", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0171.jpg", "AIA 171 Å"),
+    ("aia304", "0304", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0304.jpg", "AIA 304 Å"),
+    ("aia131", "0131", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0131.jpg", "AIA 131 Å"),
 )
 _ISSUED = re.compile(r":Issued:\s*(.+)", re.IGNORECASE)
 

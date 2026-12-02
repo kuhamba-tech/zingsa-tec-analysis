@@ -185,6 +185,11 @@ class SolarMonitorRegion(BaseModel):
 
 class SolarBriefOutlookDay(BaseModel):
     date: str
+    issued_utc: str | None = None
+    geomag_issued_utc: str | None = None
+    g1_percent: int | None = None
+    g2_percent: int | None = None
+    g3_g5_percent: int | None = None
     max_kp: float | None = None
     r1_r2_percent: int | None = None
     r3_percent: int | None = None
@@ -246,6 +251,7 @@ class XrayFluxSeries(HeliosphericSeriesPoint):
 
 
 class ImfSeries(HeliosphericSeriesPoint):
+    bx: list[float | None] = []
     bt: list[float | None] = []
     by: list[float | None] = []
     bz: list[float | None] = []

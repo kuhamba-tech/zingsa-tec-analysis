@@ -18,6 +18,7 @@ from typing import Any
 DAYPRE_URL = "https://services.swpc.noaa.gov/text/3-day-solar-geomag-predictions.txt"
 DISCUSSION_URL = "https://services.swpc.noaa.gov/text/discussion.txt"
 FORECAST_URL = "https://services.swpc.noaa.gov/text/3-day-forecast.txt"
+GEOMAG_FORECAST_URL = "https://services.swpc.noaa.gov/text/3-day-geomag-forecast.txt"
 FLARES_URL = "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json"
 EVENTS_URL = "https://services.swpc.noaa.gov/json/edited_events.json"
 SRS_URL = "https://services.swpc.noaa.gov/text/srs.txt"
@@ -104,24 +105,30 @@ def parse_daypre(text: str) -> dict[str, Any]:
     }
 
 
-def parse_daily_outlook(text: str) -> list[dict[str, Any]]:
-    """Read daily values from NOAA's 3-Day Forecast tables."""
-    text = text.replace("\r\n", "\n")
-    issued = re.search(r"^:Issued:\s*(\d{4} [A-Za-z]{3} \d{1,2})", text, re.MULTILINE)
-    header = re.search(r"^NOAA Kp index breakdown[^\n]*\n(?:[ \t]*\n)*([^\n]+)", text, re.MULTILINE)
+def _forecast_dates(text: str, heading: str) -> tuple[datetime | None, list[str]]:
+    issued = re.search(r"^:Issued:\s*(\d{4} [A-Za-z]{3} \d{1,2})[ \t]+(\d{4})[ \t]+UTC", text, re.MULTILINE)
+    header = re.search(rf"^{heading}[^\n]*\n(?:[ \t]*\n)*([^\n]+)", text, re.MULTILINE)
     if not issued or not header:
-        return []
+        return None, []
     dates = []
     try:
-        issued_day = datetime.strptime(issued[1], "%Y %b %d").date()
+        issued_at = datetime.strptime(f"{issued[1]} {issued[2]}", "%Y %b %d %H%M").replace(tzinfo=timezone.utc)
+        issued_day = issued_at.date()
         for month_day in re.findall(r"[A-Za-z]{3}\s+\d{1,2}", header[1]):
             day = datetime.strptime(f"{issued_day.year} {month_day}", "%Y %b %d").date()
             if day < issued_day - timedelta(days=180):
                 day = day.replace(year=day.year + 1)
             dates.append(day.isoformat())
     except ValueError:
-        return []
-    if len(dates) != 3:
+        return None, []
+    return issued_at, dates if len(dates) == 3 else []
+
+
+def parse_daily_outlook(text: str) -> list[dict[str, Any]]:
+    """Read daily values from NOAA's 3-Day Forecast tables."""
+    text = text.replace("\r\n", "\n")
+    issued_at, dates = _forecast_dates(text, "NOAA Kp index breakdown")
+    if not issued_at or not dates:
         return []
 
     kp_value = r"(\d(?:\.\d+)?)"
@@ -135,11 +142,27 @@ def parse_daily_outlook(text: str) -> list[dict[str, Any]]:
     return [
         {
             "date": day,
+            "issued_utc": issued_at.isoformat(),
             "max_kp": max((float(row[index]) for row in kp_rows), default=None),
             **{key: values[index] for key, values in probabilities.items()},
         }
         for index, day in enumerate(dates)
     ]
+
+
+def parse_geomagnetic_probabilities(text: str) -> dict[str, dict[str, Any]]:
+    text = text.replace("\r\n", "\n")
+    issued, dates = _forecast_dates(text, "NOAA Kp index forecast")
+    if not issued or not dates:
+        return {}
+    result = {day: {"geomag_issued_utc": issued.isoformat()} for day in dates}
+    for key, label in (("g1_percent", "Minor storm"), ("g2_percent", "Moderate storm"), ("g3_g5_percent", "Strong-Extreme storm")):
+        match = re.search(rf"^{label}[ \t]+(\d{{1,3}})/(\d{{1,3}})/(\d{{1,3}})[ \t]*$", text, re.MULTILINE)
+        if match:
+            for day, value in zip(dates, map(int, match.groups())):
+                if 0 <= value <= 100:
+                    result[day][key] = value
+    return result
 
 
 def parse_forecast_outlook(forecast_text: str, discussion_text: str) -> dict[str, Any]:
@@ -182,27 +205,33 @@ def parse_forecast_outlook(forecast_text: str, discussion_text: str) -> dict[str
 def load_daily_outlook() -> list[dict[str, Any]]:
     """Load the forecast without waiting for the other solar brief feeds."""
     import requests
+    from concurrent.futures import ThreadPoolExecutor
 
     from .source_cache import read_source, write_source
 
     source = "noaa-daily-outlook"
-    fresh = read_source(source, FORECAST_URL, 300)
-    if fresh:
-        return parse_daily_outlook(fresh.decode("utf-8", errors="replace"))
-    days: list[dict[str, Any]] = []
-    try:
-        response = requests.get(FORECAST_URL, timeout=(4, 10))
-        response.raise_for_status()
-        days = parse_daily_outlook(response.text)
-        if any(day["max_kp"] is not None for day in days):
-            write_source(source, FORECAST_URL, response.content)
-            return days
-    except requests.RequestException:
-        pass
-    cached = read_source(source, FORECAST_URL, 86_400)
-    if cached:
-        return parse_daily_outlook(cached.decode("utf-8", errors="replace"))
-    return days
+    def load(url, parse, valid):
+        fresh = read_source(source, url, 300)
+        if fresh:
+            return parse(fresh.decode("utf-8", errors="replace"))
+        parsed = parse("")
+        try:
+            response = requests.get(url, timeout=(4, 10))
+            response.raise_for_status()
+            parsed = parse(response.text)
+            if valid(parsed):
+                write_source(source, url, response.content)
+                return parsed
+        except requests.RequestException:
+            pass
+        cached = read_source(source, url, 86_400)
+        return parse(cached.decode("utf-8", errors="replace")) if cached else parsed
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outlook = pool.submit(load, FORECAST_URL, parse_daily_outlook, lambda days: any(day["max_kp"] is not None for day in days))
+        odds = pool.submit(load, GEOMAG_FORECAST_URL, parse_geomagnetic_probabilities, bool)
+        probabilities = odds.result()
+        return [{**day, **probabilities.get(day["date"], {})} for day in outlook.result()]
 
 
 def flare_day_label(c_count: int, m_count: int, x_count: int) -> str:

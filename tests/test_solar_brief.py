@@ -12,6 +12,7 @@ from zgiis.space_weather.solar_brief import (
     parse_daypre,
     parse_daily_outlook,
     parse_forecast_outlook,
+    parse_geomagnetic_probabilities,
     solarham_images,
 )
 from zgiis.space_weather.solar_disk import newest_product_frame, parse_solar_region_summary
@@ -57,9 +58,26 @@ R3 or greater    1%      5%     10%
     days = parse_daily_outlook(forecast.replace("\n", "\r\n"))
     assert [day["date"] for day in days] == ["2026-12-31", "2027-01-01", "2027-01-02"]
     assert days[1] == {
-        "date": "2027-01-01", "max_kp": 5.0, "s1_percent": 2,
+        "date": "2027-01-01", "issued_utc": "2026-12-31T12:30:00+00:00", "max_kp": 5.0, "s1_percent": 2,
         "r1_r2_percent": 15, "r3_percent": 5,
     }
+
+
+def test_geomagnetic_probabilities_keep_categories_and_forecast_dates():
+    forecast = """:Issued: 2026 Nov 28 2205 UTC
+Minor storm           35/05/01
+Moderate storm        20/01/01
+Strong-Extreme storm  05/01/01
+NOAA Kp index forecast 29 Nov - 01 Dec
+             Nov 29    Nov 30    Dec 01
+"""
+    result = parse_geomagnetic_probabilities(forecast)
+    assert result["2026-11-29"] == {
+        "geomag_issued_utc": "2026-11-28T22:05:00+00:00",
+        "g1_percent": 35, "g2_percent": 20, "g3_g5_percent": 5,
+    }
+    assert result["2026-12-01"]["g1_percent"] == 1
+    assert parse_geomagnetic_probabilities("") == {}
 
 
 def test_region_chances_sum_to_the_posted_c_flaring_figure():

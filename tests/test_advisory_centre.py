@@ -112,3 +112,36 @@ def test_publication_starts_unpublished_even_when_red():
     assert result["advisory_level"] == "RED"
     assert result["publication"]["state"] == "draft"
     assert result["publication"].get("published_at") is None
+
+def test_forecast_draft_keeps_issued_inputs_and_deduplicates(monkeypatch):
+    from zgiis.db import advisory_centre_db
+    from zgiis.space_weather import solar_brief
+    from zgiis.space_weather.advisory_centre_service import archive_forecast_assessment
+
+    stored = {}
+
+    class Archive:
+        ready = True
+
+        def save_draft(self, assessment):
+            key = assessment["forecast_fingerprint"]
+            if key in stored:
+                return False
+            stored[key] = assessment
+            return True
+
+    original = {"date": "2026-11-29", "max_kp": 4, "issued_utc": "2026-11-29T00:30:00Z"}
+    monkeypatch.setattr(advisory_centre_db, "AdvisoryCentreDB", Archive)
+    monkeypatch.setattr(solar_brief, "load_daily_outlook", lambda: [original, {"date": "2026-11-28", "max_kp": 8}])
+    assessment = {
+        "issued_utc": "2026-11-29T08:00:00Z",
+        "tracks": {"geomagnetic": {"level": "GREEN"}},
+        "observations": {"kp": 2},
+    }
+    assert archive_forecast_assessment(assessment)["created"]
+    later = {**assessment, "issued_utc": "2026-11-29T09:00:00Z", "observations": {"kp": 3}}
+    assert archive_forecast_assessment(later) == {"created": False, "reason": "unchanged"}
+    record = next(iter(stored.values()))
+    assert record["observations"] == {"kp": 2}
+    assert record["forecast_snapshot"]["days"] == [original]
+    assert archive_forecast_assessment({**later, "tracks": {"geomagnetic": {"level": "ORANGE"}}})["created"]

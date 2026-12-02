@@ -118,6 +118,7 @@ export interface ImfSeries {
   epoch_ms?: (number | null)[];
   unit: string;
   bt: (number | null)[];
+  bx?: (number | null)[];
   by: (number | null)[];
   bz: (number | null)[];
 }

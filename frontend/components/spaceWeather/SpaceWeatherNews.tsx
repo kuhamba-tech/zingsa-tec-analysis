@@ -11,6 +11,7 @@ import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
+import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
@@ -39,10 +40,7 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
   ] as const;
 
   return <section className={`card ${styles.outlook}`} aria-label="NOAA three-day outlook">
-    <header className={styles.header}>
-      <h3>NOAA three-day outlook</h3>
-      <span>Forecast dates in UTC</span>
-    </header>
+    <SwSectionBanner title="NOAA three-day outlook" meta={<span>Forecast dates in UTC</span>} />
     {!currentDays.length && <p role="status">{loading ? "Loading the NOAA outlook…" : "Current NOAA forecast values are temporarily unavailable."}</p>}
     {topics.map(topic => <section key={topic.id} className={`${styles.forecastBand} ${styles[topic.id]}`}>
       <h4>{topic.label}</h4>
@@ -201,9 +199,12 @@ function SolarWindExplainer({ monitor, now }: {
     { name: "Kyoto Dst", unit: "nT", color: "#91dbff", series: dst, values: dst?.dst, low: true,
       meaning: "More negative Dst indicates a stronger global disturbance. Identify a storm phase only from a sequence of readings." },
   ];
-  return <section className="card" aria-label="Solar wind with annotated charts">
-    <h3>Solar wind · annotated observations</h3>
-    {now > 0 && <p className="sw-supporting-text">{utc(domain.min)} to {utc(domain.max)} UTC · NOAA SWPC</p>}
+  return <section className={`card ${styles.explainer}`} aria-label="Solar wind with annotated charts">
+    <SwSectionBanner
+      as="h3"
+      title="Solar wind · annotated observations"
+      meta={now > 0 ? <span>{utc(domain.min)} to {utc(domain.max)} UTC · NOAA SWPC</span> : undefined}
+    />
     <div className={styles.snapshot} aria-label="Space weather snapshot explanation">
       {snapshot.map((item, index) => <article key={item.label}>
         <span>0{index + 1}</span>
@@ -264,39 +265,94 @@ function trendOf(reading: ReturnType<typeof hourReading>, unit: string): string 
   return `${difference > 0 ? "↑ Rising" : "↓ Falling"} · ${difference > 0 ? "+" : ""}${number(difference)} ${unit}`.trim();
 }
 
-function ChainIllustration({ kind }: { kind: "sun" | "wind" | "imf" | "storm" | "earth" }) {
+type ChainTone = "ok" | "watch" | "alert" | "off";
+type ChainKind = "sun" | "wind" | "imf" | "storm" | "earth";
+
+function ChainIllustration({ kind }: { kind: ChainKind }) {
   const common = { viewBox: "0 0 120 76", className: styles.chainArt, "aria-hidden": true as const };
   if (kind === "sun") return <svg {...common}>
-    <circle cx="60" cy="38" r="16" fill="#ffd35a" />
-    <g stroke="#ffd35a" strokeWidth="4" strokeLinecap="round">
-      <path d="M60 5v10M60 61v10M27 38h11M82 38h11M36 14l8 8M76 54l8 8M84 14l-8 8M44 54l-8 8" />
+    <defs>
+      <radialGradient id="swSunCore" cx="38%" cy="32%" r="65%">
+        <stop offset="0%" stopColor="#fff6c8" />
+        <stop offset="55%" stopColor="#ffc24a" />
+        <stop offset="100%" stopColor="#ee7a31" />
+      </radialGradient>
+      <filter id="swSunGlow" x="-40%" y="-40%" width="180%" height="180%">
+        <feGaussianBlur stdDeviation="2.4" result="blur" />
+        <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+    </defs>
+    <circle cx="60" cy="36" r="22" fill="#ffb14533" />
+    <circle cx="60" cy="36" r="15" fill="url(#swSunCore)" filter="url(#swSunGlow)" />
+    <g stroke="#ffd35a" strokeWidth="3.2" strokeLinecap="round" opacity="0.95">
+      <path d="M60 6v8M60 58v8M28 36h8M84 36h8M37 14l6 6M77 52l6 6M83 14l-6 6M43 52l-6 6" />
     </g>
-    <path d="M6 67C36 55 78 54 114 67" fill="none" stroke="#ff9f43" strokeWidth="3" />
+    <path d="M8 66C36 54 78 53 112 66" fill="none" stroke="#ff9f43" strokeWidth="3" strokeLinecap="round" />
   </svg>;
   if (kind === "wind") return <svg {...common}>
-    <circle cx="12" cy="38" r="10" fill="#ffd35a" />
-    <g fill="none" stroke="#8be9fd" strokeWidth="3" strokeLinecap="round">
-      <path d="M28 18h70l-8-8M28 38h83l-9-8M28 58h70l-8 8" />
-      <path d="M90 10l8 8-8 8M102 30l9 8-9 8M90 58l8 8-8 8" />
+    <defs>
+      <linearGradient id="swWindFlow" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="#8be9fd55" />
+        <stop offset="100%" stopColor="#8be9fd" />
+      </linearGradient>
+    </defs>
+    <circle cx="16" cy="38" r="11" fill="#ffd35a" />
+    <circle cx="16" cy="38" r="16" fill="#ffd35a22" />
+    <g fill="none" stroke="url(#swWindFlow)" strokeWidth="3.2" strokeLinecap="round">
+      <path d="M34 18h62l-9-8" />
+      <path d="M34 38h72l-10-8" />
+      <path d="M34 58h62l-9 8" />
     </g>
   </svg>;
   if (kind === "imf") return <svg {...common}>
-    <path d="M8 15c28 12 58 12 104 0M8 38c30-15 67-15 104 0M8 61c28-12 58-12 104 0" fill="none" stroke="#9be7ff" strokeWidth="3" />
-    <path d="M75 8v60" stroke="#f78da7" strokeWidth="7" />
-    <path d="M68 53l7 12 7-12" fill="none" stroke="#f78da7" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+    <defs>
+      <linearGradient id="swImfField" x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="#9be7ff88" />
+        <stop offset="100%" stopColor="#9be7ff" />
+      </linearGradient>
+    </defs>
+    <path d="M8 16c28 12 58 12 104 0M8 38c30-15 67-15 104 0M8 60c28-12 58-12 104 0" fill="none" stroke="url(#swImfField)" strokeWidth="3" />
+    <path d="M76 10v56" stroke="#f78da7" strokeWidth="6" strokeLinecap="round" />
+    <path d="M68 52l8 12 8-12" fill="none" stroke="#f78da7" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
   if (kind === "storm") return <svg {...common}>
-    <circle cx="60" cy="38" r="17" fill="#2c73d9" />
-    <ellipse cx="60" cy="38" rx="51" ry="23" fill="none" stroke="#70f0ca" strokeWidth="2" transform="rotate(-18 60 38)" />
-    <ellipse cx="60" cy="38" rx="51" ry="23" fill="none" stroke="#b18cff" strokeWidth="2" transform="rotate(18 60 38)" />
-    <path d="M60 4v11M60 61v11M17 38h16M87 38h16" stroke="#e8f6ff" strokeWidth="3" />
+    <defs>
+      <radialGradient id="swEarthCore" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stopColor="#6ec8ff" />
+        <stop offset="100%" stopColor="#1f5fbf" />
+      </radialGradient>
+    </defs>
+    <ellipse cx="60" cy="38" rx="50" ry="22" fill="none" stroke="#70f0ca" strokeWidth="2" transform="rotate(-18 60 38)" opacity="0.9" />
+    <ellipse cx="60" cy="38" rx="50" ry="22" fill="none" stroke="#b18cff" strokeWidth="2" transform="rotate(18 60 38)" opacity="0.9" />
+    <circle cx="60" cy="38" r="16" fill="url(#swEarthCore)" />
+    <path d="M60 8v8M60 60v8M22 38h10M88 38h10" stroke="#e8f6ff" strokeWidth="2.5" strokeLinecap="round" />
   </svg>;
   return <svg {...common}>
-    <circle cx="60" cy="38" r="27" fill="#247fbc" />
-    <path d="M46 16c13 9 18 20 16 47M67 12c-10 12-9 36 3 51M34 32c15 8 37 11 53 7" fill="none" stroke="#72dc84" strokeWidth="6" />
-    <g fill="#ffd35a"><circle cx="53" cy="34" r="3" /><circle cx="68" cy="47" r="3" /><circle cx="59" cy="20" r="3" /></g>
-    <path d="M5 64c26-15 83-15 110 0" fill="none" stroke="#ffba66" strokeWidth="3" />
+    <defs>
+      <radialGradient id="swZwCore" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stopColor="#5ec8ef" />
+        <stop offset="100%" stopColor="#1d6fa8" />
+      </radialGradient>
+    </defs>
+    <circle cx="60" cy="38" r="26" fill="url(#swZwCore)" />
+    <path d="M46 16c13 9 18 20 16 47M67 12c-10 12-9 36 3 51M34 32c15 8 37 11 53 7" fill="none" stroke="#72dc84" strokeWidth="5" strokeLinecap="round" />
+    <g fill="#ffd35a"><circle cx="53" cy="34" r="2.6" /><circle cx="68" cy="47" r="2.6" /><circle cx="59" cy="20" r="2.6" /></g>
+    <path d="M8 64c26-14 80-14 104 0" fill="none" stroke="#ffba66" strokeWidth="3" strokeLinecap="round" />
   </svg>;
+}
+
+function chainToneLabel(tone: ChainTone) {
+  if (tone === "alert") return "Elevated";
+  if (tone === "watch") return "Watch";
+  if (tone === "ok") return "Quiet";
+  return "No data";
+}
+
+function chainToneClass(tone: ChainTone) {
+  if (tone === "alert") return styles.toneAlert;
+  if (tone === "watch") return styles.toneWatch;
+  if (tone === "ok") return styles.toneOk;
+  return styles.toneOff;
 }
 
 export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null; current?: SpaceWeatherCurrent | null }) {
@@ -354,102 +410,177 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
   const vtecValue = latest("Zimbabwe mean VTEC");
   const s4Value = latest("Zimbabwe scintillation S4");
   const xrayValue = latest("GOES X-ray flux (0.1–0.8 nm)");
+  const sunTone: ChainTone = xrayValue == null ? "off" : xrayValue >= 1e-4 ? "alert" : xrayValue >= 1e-5 ? "watch" : "ok";
+  const windTone: ChainTone = speed == null ? "off" : speed.latest.value >= 700 ? "alert" : speed.latest.value >= 500 ? "watch" : "ok";
+  const imfTone: ChainTone = bz == null ? "off" : bz.latest.value <= -10 ? "alert" : bz.latest.value < 0 ? "watch" : "ok";
+  const stormTone: ChainTone = kpValue == null && dstValue == null
+    ? "off"
+    : (kpValue != null && kpValue >= 5) || (dstValue != null && dstValue <= -50)
+      ? "alert"
+      : (kpValue != null && kpValue >= 4) || (dstValue != null && dstValue <= -30)
+        ? "watch"
+        : "ok";
+  const earthTone: ChainTone = vtecValue == null && s4Value == null
+    ? "off"
+    : s4Value != null && s4Value >= 0.5
+      ? "alert"
+      : s4Value != null && s4Value >= 0.3
+        ? "watch"
+        : "ok";
   const illustratedSteps = [
     {
       kind: "sun" as const,
+      accent: styles.stepSun,
+      tone: sunTone,
       title: "Solar flare and X-rays",
-      lead: xrayValue != null ? `GOES measured ${number(xrayValue)} W/m².` : "No fresh X-ray sample.",
+      value: xrayValue != null ? `${number(xrayValue)} W/m²` : "—",
+      detail: xrayValue != null ? "GOES 0.1–0.8 nm" : "No fresh X-ray sample",
       text: "X-rays reach Earth in about eight minutes and ionise the sunlit lower ionosphere. Strong flares can absorb HF radio; local TEC and S4 must be checked separately.",
     },
     {
       kind: "wind" as const,
+      accent: styles.stepWind,
+      tone: windTone,
       title: "Solar wind at L1",
-      lead: speed ? `${number(speed.latest.value)} km/s · ${trendOf(speed, "km/s")}.` : "No fresh solar-wind speed.",
+      value: speed ? `${number(speed.latest.value)} km/s` : "—",
+      detail: speed ? trendOf(speed, "km/s") : "No fresh solar-wind speed",
       text: "Speed, density and pressure describe the plasma approaching Earth. A faster stream does not by itself prove a geomagnetic storm; the IMF and geospace response determine coupling.",
     },
     {
       kind: "imf" as const,
+      accent: styles.stepImf,
+      tone: imfTone,
       title: "Magnetic coupling",
-      lead: bz ? `Bz ${number(bz.latest.value)} nT · ${trendOf(bz, "nT")}.` : "No fresh IMF Bz sample.",
+      value: bz ? `${number(bz.latest.value)} nT` : "—",
+      detail: bz ? `Bz · ${trendOf(bz, "nT")}` : "No fresh IMF Bz sample",
       text: bz && bz.latest.value < 0
         ? "Southward Bz opens Earth’s magnetic field to the solar wind. Longer sustained southward intervals generally permit stronger energy transfer."
         : "Northward Bz limits dayside coupling. A later southward turn can change the geomagnetic response quickly.",
     },
     {
       kind: "storm" as const,
+      accent: styles.stepStorm,
+      tone: stormTone,
       title: "Geomagnetic response",
-      lead: kpValue != null || dstValue != null
-        ? `Kp ${kpValue == null ? "unavailable" : formatKpDisplay(kpValue)} · Dst ${dstValue == null ? "unavailable" : `${number(dstValue)} nT`}.`
-        : "Kp and Dst are unavailable.",
+      value: kpValue != null || dstValue != null
+        ? `Kp ${kpValue == null ? "—" : formatKpDisplay(kpValue)}`
+        : "—",
+      detail: dstValue == null ? "Dst unavailable" : `Dst ${number(dstValue)} nT`,
       text: "Kp measures planetary disturbance on a 3-hour scale. Dst tracks the ring current; more negative values indicate stronger storm-time magnetic disturbance.",
     },
     {
       kind: "earth" as const,
+      accent: styles.stepEarth,
+      tone: earthTone,
       title: "Zimbabwe ionosphere",
-      lead: `${vtecValue == null ? "VTEC unavailable" : `VTEC ${number(vtecValue)} TECU`} · ${s4Value == null ? "S4 unavailable" : `S4 ${number(s4Value)}`}.`,
+      value: vtecValue == null ? "—" : `${number(vtecValue)} TECU`,
+      detail: s4Value == null ? "S4 unavailable" : `S4 ${number(s4Value)}`,
       text: "TEC is the electron-column density affecting GNSS delay. S4 describes amplitude scintillation. Zimbabwe impacts are confirmed only when local observations change together with the driver conditions.",
     },
   ];
-  const chainExplanation = [
-    bz?.latest.value != null
-      ? bz.latest.value < 0
-        ? "↓ Southward IMF Bz favours energy transfer into the magnetosphere."
-        : "↑ Northward IMF Bz reduces dayside magnetic coupling."
-      : "IMF Bz is unavailable, so magnetic coupling cannot be confirmed.",
-    kpValue != null
-      ? kpValue >= 5
-        ? `↑ Kp ${formatKpDisplay(kpValue)} indicates a NOAA G-scale geomagnetic storm.`
-        : `→ Kp ${formatKpDisplay(kpValue)} remains below the G1 storm threshold.`
-      : "Kp is unavailable.",
-    dstValue != null
-      ? dstValue <= -50
-        ? `↓ Dst ${number(dstValue)} nT indicates ring-current storm conditions.`
-        : `→ Dst ${number(dstValue)} nT does not show a G1-strength ring-current disturbance.`
-      : "Dst is unavailable.",
-    vtecValue != null || s4Value != null
-      ? `${vtecValue != null ? `Zimbabwe VTEC ${number(vtecValue)} TECU` : "Zimbabwe VTEC unavailable"}${s4Value != null ? `; S4 ${number(s4Value)}` : "; S4 unavailable"}. Confirm local GNSS impact from these observations, not from solar activity alone.`
-      : "Zimbabwe TEC and S4 are unavailable, so a local GNSS impact cannot be confirmed.",
-  ].join(" ");
+  const chainNodes = [
+    { label: "Sun / flare", tone: sunTone },
+    { label: "Solar wind", tone: windTone },
+    { label: "IMF Bz", tone: imfTone },
+    { label: "Magnetosphere · Kp / Dst", tone: stormTone },
+    { label: "Zimbabwe · TEC / S4", tone: earthTone },
+  ];
+  const chainSignals: { tone: ChainTone; label: string; text: string }[] = [
+    {
+      tone: imfTone,
+      label: "IMF Bz",
+      text: bz?.latest.value != null
+        ? bz.latest.value < 0
+          ? "Southward IMF Bz favours energy transfer into the magnetosphere."
+          : "Northward IMF Bz reduces dayside magnetic coupling."
+        : "IMF Bz is unavailable, so magnetic coupling cannot be confirmed.",
+    },
+    {
+      tone: stormTone,
+      label: "Kp",
+      text: kpValue != null
+        ? kpValue >= 5
+          ? `Kp ${formatKpDisplay(kpValue)} indicates a NOAA G-scale geomagnetic storm.`
+          : `Kp ${formatKpDisplay(kpValue)} remains below the G1 storm threshold.`
+        : "Kp is unavailable.",
+    },
+    {
+      tone: stormTone,
+      label: "Dst",
+      text: dstValue != null
+        ? dstValue <= -50
+          ? `Dst ${number(dstValue)} nT indicates ring-current storm conditions.`
+          : `Dst ${number(dstValue)} nT does not show a G1-strength ring-current disturbance.`
+        : "Dst is unavailable.",
+    },
+    {
+      tone: earthTone,
+      label: "Local GNSS",
+      text: vtecValue != null || s4Value != null
+        ? `${vtecValue != null ? `Zimbabwe VTEC ${number(vtecValue)} TECU` : "Zimbabwe VTEC unavailable"}${s4Value != null ? `; S4 ${number(s4Value)}` : "; S4 unavailable"}. Confirm local impact from these observations.`
+        : "Zimbabwe TEC and S4 are unavailable, so a local GNSS impact cannot be confirmed.",
+    },
+  ];
   const flares = (solar?.donki_flares ?? []).flatMap(row => {
     const peak = readFlarePeak(row, true);
     return peak && peak.peakMs > now - HOUR && peak.peakMs <= now ? [peak] : [];
   }).sort((a, b) => b.peakMs - a.peakMs);
 
-  return <div role="tabpanel" aria-label="Space Weather News" style={{ display: "grid", gap: "1rem" }}>
+  return <div role="tabpanel" aria-label="Space Weather News" className={styles.newsPanel}>
     <HourlyScienceBulletin />
-    <section className="card">
-      <h2>Space Weather News</h2>
-      <h3>Past hour</h3>
-      {now > 0 && <p className="sw-supporting-text">{utc(now - HOUR)} to {utc(now)} UTC</p>}
-      <p>
+    <section className={`card ${styles.pastHour}`}>
+      <SwSectionBanner
+        title="Past hour"
+        tone={now > 0 ? "ok" : "off"}
+        meta={now > 0 ? <span>{utc(now - HOUR)} to {utc(now)} UTC</span> : <span>Waiting for clock</span>}
+      />
+      <p className={styles.lead}>
         {speed ? `Solar wind speed ranged from ${number(speed.min)} to ${number(speed.max)} km/s and was most recently ${number(speed.latest.value)} km/s.` : "No solar wind speed samples in this hour."}
         {" "}{bz ? `IMF Bz ranged from ${number(bz.min)} to ${number(bz.max)} nT${bz.min < 0 ? ", with southward values during the hour" : ""}.` : "No IMF Bz samples in this hour."}
       </p>
       <div className={styles.chain} aria-label="Measured Sun to Zimbabwe space weather chain">
-        <span>Sun / flare</span><strong aria-hidden="true">→</strong>
-        <span>Solar wind</span><strong aria-hidden="true">→</strong>
-        <span>IMF Bz</span><strong aria-hidden="true">→</strong>
-        <span>Magnetosphere · Kp / Dst</span><strong aria-hidden="true">→</strong>
-        <span>Zimbabwe · TEC / S4</span>
+        {chainNodes.map((node, index) => <div className={styles.chainNode} key={node.label}>
+          <span className={`${styles.chainPill} ${chainToneClass(node.tone)}`}>
+            <i className={styles.chainDot} aria-hidden="true" />
+            {node.label}
+          </span>
+          {index < chainNodes.length - 1 && <strong className={styles.chainArrow} aria-hidden="true">→</strong>}
+        </div>)}
       </div>
-      <p className={styles.chainExplanation}>{chainExplanation}</p>
+      <div className={styles.chainSignals} aria-label="Coupling and impact signals">
+        {chainSignals.map(signal => <article key={signal.label} className={`${styles.signalCard} ${chainToneClass(signal.tone)}`}>
+          <header>
+            <strong>{signal.label}</strong>
+            <span>{chainToneLabel(signal.tone)}</span>
+          </header>
+          <p>{signal.text}</p>
+        </article>)}
+      </div>
       <div className={styles.illustratedChain} aria-label="Illustrated Sun to Zimbabwe explanation">
         {illustratedSteps.map((step, index) => <div className={styles.stepWrap} key={step.title}>
-          <article className={styles.step}>
-            <ChainIllustration kind={step.kind} />
-            <span className={styles.stepNumber}>0{index + 1}</span>
-            <h4>{step.title}</h4>
-            <strong>{step.lead}</strong>
-            <p>{step.text}</p>
+          <article className={`${styles.step} ${step.accent} ${chainToneClass(step.tone)}`}>
+            <div className={styles.stepArt}>
+              <ChainIllustration kind={step.kind} />
+              <span className={styles.stepNumber}>0{index + 1}</span>
+            </div>
+            <div className={styles.stepBody}>
+              <div className={styles.stepMeta}>
+                <h4>{step.title}</h4>
+                <span className={styles.stepBadge}>{chainToneLabel(step.tone)}</span>
+              </div>
+              <strong className={styles.stepValue}>{step.value}</strong>
+              <small className={styles.stepDetail}>{step.detail}</small>
+              <p>{step.text}</p>
+            </div>
           </article>
           {index < illustratedSteps.length - 1 && <span className={styles.stepArrow} aria-hidden="true">→</span>}
         </div>)}
       </div>
-      <p>{flares.length
+      <p className={styles.flareNote}>{flares.length
         ? `Cataloged flare peaks · ${flares.map(flare => `${flare.classText} at ${utc(flare.peakMs)} UTC`).join(" · ")}`
         : "No cataloged flare peaks available for this hour."}</p>
-      <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", textAlign: "left", borderSpacing: ".75rem .4rem" }}>
+      <div className={styles.tableWrap}>
+        <table className={styles.pastTable}>
           <thead><tr><th scope="col">Parameter</th><th scope="col">Latest in hour</th><th scope="col">Range</th><th scope="col">Change</th></tr></thead>
           <tbody>{readings.map(({ label, unit, reading }) => <tr key={label}>
             <th scope="row">{label}</th>

@@ -1274,7 +1274,7 @@ export default function SpaceWeatherClient({
         ))}
       </div>
 
-      {tab === 4 && <SpaceWeatherNews solar={sa} />}
+      {tab === 4 && <SpaceWeatherNews solar={sa} current={sw} />}
 
       {/* ── Tab 0: Timelines ── */}
       {tab === 3 && (

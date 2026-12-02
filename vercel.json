@@ -32,6 +32,10 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/cron/forecast-centre",
+      "schedule": "0 * * * *"
+    },
+    {
       "path": "/api/cron/power-grid-advisory",
       "schedule": "0 4,10,16,22 * * *"
     },
