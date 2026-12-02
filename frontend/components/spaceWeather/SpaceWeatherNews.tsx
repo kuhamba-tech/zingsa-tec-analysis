@@ -6,10 +6,9 @@ import { getDailyOutlook, getHeliosphericMonitor, getTimelines, type SolarBriefO
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { loadLineChart } from "@/lib/loadLineChart";
-import { formatKpDisplay, noaaGScaleFromKp } from "@/lib/spaceWeatherMetrics";
+import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
 import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
-import ScientificSpaceWeatherUpdates from "./ScientificSpaceWeatherUpdates";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
@@ -269,22 +268,59 @@ function SolarWindExplainer({ monitor, now }: {
     },
   ];
   const panels = [
-    { name: "Magnetic field Bz", unit: "nT", color: "#ff858a", series: imf, values: imf?.bz, low: true,
-      meaning: "Sustained negative Bz means the field points southward, which can increase energy transfer into Earth’s magnetic field." },
-    { name: "Proton density", unit: "cm⁻³", color: "#ffbb70", series: wind, values: wind?.density,
-      meaning: "Denser solar wind can raise dynamic pressure and compress Earth’s magnetic field. A density peak alone cannot identify a storm sheath." },
-    { name: "Solar wind speed", unit: "km/s", color: "#ffe582", series: wind, values: wind?.speed,
-      meaning: "Faster wind can strengthen geomagnetic driving when the magnetic field is favorable. Speed alone cannot predict aurora." },
-    { name: "Proton temperature", unit: "K", color: "#7fe8ae", series: wind, values: wind?.temperature,
-      meaning: "Heating alongside increases in density, pressure, and field strength can help identify compressed plasma." },
-    { name: "Dynamic pressure", unit: "nPa", color: "#7ee2f5", series: wind, values: wind?.pressure,
-      meaning: "Dynamic pressure reflects solar wind density and speed. Higher pressure can push Earth’s dayside magnetic boundary inward." },
-    { name: "Magnetic field strength Bt", unit: "nT", color: "#d4b0ff", series: imf, values: imf?.bt,
-      meaning: "Bt is the total field strength. Compare it with Bz to see whether a stronger field also had a southward orientation." },
-    { name: "Observed Kp", unit: "Kp", color: "#aabaff", series: kp, values: kp?.observed,
-      meaning: "Kp summarizes planetary geomagnetic activity in three-hour intervals. Kp 5 is the NOAA G1 storm threshold." },
-    { name: "Kyoto Dst", unit: "nT", color: "#91dbff", series: dst, values: dst?.dst, low: true,
-      meaning: "More negative Dst indicates a stronger global disturbance. Identify a storm phase only from a sequence of readings." },
+    {
+      name: "Magnetic field Bz", unit: "nT", color: "#ef4444", series: imf, values: imf?.bz, low: true, fill: true,
+      meaning: "Sustained negative Bz means the field points southward, which can increase energy transfer into Earth’s magnetic field.",
+      thresholds: [
+        { value: 0, label: "Northward above zero · southward below", color: "#94a3b8" },
+        { value: -5, label: "Moderate opening", color: "#f97316" },
+        { value: -10, label: "Strong/Severe", color: "#ef4444" },
+      ],
+    },
+    {
+      name: "Proton density", unit: "cm⁻³", color: "#38bdf8", series: wind, values: wind?.density, fill: true,
+      meaning: "Denser solar wind can raise dynamic pressure and compress Earth’s magnetic field. A density peak alone cannot identify a storm sheath.",
+    },
+    {
+      name: "Solar wind speed", unit: "km/s", color: "#eab308", series: wind, values: wind?.speed, fill: true,
+      meaning: "Faster wind can strengthen geomagnetic driving when the magnetic field is favorable. Speed alone cannot predict aurora.",
+      thresholds: SOLAR_WIND_SPEED_SCALE.slice(1).map(band => ({
+        value: band.boundary,
+        label: `${band.label} ${band.short}`,
+        color: band.color,
+        fillAbove: band.id === "extreme",
+      })),
+    },
+    {
+      name: "Proton temperature", unit: "K", color: "#f97316", series: wind, values: wind?.temperature, fill: true,
+      meaning: "Heating alongside increases in density, pressure, and field strength can help identify compressed plasma.",
+    },
+    {
+      name: "Dynamic pressure", unit: "nPa", color: "#3b82f6", series: wind, values: wind?.pressure, fill: true,
+      meaning: "Dynamic pressure reflects solar wind density and speed. Higher pressure can push Earth’s dayside magnetic boundary inward.",
+    },
+    {
+      name: "Magnetic field strength Bt", unit: "nT", color: "#f8fafc", series: imf, values: imf?.bt, fill: false,
+      meaning: "Bt is the total field strength. Compare it with Bz to see whether a stronger field also had a southward orientation.",
+      thresholds: [
+        { value: 5, label: "Moderate ≥5 nT", color: "#eab308" },
+        { value: 10, label: "Elevated ≥10 nT", color: "#f97316" },
+        { value: 20, label: "Strong/Severe ≥20 nT", color: "#fb7185" },
+      ],
+    },
+    {
+      name: "Observed Kp", unit: "Kp", color: "#22c55e", series: kp, values: kp?.observed, fill: false,
+      meaning: "Kp summarizes planetary geomagnetic activity in three-hour intervals. Kp 5 is the NOAA G1 storm threshold.",
+      thresholds: [{ value: 5, label: "G1 storm threshold", color: "#ff8c00", fillAbove: true }],
+    },
+    {
+      name: "Kyoto Dst", unit: "nT", color: "#34d399", series: dst, values: dst?.dst, low: true, fill: true,
+      meaning: "More negative Dst indicates a stronger global disturbance. Identify a storm phase only from a sequence of readings.",
+      thresholds: [
+        { value: -50, label: "Moderate disturbance", color: "#ff8c00" },
+        { value: -100, label: "Intense disturbance", color: "#ef4444" },
+      ],
+    },
   ];
   return <section className={`card ${styles.explainer}`} aria-label="Solar wind with annotated charts">
     <SwSectionBanner
@@ -307,7 +343,7 @@ function SolarWindExplainer({ monitor, now }: {
       <article><ChainIllustration kind="wind" /><div><strong>Faster, denser wind → more pressure</strong><p>Compare speed, density, Bt and temperature at the same UTC time to look for signs of compression.</p></div></article>
     </div>
     {southward && <p className={styles.intervalNote}>Shaded interval · {utc(southward.start)} to {utc(southward.end)} UTC. Bz stayed at or below −5 nT in the available readings.</p>}
-    <div className={styles.explainer}>
+    <div className={styles.explainerCharts}>
       {panels.map(panel => {
         const samples = samplesInWindow(panel.series, panel.values, domain.min, domain.max);
         const extreme = samples.reduce<(typeof samples)[number] | undefined>((best, sample) =>
@@ -318,38 +354,72 @@ function SolarWindExplainer({ monitor, now }: {
         const magnetic = panel.name === "Magnetic field Bz";
         const fieldStrength = magnetic ? new Map(samplesInWindow(imf, imf?.bt, domain.min, domain.max).map(sample => [sample.time, sample.value])) : null;
         const annotation = point && (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`);
+        const spanGaps = panel.name === "Observed Kp" ? 3 * HOUR : panel.name === "Kyoto Dst" ? HOUR : 15 * 60_000;
         return <article className={styles.explainerPanel} key={panel.name}>
-          <h4 style={{ color: panel.color }}>{panel.name}</h4>
-          {point ? <LineChart
+          <header className={styles.explainerHead}>
+            <h4 style={{ color: panel.color }}>{panel.name}</h4>
+            {point && <span className={styles.explainerBadge} style={{ color: panel.color, borderColor: panel.color }}>{annotation}</span>}
+          </header>
+          {samples.length ? <LineChart
             labels={samples.map(sample => utc(sample.time))}
             xValues={samples.map(sample => sample.time)}
             datasets={[
-              { label: panel.name, color: panel.color, data: samples.map(sample => sample.value), spanGaps: panel.name === "Observed Kp" ? 3 * HOUR : panel.name === "Kyoto Dst" ? HOUR : 15 * 60_000 },
-              ...(fieldStrength?.size ? [{ label: "Field strength Bt", color: "#d4b0ff", data: samples.map(sample => fieldStrength.get(sample.time) ?? null), spanGaps: 15 * 60_000 }] : []),
+              {
+                label: panel.name,
+                color: panel.color,
+                data: samples.map(sample => sample.value),
+                fill: panel.fill,
+                borderWidth: 2,
+                spanGaps,
+              },
+              ...(fieldStrength?.size ? [{
+                label: "Field strength Bt",
+                color: "#f8fafc",
+                data: samples.map(sample => fieldStrength.get(sample.time) ?? null),
+                dashed: true,
+                borderWidth: 1.5,
+                spanGaps: 15 * 60_000,
+              }] : []),
             ]}
-            thresholds={magnetic ? [
-              { value: 0, label: "", color: "#57c8af", fillAbove: true },
-              { value: 0, label: "Northward above zero · southward below", color: "#ef8188", fillBelow: true },
-            ] : undefined}
+            thresholds={panel.thresholds}
             ySuggestedMin={magnetic ? -1 : undefined}
             ySuggestedMax={magnetic ? 1 : undefined}
-            pointCallout={{ x: point.time, y: point.value, color: panel.color, label: annotation ?? "" }}
+            pointCallout={point ? { x: point.time, y: point.value, color: panel.color, label: annotation ?? "" } : undefined}
             highlightedWindow={southward}
-            height={170} yLabel={panel.unit} pointRadius={samples.length < 3 ? 3 : 0} preserveSamples
+            height={300}
+            yLabel={panel.unit}
+            yAxisWidth={72}
+            pointRadius={samples.length < 3 ? 3 : 0}
+            preserveSamples
             {...utcTimeAxisProps(domain, { majorHours: 1 })}
           /> : <p role="status">No readings available for this window.</p>}
-          <p>{point && <strong style={{ color: panel.color }}>→ {annotation}{rise ? ` in ${number(rise.minutes)} min` : ""} at {utc(point.time).slice(11)} UTC. </strong>}{panel.meaning}</p>
+          <p className={styles.explainerNote}>
+            {point && <strong style={{ color: panel.color }}>→ {annotation}{rise ? ` in ${number(rise.minutes)} min` : ""} at {utc(point.time).slice(11)} UTC. </strong>}
+            {panel.meaning}
+          </p>
         </article>;
       })}
     </div>
   </section>;
 }
 
-function trendOf(reading: ReturnType<typeof hourReading>, unit: string): string {
-  if (!reading || reading.latest.time === reading.first.time) return "→ No change";
+function trendMeta(reading: ReturnType<typeof hourReading>, unit: string) {
+  if (!reading || reading.latest.time === reading.first.time) {
+    return { dir: "flat" as const, label: "No change", delta: null as string | null };
+  }
   const difference = reading.latest.value - reading.first.value;
-  if (difference === 0) return "→ No change";
-  return `${difference > 0 ? "↑ Rising" : "↓ Falling"} · ${difference > 0 ? "+" : ""}${number(difference)} ${unit}`.trim();
+  if (difference === 0) return { dir: "flat" as const, label: "No change", delta: null as string | null };
+  return {
+    dir: difference > 0 ? "up" as const : "down" as const,
+    label: difference > 0 ? "Rising" : "Falling",
+    delta: `${difference > 0 ? "+" : ""}${number(difference)}${unit ? ` ${unit}` : ""}`,
+  };
+}
+
+function trendOf(reading: ReturnType<typeof hourReading>, unit: string): string {
+  const trend = trendMeta(reading, unit);
+  if (trend.dir === "flat") return "→ No change";
+  return `${trend.dir === "up" ? "↑" : "↓"} ${trend.label} · ${trend.delta}`.trim();
 }
 
 type ChainTone = "ok" | "watch" | "alert" | "off";
@@ -668,15 +738,38 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
         : "No cataloged flare peaks available for this hour."}</p>
       <div className={styles.tableWrap}>
         <table className={styles.pastTable}>
-          <thead><tr><th scope="col">Parameter</th><th scope="col">Latest in hour</th><th scope="col">Range</th><th scope="col">Change</th></tr></thead>
-          <tbody>{readings.map(({ label, unit, reading }) => <tr key={label}>
-            <th scope="row">{label}</th>
-            {reading ? <>
-              <td>{number(reading.latest.value)} {unit} · {utc(reading.latest.time).slice(11)} UTC</td>
-              <td>{number(reading.min)} to {number(reading.max)} {unit}</td>
-              <td>{trendOf(reading, unit)}</td>
-            </> : <td colSpan={3}>No samples in this hour</td>}
-          </tr>)}</tbody>
+          <thead>
+            <tr>
+              <th scope="col">Parameter</th>
+              <th scope="col">Latest in hour</th>
+              <th scope="col">Range</th>
+              <th scope="col">Change</th>
+            </tr>
+          </thead>
+          <tbody>{readings.map(({ label, unit, reading }) => {
+            const trend = reading ? trendMeta(reading, unit) : null;
+            return <tr key={label}>
+              <th scope="row"><span className={styles.paramLabel}>{label}</span></th>
+              {reading && trend ? <>
+                <td>
+                  <div className={styles.latestCell}>
+                    <strong className={styles.latestValue}>{number(reading.latest.value)}{unit ? ` ${unit}` : ""}</strong>
+                    <span className={styles.latestTime}>{utc(reading.latest.time).slice(11)} UTC</span>
+                  </div>
+                </td>
+                <td>
+                  <span className={styles.rangeCell}>{number(reading.min)} to {number(reading.max)}{unit ? ` ${unit}` : ""}</span>
+                </td>
+                <td>
+                  <span className={`${styles.trend} ${trend.dir === "up" ? styles.trendUp : trend.dir === "down" ? styles.trendDown : styles.trendFlat}`}>
+                    <span className={styles.trendArrow} aria-hidden="true">{trend.dir === "up" ? "↑" : trend.dir === "down" ? "↓" : "→"}</span>
+                    <span className={styles.trendLabel}>{trend.label}</span>
+                    {trend.delta && <span className={styles.trendDelta}>{trend.delta}</span>}
+                  </span>
+                </td>
+              </> : <td colSpan={3} className={styles.emptyCell}>No samples in this hour</td>}
+            </tr>;
+          })}</tbody>
         </table>
       </div>
       <p className="sw-supporting-text">Change compares the first and last available sample in the hour. Sources include NOAA SWPC, Kyoto Dst, NASA DONKI and ZINGSA CORS.</p>
@@ -685,7 +778,5 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
     <ForecastGraphics days={outlook} now={now} loading={loadingOutlook} />
 
     <SolarWindExplainer monitor={monitor} now={now} />
-
-    <ScientificSpaceWeatherUpdates solar={solar} />
   </div>;
 }

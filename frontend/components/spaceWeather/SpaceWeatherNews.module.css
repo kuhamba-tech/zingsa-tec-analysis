@@ -35,44 +35,138 @@
 
 .tableWrap {
   overflow-x: auto;
-  border: 1px solid var(--diagram-border);
+  border: 1px solid #244d73;
   border-radius: 8px;
-  background: var(--diagram-fill);
+  background: rgba(0, 0, 0, 0.94);
 }
 
 .pastTable {
   width: 100%;
-  border-collapse: collapse;
+  min-width: 42rem;
+  border-collapse: separate;
+  border-spacing: 0;
   text-align: left;
 }
 
 .pastTable th,
 .pastTable td {
-  padding: 0.55rem 0.75rem;
-  border-bottom: 1px solid #244d7333;
-  vertical-align: top;
+  padding: 0.7rem 0.85rem;
+  border-bottom: 1px solid #244d73;
+  vertical-align: middle;
+}
+
+.pastTable tbody tr:last-child th,
+.pastTable tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .pastTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: #000;
   color: rgba(255, 255, 255, 0.72);
   font-size: 0.68rem;
   font-weight: 750;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
+  border-bottom: 1px solid #244d73;
 }
 
 .pastTable tbody th {
   color: #fff;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .pastTable tbody td {
-  color: #fff;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.pastTable tbody tr:nth-child(even) {
+  background: rgba(36, 77, 115, 0.12);
 }
 
 .pastTable tbody tr:hover {
-  background: rgba(22, 139, 210, 0.08);
+  background: rgba(22, 139, 210, 0.12);
+}
+
+.paramLabel {
+  display: inline-block;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.latestCell {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.latestValue {
+  color: #fff;
+  font-size: 1.02rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.latestTime {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+}
+
+.rangeCell {
+  color: rgba(255, 255, 255, 0.78);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.88rem;
+}
+
+.trend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.28rem 0.4rem;
+  font-weight: 800;
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+
+.trendArrow {
+  font-size: 0.95rem;
+  font-weight: 900;
+}
+
+.trendLabel {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.72rem;
+}
+
+.trendDelta {
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+}
+
+.trendUp {
+  color: var(--accent-warn, #ff8c00);
+}
+
+.trendDown {
+  color: var(--accent-ok, #00ff88);
+}
+
+.trendFlat {
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.emptyCell {
+  color: rgba(255, 255, 255, 0.45) !important;
+  font-style: italic;
+  font-size: 0.84rem;
 }
 
 .outlook {
@@ -761,29 +855,51 @@
   }
 }
 
-.explainerPanel {
-  min-width: 0;
-  padding: 0.8rem;
-  border: 1px solid var(--diagram-border, #244d73);
-  border-radius: 8px;
-  background: var(--diagram-fill, rgba(0, 0, 0, 0.94));
+.explainerCharts {
+  display: grid;
+  gap: 1.15rem;
 }
 
-.explainerPanel h4, .explainerPanel p {
-  margin: 0;
+.explainerPanel {
+  min-width: 0;
+  width: 100%;
+  padding: 1rem 1.15rem 1.2rem;
+  border: 1px solid #244d73;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.94);
+}
+
+.explainerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.75rem;
+  margin-bottom: 0.55rem;
 }
 
 .explainerPanel h4 {
+  margin: 0;
   color: #fff;
   font-size: 0.78rem;
-  font-weight: 750;
-  letter-spacing: 0.04em;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
 }
 
-.explainerPanel p {
-  margin-top: 0.45rem;
+.explainerBadge {
+  padding: 0.18rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.explainerNote {
+  margin: 0.55rem 0 0;
   color: #fff;
   font-size: 0.84rem;
-  line-height: 1.45;
+  line-height: 1.5;
 }
