@@ -26,6 +26,75 @@ const probability = (value: number | null) => value == null ? "Unavailable" : `$
 const dayLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" });
 
+function geomagneticOutlook(day: SolarBriefOutlookDay) {
+  const scale = noaaGScaleFromKp(day.max_kp);
+  const kp = day.max_kp;
+  const g1 = day.g1_percent;
+  const g2 = day.g2_percent;
+  const g35 = day.g3_g5_percent;
+  const watch = kp != null && kp >= 5
+    ? "Aurora Likely"
+    : kp != null && kp >= 4
+      ? "Wind Watch"
+      : kp != null && kp >= 3
+        ? "Mostly Calm"
+        : "Mostly Calm";
+  const chanceColor = (g2 != null && g2 >= 20) || (g1 != null && g1 >= 40) || (kp != null && kp >= 5)
+    ? "#ff8c00"
+    : scale.color;
+  const chance = g2 != null && g2 > 0
+    ? `${g2}% Chance Minor Storm`
+    : g1 != null && g1 > 0
+      ? `${g1}% Chance Active`
+      : g35 != null && g35 > 0
+        ? `${g35}% Chance Strong Storm`
+        : kp == null
+          ? "Forecast unavailable"
+          : scale.isStorm
+            ? `${scale.code} storm conditions possible`
+            : `${scale.title} conditions expected`;
+  return {
+    status: scale.display.toUpperCase(),
+    statusColor: scale.color,
+    watch,
+    scale: scale.code === "—" ? "—" : `(${scale.code})`,
+    chance,
+    chanceColor,
+    iconMode: kp != null && kp >= 4 ? "storm" : kp != null && kp >= 3 ? "wind" : "calm",
+  };
+}
+
+function radioOutlook(day: SolarBriefOutlookDay) {
+  const r12 = day.r1_r2_percent;
+  const r3 = day.r3_percent;
+  const elevated = (r12 != null && r12 >= 25) || (r3 != null && r3 >= 5);
+  const quietScore = r12 == null ? null : Math.max(0, Math.min(99, Math.round(100 - r12)));
+  return {
+    status: quietScore == null ? "—" : String(quietScore),
+    statusColor: elevated ? "#ff8c00" : "#00ff88",
+    watch: elevated ? "Radio Watch" : "Low Noise",
+    scale: elevated ? "(R1+)" : "(R0)",
+    chance: `${probability(r12)} M-Class (R1–R2)`,
+    chanceSecondary: `${probability(r3)} X-Class (R3)`,
+    chanceColor: elevated ? "#ff8c00" : "#00ff88",
+    iconMode: "calm" as const,
+  };
+}
+
+function radiationOutlook(day: SolarBriefOutlookDay) {
+  const s1 = day.s1_percent;
+  const elevated = s1 != null && s1 >= 10;
+  return {
+    status: elevated ? "ELEVATED" : "D1 NORMAL",
+    statusColor: elevated ? "#ff8c00" : "#00ff88",
+    watch: elevated ? "Radiation Watch" : "Quiet",
+    scale: elevated ? "(S1+)" : "(S0)",
+    chance: `${probability(s1)} Risk Radiation Storm (S1+)`,
+    chanceColor: elevated ? "#ff8c00" : "#00ff88",
+    iconMode: "calm" as const,
+  };
+}
+
 function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]; now: number; loading: boolean }) {
   const today = now ? utc(now).slice(0, 10) : "";
   const currentDays = days.filter(day => day.date >= today);
@@ -34,39 +103,57 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
     max_kp: null, r1_r2_percent: null, r3_percent: null, s1_percent: null,
   }));
   const topics = [
-    { id: "geomagnetic", label: "Geomagnetic and aurora outlook", icon: "magnetic" },
-    { id: "radio", label: "Dayside radio blackout outlook", icon: "solar" },
-    { id: "radiation", label: "Solar radiation storm outlook", icon: "particles" },
-  ] as const;
+    {
+      id: "geomagnetic" as const,
+      label: "Solar Storm Mid-Latitude Aurora Outlook",
+      icon: "magnetic",
+      build: geomagneticOutlook,
+    },
+    {
+      id: "radio" as const,
+      label: "Solar Flare and Dayside Radio Blackout Outlook",
+      icon: "solar",
+      build: radioOutlook,
+    },
+    {
+      id: "radiation" as const,
+      label: "Radiation Storm and Polar Aviation Outlook",
+      icon: "particles",
+      build: radiationOutlook,
+    },
+  ];
 
   return <section className={`card ${styles.outlook}`} aria-label="NOAA three-day outlook">
     <SwSectionBanner title="NOAA three-day outlook" meta={<span>Forecast dates in UTC</span>} />
     {!currentDays.length && <p role="status">{loading ? "Loading the NOAA outlook…" : "Current NOAA forecast values are temporarily unavailable."}</p>}
     {topics.map(topic => <section key={topic.id} className={`${styles.forecastBand} ${styles[topic.id]}`}>
       <h4>{topic.label}</h4>
-      <div className={styles.days}>
+      <div className={styles.days} style={{ gridTemplateColumns: `repeat(${Math.max(displayDays.length, 1)}, minmax(0, 1fr))` }}>
         {displayDays.map(day => {
           const date = new Date(day.date);
-          const scale = noaaGScaleFromKp(day.max_kp);
-          const active = topic.id === "geomagnetic" && day.max_kp != null && day.max_kp >= 4;
+          const forecast = topic.build(day);
+          const stormy = topic.id === "geomagnetic" && day.max_kp != null && day.max_kp >= 4;
           return <article className={styles.day} key={day.date}>
             <time dateTime={day.date}>
               <strong>{weekday.format(date)}</strong>
               <span>{dayLabel.format(date)}</span>
             </time>
-            {topic.id === "geomagnetic" && <strong className={styles.condition} style={{ color: scale.color }}>{scale.display}</strong>}
-            <div className={`${styles.icon} ${styles[topic.icon]} ${active ? styles.activeField : ""}`} aria-hidden="true"><i /><i /><i /></div>
-            {topic.id === "geomagnetic" && <>
-              <div className={styles.kpValue}><span>Peak Kp</span><strong>{day.max_kp == null ? "—" : formatKpDisplay(day.max_kp)}</strong></div>
-              {day.max_kp != null && <span className={styles.scale}>NOAA {scale.code}</span>}
-            </>}
-            {topic.id === "radio" && <dl>
-              <div><dt>R1–R2</dt><dd>{probability(day.r1_r2_percent)}</dd></div>
-              <div><dt>R3+</dt><dd>{probability(day.r3_percent)}</dd></div>
-            </dl>}
-            {topic.id === "radiation" && <dl>
-              <div><dt>S1+</dt><dd>{probability(day.s1_percent)}</dd></div>
-            </dl>}
+            <strong className={styles.condition} style={{ color: forecast.statusColor }}>{forecast.status}</strong>
+            <div
+              className={[
+                styles.icon,
+                styles[topic.icon],
+                stormy ? styles.activeField : "",
+                forecast.iconMode === "storm" ? styles.iconStorm : forecast.iconMode === "wind" ? styles.iconWind : styles.iconCalm,
+              ].filter(Boolean).join(" ")}
+              aria-hidden="true"
+            ><i /><i /><i /></div>
+            <span className={styles.watch}>{forecast.watch}</span>
+            <span className={styles.scaleCode} style={{ color: forecast.statusColor }}>{forecast.scale}</span>
+            <span className={styles.chance} style={{ color: forecast.chanceColor }}>{forecast.chance}</span>
+            {"chanceSecondary" in forecast && forecast.chanceSecondary && (
+              <span className={styles.chance} style={{ color: forecast.chanceColor }}>{forecast.chanceSecondary}</span>
+            )}
           </article>;
         })}
       </div>

@@ -2,10 +2,34 @@ import Link from "next/link";
 import styles from "./SpaceWeatherIntro.module.css";
 
 const impacts = [
-  { icon: "🛰️", title: "GNSS Positioning", detail: "Reduced GPS/GNSS accuracy, loss of signal tracking and interruptions to high-precision surveying and navigation." },
-  { icon: "📡", title: "Communications", detail: "Disruptions to HF radio, satellite communications and services dependent on reliable satellite positioning." },
-  { icon: "⚡", title: "Electricity Networks", detail: "Geomagnetically induced currents (GICs) may cause transformer saturation, abnormal heating, increased reactive power demand and voltage instability." },
-  { icon: "🔬", title: "Scientific Research", detail: "Monitoring changes in Zimbabwe's ionosphere and geomagnetic environment to improve understanding, forecasting and early-warning capabilities." },
+  {
+    kind: "satellite" as const,
+    accentClass: styles.impactGnss,
+    tag: "Navigation",
+    title: "GNSS Positioning",
+    detail: "Reduced GPS/GNSS accuracy, loss of signal tracking and interruptions to high-precision surveying and navigation.",
+  },
+  {
+    kind: "radio" as const,
+    accentClass: styles.impactComms,
+    tag: "HF & satellite",
+    title: "Communications",
+    detail: "Disruptions to HF radio, satellite communications and services dependent on reliable satellite positioning.",
+  },
+  {
+    kind: "grid" as const,
+    accentClass: styles.impactGrid,
+    tag: "Power systems",
+    title: "Electricity Networks",
+    detail: "Geomagnetically induced currents (GICs) may cause transformer saturation, abnormal heating, increased reactive power demand and voltage instability.",
+  },
+  {
+    kind: "research" as const,
+    accentClass: styles.impactScience,
+    tag: "Forecasting",
+    title: "Scientific Research",
+    detail: "Monitoring changes in Zimbabwe's ionosphere and geomagnetic environment to improve understanding, forecasting and early-warning capabilities.",
+  },
 ];
 
 const arrivals = [
@@ -54,17 +78,34 @@ export default function SpaceWeatherIntro() {
         </a>
       </figure>
       <div className={styles.impactsSection}>
-        <h3 className={styles.impactsHeading}>Why It Matters for Zimbabwe</h3>
+        <div className={styles.impactsHeader}>
+          <h3 className={styles.impactsHeading}>Why It Matters for Zimbabwe</h3>
+          <p className={styles.impactsLead}>Space weather can affect national systems that depend on satellites, radio links, the power grid and continuous ionospheric monitoring.</p>
+        </div>
         <ul className={styles.impacts}>
-          {impacts.map(({ title, detail }, index) => (
-            <li key={title}>
-              <ScienceArtwork kind={["satellite", "radio", "grid", "research"][index]} />
-              <div><strong>{title}</strong><p>{detail}</p></div>
+          {impacts.map(({ kind, accentClass, tag, title, detail }) => (
+            <li key={title} className={accentClass}>
+              <div className={styles.impactArt}>
+                <ScienceArtwork kind={kind} />
+              </div>
+              <div className={styles.impactCopy}>
+                <span className={styles.impactTag}>{tag}</span>
+                <strong>{title}</strong>
+                <p>{detail}</p>
+              </div>
             </li>
           ))}
         </ul>
       </div>
-      <div className={styles.mission}><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4L40 11V25Q38 36 24 44Q10 36 8 25V11Z M16 24L22 30L33 18" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinejoin="round"/></svg><p><strong>ZINGSA monitors solar activity, geomagnetic conditions and Zimbabwe&apos;s ionosphere to support scientific research, reliable navigation and the protection of critical national infrastructure.</strong></p></div>
+      <div className={styles.mission}>
+        <div className={styles.missionIcon} aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="M24 4L40 11V25Q38 36 24 44Q10 36 8 25V11Z M16 24L22 30L33 18" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinejoin="round"/></svg>
+        </div>
+        <div className={styles.missionCopy}>
+          <span>National monitoring mission</span>
+          <p><strong>ZINGSA monitors solar activity, geomagnetic conditions and Zimbabwe&apos;s ionosphere to support scientific research, reliable navigation and the protection of critical national infrastructure.</strong></p>
+        </div>
+      </div>
       <div className={styles.footer}><p><em>From Solar Activity to National Infrastructure Protection.</em></p><Link href="/understanding-tec/" className={styles.link}>Explore the science <span aria-hidden="true">↗</span></Link></div>
     </section>
   );
