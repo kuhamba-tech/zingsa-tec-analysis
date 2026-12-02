@@ -150,7 +150,7 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
             <span className={styles.watch}>{forecast.watch}</span>
             <span className={styles.scaleCode} style={{ color: forecast.statusColor }}>{forecast.scale}</span>
             <span className={styles.chance} style={{ color: forecast.chanceColor }}>{forecast.chance}</span>
-            {"chanceSecondary" in forecast && forecast.chanceSecondary && (
+            {"chanceSecondary" in forecast && typeof forecast.chanceSecondary === "string" && (
               <span className={styles.chance} style={{ color: forecast.chanceColor }}>{forecast.chanceSecondary}</span>
             )}
           </article>;
