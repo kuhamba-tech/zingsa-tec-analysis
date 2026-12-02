@@ -9186,10 +9186,10 @@ a.home-map-layer-btn {
 /* Public Space Weather News headline stays a readable story title. */
 .app-main h2[class*="headline"] {
   margin: 0;
-  font-size: clamp(1.25rem, 2.6vw, 1.85rem);
+  font-size: clamp(1.35rem, 2.8vw, 2.05rem);
   font-weight: 800;
   letter-spacing: -0.015em;
-  line-height: 1.25;
+  line-height: 1.22;
   text-transform: none;
   color: #fff;
 }
