@@ -208,7 +208,7 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
         delay != null
           ? `At this level, an uncorrected GPS signal travelling vertically could experience an equivalent propagation delay of about ${fmt(delay, "metres")}. Modern receivers compensate for much of this delay, so this is not a statement that every device is inaccurate by that amount.`
           : "Further measurements are required to establish the current electron content.",
-        "The map and regional cards below show how that electron content varies from northern to southern Zimbabwe using the same CORS stations.",
+        "The measured Zimbabwe TEC map and regional cards below show how that electron content varies from northern to southern Zimbabwe using the same CORS stations.",
       ],
     },
     {

@@ -339,7 +339,7 @@ export default function SpaceWeatherNewsArticle({
           {section.id === "zimbabwe" && (
             <>
               <div className={styles.regionalBlock}>
-                <RegionalTecBandMap regions={data.regional_tec} />
+                <RegionalTecBandMap />
                 <div className={styles.regional} aria-label="Regional TEC averages">
                   {data.regional_tec.map(region => (
                     <article className={styles.stat} key={region.region}>
@@ -361,7 +361,7 @@ export default function SpaceWeatherNewsArticle({
               <div className={styles.mapEmbed}>
                 <ZimbabweIonoTecMaps />
                 <p className={styles.chartNote}>
-                  Measured national TEC map from the same GNSS pierce points — use this with the north–central–south band map above.{" "}
+                  Yesterday night, morning and noon windows from the same measured pierce-point grid.{" "}
                   <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
                 </p>
               </div>

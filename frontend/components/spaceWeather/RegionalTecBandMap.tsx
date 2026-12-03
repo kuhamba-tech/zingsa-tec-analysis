@@ -1,134 +1,97 @@
 "use client";
 
-import { useId } from "react";
-import { ZIMBABWE_BOUNDS, ZIMBABWE_POLYGON } from "@/lib/zimbabweBoundary";
-import { vtecColor } from "@/lib/spaceWeatherMetrics";
+import { useEffect, useState } from "react";
+import { GradientHybridMap } from "@/components/maps/TecGradientMaps";
+import { getIonoVtecPair, peekIonoVtecPair } from "@/lib/api";
+import { loadOpenLayers } from "@/lib/loadOpenLayers";
+import type { IonoVtecPairResponse } from "@/lib/types";
 import styles from "./RegionalTecBandMap.module.css";
 
-export type RegionalTecBand = {
-  region: string;
-  mean: number | null;
-  stations: number;
-  previous_day_mean?: number | null;
-};
+const EMPTY_GRID: Array<Array<number | null>> = [];
 
-const BANDS = [
-  { id: "Northern", latMax: ZIMBABWE_BOUNDS.maxLat, latMin: -18.2 },
-  { id: "Central", latMax: -18.2, latMin: -20.2 },
-  { id: "Southern", latMax: -20.2, latMin: ZIMBABWE_BOUNDS.minLat },
-] as const;
-
-const VIEW = { width: 420, height: 360, pad: 18 };
-
-function project(lon: number, lat: number) {
-  const x =
-    VIEW.pad +
-    ((lon - ZIMBABWE_BOUNDS.minLon) / (ZIMBABWE_BOUNDS.maxLon - ZIMBABWE_BOUNDS.minLon)) *
-      (VIEW.width - VIEW.pad * 2);
-  const y =
-    VIEW.pad +
-    ((ZIMBABWE_BOUNDS.maxLat - lat) / (ZIMBABWE_BOUNDS.maxLat - ZIMBABWE_BOUNDS.minLat)) *
-      (VIEW.height - VIEW.pad * 2);
-  return { x, y };
+function scaleOf(pair: IonoVtecPairResponse | null): number {
+  const values = [
+    pair?.morning?.max_tecu,
+    pair?.noon?.max_tecu,
+    pair?.night?.max_tecu,
+    pair?.current?.max_tecu,
+  ].filter((value): value is number => value != null && Number.isFinite(value) && value > 0);
+  return values.length ? Math.max(...values) : 0;
 }
 
-function formatTecu(value: number | null | undefined) {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString("en-GB", { maximumFractionDigits: 2 });
-}
+/** Measured Zimbabwe TEC map (satellite basemap + red outline) for News regional context. */
+export default function RegionalTecBandMap() {
+  const [pair, setPair] = useState<IonoVtecPairResponse | null>(() => peekIonoVtecPair());
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
-export default function RegionalTecBandMap({
-  regions,
-}: {
-  regions: RegionalTecBand[];
-}) {
-  const clipId = useId().replace(/:/g, "");
-  const byName = new Map(regions.map(region => [region.region, region]));
-  const outline = ZIMBABWE_POLYGON.map(([lon, lat]) => {
-    const point = project(lon, lat);
-    return `${point.x},${point.y}`;
-  }).join(" ");
+  useEffect(() => {
+    void loadOpenLayers().catch(() => {});
+  }, []);
 
-  const bandShapes = BANDS.map(band => {
-    const topLeft = project(ZIMBABWE_BOUNDS.minLon, band.latMax);
-    const bottomRight = project(ZIMBABWE_BOUNDS.maxLon, band.latMin);
-    const reading = byName.get(band.id);
-    const fill = vtecColor(reading?.mean ?? null);
-    const labelY = (topLeft.y + bottomRight.y) / 2;
-    return {
-      id: band.id,
-      x: topLeft.x,
-      y: topLeft.y,
-      width: bottomRight.x - topLeft.x,
-      height: Math.max(8, bottomRight.y - topLeft.y),
-      labelY,
-      fill,
-      mean: reading?.mean ?? null,
-      stations: reading?.stations ?? 0,
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cached = peekIonoVtecPair();
+    if (cached) setPair(cached);
+    setFailed(false);
+    async function refresh(force: boolean) {
+      try {
+        const payload = await getIonoVtecPair(force);
+        if (cancelled) return;
+        setPair(payload);
+        setFailed(false);
+        const complete = [payload.night, payload.morning, payload.noon, payload.current]
+          .every(field => field?.available);
+        timer = setTimeout(() => void refresh(true), complete ? 90_000 : 30_000);
+      } catch {
+        if (cancelled) return;
+        setFailed(true);
+        timer = setTimeout(() => void refresh(true), 30_000);
+      }
+    }
+    void refresh(retry > 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
     };
-  });
+  }, [retry]);
+
+  const waiting = !failed && pair == null;
+  const field = pair?.current;
+  const ready = Boolean(field?.available && field.lat0 != null && field.lon0 != null && field.grid.length);
+  const scale = scaleOf(pair);
+  const title = ready && field ? `Current TEC · ${field.label}` : "Current TEC";
 
   return (
-    <figure className={styles.figure} aria-label="Zimbabwe northern, central and southern TEC bands">
-      <svg
-        className={styles.svg}
-        viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
-        role="img"
-        aria-label="Map of Zimbabwe coloured by northern, central and southern mean VTEC"
-      >
-        <defs>
-          <clipPath id={clipId}>
-            <polygon points={outline} />
-          </clipPath>
-        </defs>
-        <rect width={VIEW.width} height={VIEW.height} fill="#040b14" rx="8" />
-        <g clipPath={`url(#${clipId})`}>
-          {bandShapes.map(band => (
-            <rect
-              key={band.id}
-              x={band.x}
-              y={band.y}
-              width={band.width}
-              height={band.height}
-              fill={band.fill}
-              opacity={band.mean == null ? 0.28 : 0.82}
-            />
-          ))}
-        </g>
-        <polygon points={outline} fill="none" stroke="#9ec9e8" strokeWidth="2.2" />
-        {bandShapes.map(band => (
-          <g key={`${band.id}-label`}>
-            <text
-              x={VIEW.width / 2}
-              y={band.labelY - 8}
-              textAnchor="middle"
-              className={styles.bandLabel}
-            >
-              {band.id}
-            </text>
-            <text
-              x={VIEW.width / 2}
-              y={band.labelY + 12}
-              textAnchor="middle"
-              className={styles.bandValue}
-              fill={band.fill}
-            >
-              {formatTecu(band.mean)} TECU
-            </text>
-            <text
-              x={VIEW.width / 2}
-              y={band.labelY + 28}
-              textAnchor="middle"
-              className={styles.bandMeta}
-            >
-              {band.stations} station{band.stations === 1 ? "" : "s"}
-            </text>
-          </g>
-        ))}
-      </svg>
+    <figure className={styles.figure} aria-label="Measured Zimbabwe TEC map">
+      {failed && (
+        <p className={styles.status} role="status">
+          The TEC map could not be loaded.{" "}
+          <button className="btn" type="button" onClick={() => setRetry(value => value + 1)}>
+            Retry TEC map
+          </button>
+        </p>
+      )}
+      <div className={styles.mapFrame}>
+        <GradientHybridMap
+          title={title}
+          unit="TECU"
+          grid={ready && field ? field.grid : EMPTY_GRID}
+          lat0={field?.lat0 ?? -23}
+          lon0={field?.lon0 ?? 25}
+          diverging={false}
+          scaleMax={ready ? scale : null}
+          emptyMessage={
+            waiting
+              ? "Loading the measured TEC map…"
+              : field?.message || "No measured TEC in this 15-minute window."
+          }
+        />
+      </div>
       <figcaption className={styles.caption}>
-        North–south TEC bands from the same CORS stations that produced the averages above.
-        Colour follows the live VTEC magnitude scale used across the dashboard.
+        Measured national TEC map from GNSS pierce points inside the red Zimbabwe outline.
+        Use the regional cards beside it for northern, central and southern station averages.
       </figcaption>
     </figure>
   );
