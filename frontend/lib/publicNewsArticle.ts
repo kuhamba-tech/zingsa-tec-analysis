@@ -139,22 +139,32 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
   const impacts = [
     {
       title: "Surveying and satellite navigation",
+      kicker: "GNSS · Positioning",
+      accent: "#4dbbff",
       body: "Changes in the ionosphere can affect the accuracy and stability of satellite navigation signals. The available measurements alone do not establish significant positioning degradation.",
     },
     {
       title: "Agriculture",
+      kicker: "Precision farming",
+      accent: "#00ff88",
       body: "Modern agricultural machinery increasingly depends on satellite navigation. ZINGSA does not recommend work hours from TEC alone.",
     },
     {
       title: "Electricity supply",
+      kicker: "Power grid",
+      accent: "#fde68a",
       body: "During strong geomagnetic storms, changing magnetic fields can generate unwanted currents in long transmission lines. Local measurements are needed to confirm any effect in Zimbabwe.",
     },
     {
       title: "Aviation and radio communications",
+      kicker: "HF · Aviation",
+      accent: "#ff8c00",
       body: `Powerful solar flares can interfere with high-frequency radio. Current GOES X-ray flux level: ${data.solar.flux_level ?? "unavailable"}; radio scale: ${data.solar.r_level ?? "unavailable"}.`,
     },
     {
       title: "Satellites, telecommunications and everyday mobile navigation",
+      kicker: "Space · Mobile GNSS",
+      accent: "#72dc84",
       body: "Strong space weather can affect satellites and the signals used by phones and vehicle navigation. The available observations do not establish widespread technological disruption.",
     },
   ];

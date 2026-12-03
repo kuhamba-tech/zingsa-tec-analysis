@@ -368,10 +368,22 @@ export default function SpaceWeatherNewsArticle({
             </>
           )}
           {section.id === "impacts" && section.cards && (
-            <div className={styles.arrival}>
-              {section.cards.map(card => (
-                <article className={styles.impactCard} key={card.title}>
-                  <strong>{card.title}</strong>
+            <div className={styles.impactGrid}>
+              {section.cards.map((card, index) => (
+                <article
+                  className={styles.impactCard}
+                  key={card.title}
+                  style={{ ["--impact-accent" as string]: card.accent || "#4dbbff" }}
+                >
+                  <header className={styles.impactHead}>
+                    <span className={styles.impactIndex} aria-hidden="true">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div className={styles.impactTitles}>
+                      {card.kicker && <span className={styles.impactKicker}>{card.kicker}</span>}
+                      <strong>{card.title}</strong>
+                    </div>
+                  </header>
                   <p>{card.body}</p>
                 </article>
               ))}

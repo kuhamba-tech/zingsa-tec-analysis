@@ -57,7 +57,12 @@ export type FigurePlanItem = {
   observed_at: string | null;
 };
 
-export type PublicImpactCard = { title: string; body: string };
+export type PublicImpactCard = {
+  title: string;
+  body: string;
+  kicker?: string;
+  accent?: string;
+};
 
 export type PublicArticleSection = {
   id: string;
