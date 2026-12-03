@@ -141,7 +141,14 @@ export default function SolarWindBzComparison({
       ] } : undefined}
       {...utcTimeAxisProps(domain, { majorHours: 3 })} />
     {unavailable.length > 0 && <p role="status">{unavailable.join(", ")} observations unavailable in this window. Missing data remains empty.</p>}
-    <p style={{ fontSize: ".78rem" }}>Source fetched: {data.updated_utc ?? "unavailable"}. Speed, density, and temperature come from NOAA RTSW plasma samples. Bz comes from the NOAA GSM magnetic field series. Older readings use archived 15-minute averages. Gaps appear when readings are more than 35 minutes apart. {markers.length > 0 && "Red lines mark available M/X flare peak times from the latest NOAA flare list (past 24 hours). Flare radiation reaches Earth in about eight minutes; these markers do not identify solar-wind arrival times or establish causation. "}Southward Bz (below zero) can favour magnetospheric coupling.</p>
+    <p style={{ fontSize: ".78rem" }}>
+      Source fetched: {data.updated_utc ?? "unavailable"}
+      {(() => {
+        const last = [...(data.solar_wind?.times ?? [])].reverse().find(value => Number.isFinite(Date.parse(value)));
+        return last ? ` · Latest RTSW sample: ${last}` : "";
+      })()}
+      . Speed, density, and temperature come from NOAA RTSW plasma samples. Bz comes from the NOAA GSM magnetic field series. Older readings use archived 15-minute averages. Gaps appear when readings are more than 35 minutes apart. Empty chart space after the latest sample means no newer NOAA plasma reading has arrived yet — not a forecast. {markers.length > 0 && "Red lines mark available M/X flare peak times from the latest NOAA flare list (past 24 hours). Flare radiation reaches Earth in about eight minutes; these markers do not identify solar-wind arrival times or establish causation. "}Southward Bz (below zero) can favour magnetospheric coupling.
+    </p>
     <div style={{ borderTop: "1px solid rgba(148,163,184,.25)", marginTop: "1rem", paddingTop: "1rem" }}>
       <strong>Solar wind density and proton temperature</strong>
       <p style={{ fontSize: ".78rem", margin: ".35rem 0" }}>

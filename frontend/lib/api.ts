@@ -608,9 +608,23 @@ export const getFlareFrequencies = (forceRefresh = false) =>
     ),
   );
 
+function heliosphericObservationStale(data: HeliosphericMonitorResponse | null | undefined, maxAgeMs = 45 * 60_000) {
+  if (!data) return false;
+  const stamps = [
+    ...(data.solar_wind?.times ?? []),
+    ...(data.imf?.times ?? []),
+  ]
+    .map(value => Date.parse(value))
+    .filter(value => Number.isFinite(value));
+  if (!stamps.length) return false;
+  return Date.now() - Math.max(...stamps) > maxAgeMs;
+}
+
 export const getHeliosphericMonitor = (forceRefresh = false, requireNetwork = false) => {
   const cached = peekHeliosphericMonitor();
-  if (!forceRefresh && !requireNetwork && cached) {
+  const staleCached = heliosphericObservationStale(cached);
+  const shouldForce = forceRefresh || staleCached;
+  if (!shouldForce && !requireNetwork && cached) {
     const recentlyFetched = Date.now() - lastHelioNetworkAt < LIVE_REFRESH_MIN_MS;
     if (recentlyFetched) return Promise.resolve(cached);
     // Paint can use the stored series, but the caller must receive the NOAA
@@ -629,12 +643,12 @@ export const getHeliosphericMonitor = (forceRefresh = false, requireNetwork = fa
     );
   }
 
-  return dedupeGet(`space-weather/heliospheric-monitor${forceRefresh ? ":refresh" : ""}${requireNetwork ? ":verified" : ""}`, () =>
+  return dedupeGet(`space-weather/heliospheric-monitor${shouldForce ? ":refresh" : ""}${requireNetwork ? ":verified" : ""}${staleCached ? ":stale" : ""}`, () =>
     get<HeliosphericMonitorResponse>(
       "/space-weather/heliospheric-monitor",
       {
         _ts: Date.now(),
-        ...(forceRefresh ? { force_refresh: "true" } : {}),
+        ...(shouldForce ? { force_refresh: "true" } : {}),
       },
       HELIO_TIMEOUT_MS,
     )
@@ -643,7 +657,7 @@ export const getHeliosphericMonitor = (forceRefresh = false, requireNetwork = fa
         return rememberHeliosphericMonitor(data);
       })
       .catch((err) => {
-        if (requireNetwork) throw err;
+        if (requireNetwork && !staleCached) throw err;
         const fallback = peekHeliosphericMonitor();
         if (fallback) return fallback;
         throw err;

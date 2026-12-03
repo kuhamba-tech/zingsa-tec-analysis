@@ -47,8 +47,13 @@ _HEADERS = {"Accept": "application/json", "User-Agent": "ZGIIS/1.0 (Zimbabwe spa
 _CACHE: dict[str, Any] = {}
 _CACHE_LOCK = threading.Lock()
 _CACHE_REFRESHING: set[str] = set()
+_CACHE_REFRESH_STARTED: dict[str, float] = {}
 _CACHE_TTL_SECONDS = 300
 _UNAVAILABLE_CACHE_TTL_SECONDS = 45
+# If a background refresh hangs, allow another attempt after this window.
+_CACHE_REFRESH_LOCK_TIMEOUT_SECONDS = 120
+# Do not keep serving SWR when the newest RTSW sample is older than this.
+_MAX_STALE_OBSERVATION_SECONDS = 45 * 60
 _FETCH_TIMEOUT_SECONDS = 8
 _FETCH_WORKERS = 6
 _FEED_CACHE = "heliospheric-live"
@@ -563,6 +568,47 @@ def _payload_has_series(payload: dict[str, Any] | None) -> bool:
     return False
 
 
+def _parse_iso_utc(value: Any) -> datetime.datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        stamp = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=datetime.timezone.utc)
+    return stamp.astimezone(datetime.timezone.utc)
+
+
+def _latest_observation_age_seconds(payload: dict[str, Any] | None) -> float | None:
+    """Age of the newest RTSW wind/IMF sample. None when no usable stamps exist."""
+    if not isinstance(payload, dict):
+        return None
+    latest: datetime.datetime | None = None
+    for key in ("solar_wind", "imf"):
+        series = payload.get(key) or {}
+        times = series.get("times") if isinstance(series, dict) else None
+        if not isinstance(times, list):
+            continue
+        for raw in times:
+            stamp = _parse_iso_utc(raw)
+            if stamp is None:
+                continue
+            if latest is None or stamp > latest:
+                latest = stamp
+    if latest is None:
+        return None
+    return max(0.0, (datetime.datetime.now(datetime.timezone.utc) - latest).total_seconds())
+
+
+def _observations_are_stale(payload: dict[str, Any] | None) -> bool:
+    age = _latest_observation_age_seconds(payload)
+    return age is not None and age > _MAX_STALE_OBSERVATION_SECONDS
+
+
 def _refresh_heliospheric_cache(cache_key: str, stale: dict[str, Any] | None) -> None:
     try:
         payload = _build_payload_from_sources()
@@ -573,6 +619,27 @@ def _refresh_heliospheric_cache(cache_key: str, stale: dict[str, Any] | None) ->
     finally:
         with _CACHE_LOCK:
             _CACHE_REFRESHING.discard(cache_key)
+            _CACHE_REFRESH_STARTED.pop(cache_key, None)
+
+
+def _start_background_refresh(cache_key: str, data: dict[str, Any]) -> None:
+    now = time.time()
+    with _CACHE_LOCK:
+        started = _CACHE_REFRESH_STARTED.get(cache_key)
+        if cache_key in _CACHE_REFRESHING:
+            if started is not None and now - started < _CACHE_REFRESH_LOCK_TIMEOUT_SECONDS:
+                return
+            # Previous refresh hung or stalled — allow another attempt.
+            _CACHE_REFRESHING.discard(cache_key)
+            _CACHE_REFRESH_STARTED.pop(cache_key, None)
+        _CACHE_REFRESHING.add(cache_key)
+        _CACHE_REFRESH_STARTED[cache_key] = now
+    threading.Thread(
+        target=_refresh_heliospheric_cache,
+        args=(cache_key, data),
+        daemon=True,
+        name="heliospheric-swr",
+    ).start()
 
 
 def build_heliospheric_monitor(*, force_refresh: bool = False) -> dict[str, Any]:
@@ -580,7 +647,8 @@ def build_heliospheric_monitor(*, force_refresh: bool = False) -> dict[str, Any]
 
     Fresh cache hits return immediately. Expired-but-usable payloads are served
     stale-while-revalidate (background NOAA refresh). Only a true cold miss
-    waits on the NOAA fan-out.
+    waits on the NOAA fan-out. If RTSW observations themselves are stale, rebuild
+    synchronously so density/temperature charts cannot sit on a frozen payload.
     """
     cache_key = "heliospheric_monitor"
     now = time.time()
@@ -606,18 +674,24 @@ def build_heliospheric_monitor(*, force_refresh: bool = False) -> dict[str, Any]
             else _CACHE_TTL_SECONDS
         )
         age = now - float(cached.get("ts") or 0.0)
-        if age < ttl:
+        stale_obs = _observations_are_stale(data)
+        if age < ttl and not stale_obs:
+            return data
+        if stale_obs:
+            # Charts were extending the axis to "now" while RTSW samples stayed
+            # frozen for hours. Rebuild now instead of SWR-serving the old series.
+            log.warning(
+                "Heliospheric monitor observations are stale (%.0fs); rebuilding synchronously",
+                _latest_observation_age_seconds(data) or -1,
+            )
+            payload = _build_payload_from_sources()
+            if _payload_has_series(payload) or not _payload_has_series(data):
+                with _CACHE_LOCK:
+                    _CACHE[cache_key] = {"ts": time.time(), "data": payload}
+                return payload
             return data
         if _payload_has_series(data):
-            with _CACHE_LOCK:
-                if cache_key not in _CACHE_REFRESHING:
-                    _CACHE_REFRESHING.add(cache_key)
-                    threading.Thread(
-                        target=_refresh_heliospheric_cache,
-                        args=(cache_key, data),
-                        daemon=True,
-                        name="heliospheric-swr",
-                    ).start()
+            _start_background_refresh(cache_key, data)
             return data
 
     payload = _build_payload_from_sources()
@@ -630,6 +704,7 @@ def clear_heliospheric_monitor_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
         _CACHE_REFRESHING.clear()
+        _CACHE_REFRESH_STARTED.clear()
 
 
 def archive_current_graphs() -> None:
