@@ -417,31 +417,27 @@ export default function LineChart({
       ctx.save();
       ctx.beginPath(); ctx.rect(chartArea.left, chartArea.top, chartArea.width, chartArea.height); ctx.clip();
       let labelIndex = 0;
-      let selectedLabel: { text: string; left: number; baseline: number; width: number } | undefined;
       for (const marker of markers) {
         if (!Number.isFinite(marker.x) || marker.x < x.min || marker.x > x.max) continue;
         const px = x.getPixelForValue(marker.x);
         ctx.strokeStyle = marker.color ?? "#f87171";
         ctx.lineWidth = marker.highlighted ? 2 : 1;
+        ctx.setLineDash(marker.highlighted ? [] : [4, 3]);
         ctx.beginPath(); ctx.moveTo(px, chartArea.top); ctx.lineTo(px, chartArea.bottom); ctx.stroke();
+        ctx.setLineDash([]);
         ctx.font = marker.highlighted ? "bold 12px sans-serif" : "11px sans-serif";
         const width = ctx.measureText(marker.label).width;
         const left = Math.max(chartArea.left + 5, Math.min(px + 5, chartArea.right - width - 5));
-        const baseline = chartArea.top + 14 + (labelIndex++ % 3) * 14;
+        const baseline = chartArea.top + 14 + (labelIndex++ % 4) * 16;
         if (marker.highlighted) {
-          selectedLabel = { text: marker.label, left, baseline, width };
+          ctx.fillStyle = marker.color ?? "#be123c";
+          ctx.fillRect(left - 4, baseline - 12, width + 8, 16);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(marker.label, left, baseline);
         } else {
           ctx.fillStyle = marker.color ?? "#f87171";
           ctx.fillText(marker.label, left, baseline);
         }
-      }
-      if (selectedLabel) {
-        const { text, left, baseline, width } = selectedLabel;
-        ctx.fillStyle = "#be123c";
-        ctx.fillRect(left - 4, baseline - 12, width + 8, 16);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 12px sans-serif";
-        ctx.fillText(text, left, baseline);
       }
       ctx.restore();
     },

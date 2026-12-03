@@ -254,36 +254,57 @@ export default function GoesSolarXrayCard({
   }, [timeline, fallbackSeries, fallbackUpdated, range, calendar?.day, analysisDomain, monthly, archive, archiveStart, archiveEnd]);
   const flareMarkers = useMemo(() => {
     if (!chart) return [];
+    // Local maxima that reach M-class (≥1e-5) or X-class (≥1e-4) long-band flux.
+    const M_THRESHOLD = 1e-5;
+    const samples = chart.epochs
+      .map((time, index) => {
+        const flux = chart.longBand[index];
+        return flux != null && Number.isFinite(flux) && flux > 0 ? { time, flux } : null;
+      })
+      .filter((sample): sample is { time: number; flux: number } => sample != null);
+    if (samples.length < 3) return [];
+
     const peaks: { time: number; flux: number }[] = [];
-    let lastMarked = Number.NEGATIVE_INFINITY;
-    chart.epochs.forEach((time, index) => {
-      const flux = chart.longBand[index];
-      if (flux == null || !Number.isFinite(flux) || flux < 1e-5) return;
-      if (time - lastMarked < 6 * 60 * 60 * 1000) return;
-      const local = chart.epochs
-        .map((candidateTime, candidateIndex) => ({
-          time: candidateTime,
-          flux: chart.longBand[candidateIndex],
-        }))
-        .filter((candidate): candidate is { time: number; flux: number } => (
-          candidate.flux != null
-          && candidate.time >= time - 90 * 60 * 1000
-          && candidate.time <= time + 90 * 60 * 1000
-        ));
-      const peak = local.reduce<{ time: number; flux: number } | null>(
-        (best, candidate) => !best || candidate.flux > best.flux ? candidate : best,
-        null,
+    for (let index = 1; index < samples.length - 1; index += 1) {
+      const prev = samples[index - 1];
+      const curr = samples[index];
+      const next = samples[index + 1];
+      if (curr.flux < M_THRESHOLD) continue;
+      if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+      // Keep the highest sample inside a ±2 h neighbourhood (one flare event).
+      const nearby = samples.filter(
+        sample => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000,
       );
-      if (!peak || peak.flux < 1e-5) return;
+      const peak = nearby.reduce((best, sample) => (sample.flux > best.flux ? sample : best), curr);
+      if (peaks.some(existing => Math.abs(existing.time - peak.time) < 3 * 60 * 60 * 1000)) continue;
       peaks.push(peak);
-      lastMarked = peak.time;
+    }
+    // Also catch an M+ flare that sits on the first/last sample of the window.
+    for (const edge of [samples[0], samples[samples.length - 1]]) {
+      if (edge.flux < M_THRESHOLD) continue;
+      if (peaks.some(existing => Math.abs(existing.time - edge.time) < 3 * 60 * 60 * 1000)) continue;
+      peaks.push(edge);
+    }
+    peaks.sort((a, b) => a.time - b.time);
+
+    const spanDays = (chart.endMs - chart.startMs) / (24 * 60 * 60 * 1000);
+    return peaks.map(peak => {
+      const cls = fluxClass(peak.flux);
+      const stamp = new Date(peak.time);
+      const dayLabel = stamp.toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      });
+      const isX = peak.flux >= 1e-4;
+      return {
+        x: peak.time,
+        // e.g. "M5.2 · 5 Nov" on 30-day view so each M/X flare is easy to spot.
+        label: spanDays > 3 ? `${cls} · ${dayLabel}` : cls,
+        color: isX ? "#a855f7" : "#ef4444",
+        highlighted: true,
+      };
     });
-    return peaks.map((peak) => ({
-      x: peak.time,
-      label: fluxClass(peak.flux),
-      color: "#ef4444",
-      highlighted: true,
-    }));
   }, [chart]);
   const selectedReadings = useMemo(() => {
     if (!chart || selectedTime == null) return null;
@@ -371,7 +392,8 @@ export default function GoesSolarXrayCard({
               `Long: ${selectedReadings.long ? `${formatFlux(selectedReadings.long.value)} at ${new Date(selectedReadings.long.time).toISOString().slice(11, 16)} UTC` : "N/A"}`,
               `Short: ${selectedReadings.short ? `${formatFlux(selectedReadings.short.value)} at ${new Date(selectedReadings.short.time).toISOString().slice(11, 16)} UTC` : "N/A"}`,
             ] } : undefined}
-            verticalMarkers={hideHighlights ? undefined : flareMarkers}
+            {/* Always label M/X peaks — including 30-day Analysis windows. */}
+            verticalMarkers={flareMarkers.length ? flareMarkers : undefined}
             labels={chart.labels}
             toggleableLegend
             datasets={[
@@ -437,7 +459,11 @@ export default function GoesSolarXrayCard({
           <p className="sw-supporting-text" style={{ margin: "0.55rem 0 0" }}>
             NOAA SWPC GOES style: logarithmic flux with A–X class bands. Hover a point for UTC time,
             flux, and GOES class. Long band (0.1–0.8 nm) defines the operational flare class; short
-            band (0.05–0.4 nm) is shown for comparison.
+            band (0.05–0.4 nm) is shown for comparison. M-class and X-class peaks are labelled on the
+            chart when they occur.
+            {flareMarkers.length
+              ? ` Marked flares: ${flareMarkers.map(marker => marker.label).join(", ")}.`
+              : ""}
             {chart.longBand.length
               ? ` Latest long-band ${formatFlux(chart.longBand[chart.longBand.length - 1])}.`
               : ""}

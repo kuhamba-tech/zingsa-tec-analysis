@@ -9,6 +9,11 @@ from typing import Any
 
 # Daily Space Weather News send times (CAT / Africa/Harare = UTC+2).
 DEFAULT_PUBLISH_SLOTS_CAT = ("08:00", "13:00", "17:00")
+# Solar-cycle editions (NOAA progression charts) — not the hourly News2 bulletin.
+# 10:00 = brief / storm-threat; 14:00 = public Earth & Zimbabwe explainer.
+DEFAULT_SOLAR_CYCLE_SLOTS_CAT = ("10:00", "14:00")
+# Public coronal-hole outlook edition with NASA SDO imagery.
+DEFAULT_CORONAL_HOLE_SLOTS_CAT = ("16:00",)
 
 
 def publish_slots_cat(raw: str | None = None) -> list[str]:
@@ -17,6 +22,29 @@ def publish_slots_cat(raw: str | None = None) -> list[str]:
     configured = raw if raw is not None else os.getenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", "")
     slots = [item.strip() for item in configured.split(",") if item.strip()]
     return slots or list(DEFAULT_PUBLISH_SLOTS_CAT)
+
+
+def solar_cycle_slots_cat(raw: str | None = None) -> list[str]:
+    """CAT times for solar-cycle editions (default 10:00 brief, 14:00 public)."""
+    import os
+
+    configured = raw if raw is not None else os.getenv("ZGIIS_SOLAR_CYCLE_NEWS_SLOTS_CAT", "")
+    slots = [item.strip() for item in configured.split(",") if item.strip()]
+    return slots or list(DEFAULT_SOLAR_CYCLE_SLOTS_CAT)
+
+
+def coronal_hole_slots_cat(raw: str | None = None) -> list[str]:
+    """CAT times for the public coronal-hole edition (default 16:00)."""
+    import os
+
+    configured = raw if raw is not None else os.getenv("ZGIIS_CORONAL_HOLE_NEWS_SLOTS_CAT", "")
+    slots = [item.strip() for item in configured.split(",") if item.strip()]
+    return slots or list(DEFAULT_CORONAL_HOLE_SLOTS_CAT)
+
+
+def special_news_slots_cat() -> list[str]:
+    """All non-News2 specialty edition slots (solar-cycle + coronal-hole)."""
+    return sorted({*solar_cycle_slots_cat(), *coronal_hole_slots_cat()})
 
 
 def hourly_news_slot_gate_enabled() -> bool:

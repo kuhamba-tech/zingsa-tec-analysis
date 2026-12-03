@@ -9,9 +9,25 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Any
 
+from zgiis.space_weather.hourly_bulletin import CAT
 from zgiis.space_weather.news_broadcast import build_space_weather_news_script
+from zgiis.space_weather.coronal_hole_news import (
+    EDITION_CORONAL_PUBLIC,
+    build_coronal_hole_public_script,
+    coronal_hole_image_attachments,
+)
+from zgiis.space_weather.solar_cycle_news import (
+    EDITION_BRIEF,
+    EDITION_PUBLIC,
+    build_solar_cycle_script,
+    build_solar_cycle_update_payload,
+    edition_for_cat_slot,
+    edition_title,
+    solar_cycle_image_attachments,
+)
 
 log = logging.getLogger(__name__)
 
@@ -150,3 +166,237 @@ def dispatch_hourly_news_slack(bulletin: dict[str, Any]) -> dict[str, Any]:
         "channel": NEWS_SLACK_CHANNEL,
         "chars": len(text),
     }
+
+
+def dispatch_solar_cycle_news_slack(
+    payload: dict[str, Any] | None = None,
+    *,
+    edition: str = EDITION_BRIEF,
+) -> dict[str, Any]:
+    """Post a solar-cycle edition + NOAA progression graphic to #space-weather-news."""
+    if not news_slack_configured():
+        return {
+            "ok": False,
+            "detail": "SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL not set",
+            "channel": NEWS_SLACK_CHANNEL,
+            "edition": edition,
+        }
+    data = payload or build_solar_cycle_update_payload()
+    text = build_solar_cycle_script(data, edition=edition)
+    pictures = solar_cycle_image_attachments(data)[:_MAX_IMAGES]
+    try:
+        ok, detail = post_news_slack(text, image_urls=pictures or None)
+    except Exception:
+        log.exception("Solar-cycle News Slack dispatch failed (%s)", edition)
+        return {
+            "ok": False,
+            "detail": "slack dispatch exception",
+            "channel": NEWS_SLACK_CHANNEL,
+            "edition": edition,
+        }
+    if ok:
+        log.info(
+            "Solar-cycle News Slack -> %s [%s]: %s (chars=%d images=%d)",
+            NEWS_SLACK_CHANNEL,
+            edition,
+            detail,
+            len(text),
+            len(pictures),
+        )
+    else:
+        log.warning("Solar-cycle News Slack failed (%s): %s", edition, detail)
+    return {
+        "ok": ok,
+        "detail": detail,
+        "image": bool(pictures),
+        "image_count": len(pictures),
+        "channel": NEWS_SLACK_CHANNEL,
+        "chars": len(text),
+        "edition": edition,
+        "observed_month": (data.get("observed") or {}).get("time_tag"),
+        "progression_month": data.get("progression_time_tag"),
+    }
+
+
+def publish_solar_cycle_news(
+    *,
+    edition: str | None = None,
+    cat_slot: str | None = None,
+) -> dict[str, Any]:
+    """Archive once per CAT day+edition then Slack-dispatch the solar-cycle script."""
+    from zgiis.db.advisory_centre_db import AdvisoryCentreDB
+
+    resolved = edition or edition_for_cat_slot(cat_slot)
+    payload = build_solar_cycle_update_payload()
+    if not payload.get("ok"):
+        return {
+            "created": False,
+            "reason": "solar_cycle_observations_unavailable",
+            "edition": resolved,
+            "slot_cat": cat_slot,
+        }
+
+    issued = datetime.now(tz=CAT)
+    if resolved == EDITION_PUBLIC:
+        reference = issued.strftime("ZSW-CYCLE-PUBLIC-%Y%m%d")
+        body = "Public Solar Cycle 25 explainer with NOAA progression charts."
+    else:
+        reference = issued.strftime("ZSW-CYCLE-%Y%m%d")
+        body = "Solar Cycle 25 brief update with NOAA progression charts."
+    db = AdvisoryCentreDB()
+    if not db.ready:
+        return {
+            "created": False,
+            "reason": "archive_unavailable",
+            "id": reference,
+            "edition": resolved,
+            "slot_cat": cat_slot,
+        }
+
+    created = db.save_draft(
+        {
+            "advisory_id": reference,
+            "issued_utc": datetime.now(timezone.utc).isoformat(),
+            "advisory_level": "GREEN",
+            "statement": {
+                "title": edition_title(resolved),
+                "body": body,
+                "reference": reference,
+            },
+            "forecast_snapshot": {
+                "edition": resolved,
+                "slot_cat": cat_slot,
+                "observed": payload.get("observed"),
+                "predicted_ssn": payload.get("predicted_ssn"),
+                "predicted_f107": payload.get("predicted_f107"),
+                "progression_png_url": payload.get("progression_png_url"),
+            },
+            "hourly_bulletin": {
+                "edition": resolved,
+                "slot_cat": cat_slot,
+                "payload": payload,
+                "script": build_solar_cycle_script(payload, edition=resolved, issued_at=issued),
+            },
+        },
+        publish_hourly=True,
+    )
+    result: dict[str, Any] = {
+        "created": created,
+        "reason": "published" if created else "unchanged",
+        "id": reference,
+        "edition": resolved,
+        "slot_cat": cat_slot,
+    }
+    if created:
+        try:
+            result["slack"] = dispatch_solar_cycle_news_slack(payload, edition=resolved)
+        except Exception:
+            result["slack"] = {
+                "ok": False,
+                "detail": "slack dispatch exception",
+                "edition": resolved,
+            }
+    return result
+
+
+def dispatch_coronal_hole_news_slack() -> dict[str, Any]:
+    """Post the 16:00 CAT coronal-hole public edition + NASA SDO imagery."""
+    if not news_slack_configured():
+        return {
+            "ok": False,
+            "detail": "SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL not set",
+            "channel": NEWS_SLACK_CHANNEL,
+            "edition": EDITION_CORONAL_PUBLIC,
+        }
+    text = build_coronal_hole_public_script()
+    pictures = coronal_hole_image_attachments()[:_MAX_IMAGES]
+    try:
+        ok, detail = post_news_slack(text, image_urls=pictures or None)
+    except Exception:
+        log.exception("Coronal-hole News Slack dispatch failed")
+        return {
+            "ok": False,
+            "detail": "slack dispatch exception",
+            "channel": NEWS_SLACK_CHANNEL,
+            "edition": EDITION_CORONAL_PUBLIC,
+        }
+    if ok:
+        log.info(
+            "Coronal-hole News Slack -> %s: %s (chars=%d images=%d)",
+            NEWS_SLACK_CHANNEL,
+            detail,
+            len(text),
+            len(pictures),
+        )
+    else:
+        log.warning("Coronal-hole News Slack failed: %s", detail)
+    return {
+        "ok": ok,
+        "detail": detail,
+        "image": bool(pictures),
+        "image_count": len(pictures),
+        "channel": NEWS_SLACK_CHANNEL,
+        "chars": len(text),
+        "edition": EDITION_CORONAL_PUBLIC,
+    }
+
+
+def publish_coronal_hole_news(*, cat_slot: str | None = None) -> dict[str, Any]:
+    """Archive once per CAT day then Slack-dispatch the coronal-hole public edition."""
+    from zgiis.db.advisory_centre_db import AdvisoryCentreDB
+
+    issued = datetime.now(tz=CAT)
+    reference = issued.strftime("ZSW-CORONAL-%Y%m%d")
+    script = build_coronal_hole_public_script(issued_at=issued)
+    db = AdvisoryCentreDB()
+    if not db.ready:
+        return {
+            "created": False,
+            "reason": "archive_unavailable",
+            "id": reference,
+            "edition": EDITION_CORONAL_PUBLIC,
+            "slot_cat": cat_slot or "16:00",
+        }
+
+    created = db.save_draft(
+        {
+            "advisory_id": reference,
+            "issued_utc": datetime.now(timezone.utc).isoformat(),
+            "advisory_level": "YELLOW",
+            "statement": {
+                "title": (
+                    "LARGE CORONAL HOLES OBSERVED ON THE SUN — "
+                    "COULD EARTH EXPERIENCE SOLAR STORMS IN THE COMING DAYS?"
+                ),
+                "body": "Public coronal-hole outlook with NASA SDO imagery.",
+                "reference": reference,
+            },
+            "forecast_snapshot": {
+                "edition": EDITION_CORONAL_PUBLIC,
+                "slot_cat": cat_slot or "16:00",
+            },
+            "hourly_bulletin": {
+                "edition": EDITION_CORONAL_PUBLIC,
+                "slot_cat": cat_slot or "16:00",
+                "script": script,
+            },
+        },
+        publish_hourly=True,
+    )
+    result: dict[str, Any] = {
+        "created": created,
+        "reason": "published" if created else "unchanged",
+        "id": reference,
+        "edition": EDITION_CORONAL_PUBLIC,
+        "slot_cat": cat_slot or "16:00",
+    }
+    if created:
+        try:
+            result["slack"] = dispatch_coronal_hole_news_slack()
+        except Exception:
+            result["slack"] = {
+                "ok": False,
+                "detail": "slack dispatch exception",
+                "edition": EDITION_CORONAL_PUBLIC,
+            }
+    return result

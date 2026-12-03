@@ -45,6 +45,34 @@ async function fetchImageBlob(src: string) {
   throw lastError ?? new Error("SDO proxy unavailable");
 }
 
+let lastDetection: { src: string; promise: Promise<CoronalHoleRegion[]> } | null = null;
+
+function detectRegions(src: string): Promise<CoronalHoleRegion[]> {
+  if (lastDetection?.src === src) return lastDetection.promise;
+  const promise = (async () => {
+    const blob = await fetchImageBlob(src);
+    const bitmap = await createImageBitmap(blob);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("canvas unavailable");
+      ctx.drawImage(bitmap, 0, 0);
+      return detectCandidateCoronalHoles(
+        ctx.getImageData(0, 0, canvas.width, canvas.height),
+        { maxRegions: 4 },
+      ).regions;
+    } finally {
+      bitmap.close();
+    }
+  })().finally(() => {
+    if (lastDetection?.promise === promise) lastDetection = null;
+  });
+  lastDetection = { src, promise };
+  return promise;
+}
+
 export default function AnnotatedSolarDisk({
   src,
   alt,
@@ -66,20 +94,10 @@ export default function AnnotatedSolarDisk({
 
     async function run() {
       try {
-        const blob = await fetchImageBlob(src);
-        const bitmap = await createImageBitmap(blob);
-        const canvas = document.createElement("canvas");
-        canvas.width = bitmap.width;
-        canvas.height = bitmap.height;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) throw new Error("canvas unavailable");
-        ctx.drawImage(bitmap, 0, 0);
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        bitmap.close();
+        const regions = await detectRegions(src);
         if (cancelled) return;
-        const detected = detectCandidateCoronalHoles(imageData, { maxRegions: 4 });
-        setRegions(detected.regions);
-        if (!detected.regions.length) setFailedDetect(true);
+        setRegions(regions);
+        if (!regions.length) setFailedDetect(true);
       } catch {
         if (!cancelled) setFailedDetect(true);
       }
@@ -99,7 +117,7 @@ export default function AnnotatedSolarDisk({
           {regions.map(region => (
             <polygon
               key={region.id}
-              className={region.nearDiskCentre ? `${styles.hole} ${styles.centralRegion}` : styles.hole}
+              className={styles.hole}
               points={region.polygon.map(({ x, y }) => `${(x * VIEW).toFixed(2)},${(y * VIEW).toFixed(2)}`).join(" ")}
             />
           ))}
@@ -107,8 +125,8 @@ export default function AnnotatedSolarDisk({
       </div>
       {!failedDetect && regions.length > 0 && (
         <p className={styles.note}>
-          {regions.some(region => !region.nearDiskCentre) && "Blue outlines mark possible coronal holes, where faster solar wind can escape. "}
-          {regions.some(region => region.nearDiskCentre) && "The dashed white outline marks a dark patch near the centre for review. "}
+          Blue outlines mark dark patches that may be coronal holes, where faster solar wind can escape.{" "}
+          {regions.some(region => region.nearDiskCentre) && "The dark patch near the centre also needs review. "}
           The outlines are based on image brightness.
         </p>
       )}

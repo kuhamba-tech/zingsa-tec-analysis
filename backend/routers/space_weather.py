@@ -1267,6 +1267,79 @@ async def hourly_news_slack_dispatch(_=Depends(require_api_key)):
     }
 
 
+@router.post("/solar-cycle-news/slack-dispatch")
+async def solar_cycle_news_slack_dispatch(
+    edition: str | None = Query(
+        None,
+        description="solar_cycle_brief (10:00) or solar_cycle_public (14:00). Defaults from slot.",
+    ),
+    cat_slot: str | None = Query(None, description="CAT HH:MM slot, e.g. 10:00 or 14:00"),
+    _=Depends(require_api_key),
+):
+    """Post a solar-cycle edition (NOAA progression charts) to #space-weather-news."""
+    from zgiis.space_weather.news_slack import news_slack_configured, publish_solar_cycle_news
+    from zgiis.space_weather.solar_cycle_news import EDITION_BRIEF, EDITION_PUBLIC, edition_for_cat_slot
+
+    if not news_slack_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL is not configured for #space-weather-news.",
+        )
+    resolved_slot = (cat_slot or "").strip() or None
+    resolved_edition = (edition or "").strip() or None
+    if resolved_edition not in {None, EDITION_BRIEF, EDITION_PUBLIC}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"edition must be {EDITION_BRIEF} or {EDITION_PUBLIC}",
+        )
+    if not resolved_edition:
+        resolved_edition = edition_for_cat_slot(resolved_slot or "10:00")
+    result = await asyncio.to_thread(
+        publish_solar_cycle_news,
+        edition=resolved_edition,
+        cat_slot=resolved_slot,
+    )
+    slack = result.get("slack") or {}
+    return {
+        "ok": bool(slack.get("ok")) if result.get("created") else False,
+        "created": bool(result.get("created")),
+        "reason": result.get("reason"),
+        "id": result.get("id"),
+        "edition": result.get("edition") or resolved_edition,
+        "slot_cat": result.get("slot_cat") or resolved_slot,
+        "detail": slack.get("detail") or result.get("reason"),
+        "image": bool(slack.get("image")),
+        "image_count": slack.get("image_count"),
+        "observed_month": slack.get("observed_month"),
+        "progression_month": slack.get("progression_month"),
+    }
+
+
+@router.post("/coronal-hole-news/slack-dispatch")
+async def coronal_hole_news_slack_dispatch(_=Depends(require_api_key)):
+    """Post the 16:00 CAT coronal-hole public edition to #space-weather-news."""
+    from zgiis.space_weather.news_slack import news_slack_configured, publish_coronal_hole_news
+
+    if not news_slack_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL is not configured for #space-weather-news.",
+        )
+    result = await asyncio.to_thread(publish_coronal_hole_news, cat_slot="16:00")
+    slack = result.get("slack") or {}
+    return {
+        "ok": bool(slack.get("ok")) if result.get("created") else False,
+        "created": bool(result.get("created")),
+        "reason": result.get("reason"),
+        "id": result.get("id"),
+        "edition": result.get("edition"),
+        "slot_cat": result.get("slot_cat"),
+        "detail": slack.get("detail") or result.get("reason"),
+        "image": bool(slack.get("image")),
+        "image_count": slack.get("image_count"),
+    }
+
+
 def _alert_notification_settings() -> dict[str, object]:
     from zgiis.space_weather.storm_notifier import channels_configured
 
@@ -1417,16 +1490,46 @@ async def evaluate_forecast_centre(
         return {"created": False, "reason": "automatic_drafts_disabled"}
     if hourly_enabled:
         from zgiis.space_weather.hourly_bulletin import publish_hourly_bulletin
-        from zgiis.space_weather.remote_media import hourly_news_slot_gate_enabled, publish_slots_cat
+        from zgiis.space_weather.news_slack import publish_coronal_hole_news, publish_solar_cycle_news
+        from zgiis.space_weather.remote_media import (
+            coronal_hole_slots_cat,
+            hourly_news_slot_gate_enabled,
+            publish_slots_cat,
+            solar_cycle_slots_cat,
+            special_news_slots_cat,
+        )
 
         end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         cat_slot = (end + timedelta(hours=2)).strftime("%H:00")
-        if hourly_news_slot_gate_enabled() and cat_slot not in publish_slots_cat():
+        cycle_slots = solar_cycle_slots_cat()
+        coronal_slots = coronal_hole_slots_cat()
+        special_slots = special_news_slots_cat()
+        # Specialty editions (not News2): 10:00/14:00 solar-cycle, 16:00 coronal holes.
+        if cat_slot in coronal_slots:
+            result = await asyncio.to_thread(publish_coronal_hole_news, cat_slot=cat_slot)
+            result = {
+                **result,
+                "slot_cat": cat_slot,
+                "coronal_hole_slots_cat": coronal_slots,
+                "special_news_slots_cat": special_slots,
+            }
+        elif cat_slot in cycle_slots:
+            result = await asyncio.to_thread(publish_solar_cycle_news, cat_slot=cat_slot)
+            result = {
+                **result,
+                "slot_cat": cat_slot,
+                "solar_cycle_slots_cat": cycle_slots,
+                "special_news_slots_cat": special_slots,
+            }
+        elif hourly_news_slot_gate_enabled() and cat_slot not in publish_slots_cat():
             result = {
                 "created": False,
                 "reason": "outside_configured_cat_slots",
                 "slot_cat": cat_slot,
                 "publish_slots_cat": publish_slots_cat(),
+                "solar_cycle_slots_cat": cycle_slots,
+                "coronal_hole_slots_cat": coronal_slots,
+                "special_news_slots_cat": special_slots,
             }
         else:
             bulletin = await _science_bulletin(end)

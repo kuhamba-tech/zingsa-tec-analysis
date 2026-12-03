@@ -59,11 +59,20 @@ function formatNumber(value: number | null | undefined, digits = 2) {
   return value.toLocaleString("en-GB", { maximumFractionDigits: digits });
 }
 
-const DEFAULT_NEWS_SLOTS_CAT = ["08:00", "13:00", "17:00"];
+const DEFAULT_NEWS_SLOTS_CAT = ["08:00", "10:00", "13:00", "14:00", "16:00", "17:00"];
+const SPECIAL_NEWS_SLOTS_CAT = ["10:00", "14:00", "16:00"];
 
 function newsSlotsCat(data: HourlyScience) {
   const slots = (data.publish_slots_cat ?? []).map(item => item.trim()).filter(Boolean);
-  return slots.length ? slots : DEFAULT_NEWS_SLOTS_CAT;
+  // Include specialty editions alongside News2 slots.
+  const merged = slots.length ? [...slots] : [...DEFAULT_NEWS_SLOTS_CAT];
+  for (const special of SPECIAL_NEWS_SLOTS_CAT) {
+    if (!merged.includes(special)) {
+      merged.push(special);
+      merged.sort();
+    }
+  }
+  return merged;
 }
 
 function nextEditionCat(periodEnd: string, slots: string[]) {
@@ -229,7 +238,12 @@ export default function SpaceWeatherNewsArticle({
   const tec = archived ? stationTec?.mean ?? null : liveVtec ?? null;
   const slotsCat = newsSlotsCat(data);
   const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
-  const headline = sentenceCaseHeadline(article.headline.replace(/^ZINGSA Space Weather News:\s*/i, ""));
+  const headline = sentenceCaseHeadline(
+    article.headline.replace(/^ZINGSA Space Weather News:\s*/i, "").trim() || article.headline,
+  );
+  const displayHeadline = headline.toLowerCase().startsWith("zingsa")
+    ? headline
+    : `ZINGSA Space Weather News: ${headline.charAt(0).toLowerCase()}${headline.slice(1)}`;
   const gallery = data.solar_gallery?.length
     ? data.solar_gallery
     : data.solar.aia193
@@ -332,7 +346,7 @@ export default function SpaceWeatherNewsArticle({
             {article.kicker.trim().toLowerCase() !== article.brand.trim().toLowerCase() && (
               <p className={styles.kicker}>{article.kicker}</p>
             )}
-            <h2 className={styles.headline} data-news-headline>{headline}</h2>
+            <h2 className={styles.headline} data-news-headline>{displayHeadline}</h2>
             <p className={styles.lede}>{article.welcome}</p>
           </div>
           <div className={styles.statGrid} aria-label="Key observations">
@@ -408,7 +422,7 @@ export default function SpaceWeatherNewsArticle({
           section.id === "solar_wind" || section.id === "magnetic_shield" || section.id === "geomagnetic" || section.id === "zimbabwe"
             ? sectionChartNodes(section.id)
             : [];
-        const hasSideMedia = chartNodes.length > 0;
+        const hasCharts = chartNodes.length > 0;
         const outlookDay = data.forecast?.[0] ?? null;
         const outlookPoints = section.id === "outlook"
           ? section.paragraphs.filter((paragraph, index) =>
@@ -453,7 +467,7 @@ export default function SpaceWeatherNewsArticle({
               {outlookSlot && <div className={styles.outlookEmbed}>{outlookSlot}</div>}
             </div>
           ) : (
-            <div className={hasSideMedia ? `${styles.sectionBody} ${styles.sectionSplit}` : styles.sectionBody}>
+            <div className={styles.sectionBody}>
               <div className={styles.sectionCopy}>
                 {section.id !== "impacts" && section.paragraphs.map((paragraph, index) =>
                   section.id === "monitoring" && index > 0
@@ -485,8 +499,9 @@ export default function SpaceWeatherNewsArticle({
                     ))}
                   </div>
                 )}
+                {/* Charts sit directly under the copy — fills the empty column space. */}
+                {hasCharts && <div className={styles.charts}>{chartNodes}</div>}
               </div>
-              {hasSideMedia && <div className={styles.charts}>{chartNodes}</div>}
             </div>
           )}
           {section.id === "sun" && (

@@ -6,7 +6,10 @@ import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 import { getHeliosphericMonitor, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import { loadLineChart } from "@/lib/loadLineChart";
+// Bundle the comparison wrappers with this stack. Their Chart.js renderer still loads lazily.
+import DstPressureComparison from "./DstPressureComparison";
 import InterplanetaryMagneticFieldChart from "./InterplanetaryMagneticFieldChart";
+import SolarWindBzComparison from "./SolarWindBzComparison";
 import {
   alignTimeDomain,
   seriesEpochsFromApi,
@@ -51,8 +54,6 @@ const SymhRingCurrentChart = dynamic(() => import("./SymhRingCurrentChart"), {
     </div>
   ),
 });
-const SolarWindBzComparison = dynamic(() => import("./SolarWindBzComparison"), { ssr: false });
-const DstPressureComparison = dynamic(() => import("./DstPressureComparison"), { ssr: false });
 
 const PROTON_COLORS: Record<string, string> = {
   ">=10 MeV": "#38bdf8",

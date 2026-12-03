@@ -60,6 +60,38 @@ def test_storm_and_elevated_tec_leave_local_evidence_separate():
     assert bulletin()["headline"] == "Space weather assessment limited by feed coverage"
 
 
+def test_fresh_recorded_indices_fill_missing_or_stale_monitor_readings():
+    history = {
+        "kp": [{"t": (NOW - timedelta(hours=3)).isoformat(), "v": 3.3}],
+        "dst": [{"t": (NOW - timedelta(hours=1)).isoformat(), "v": -12}],
+        "solar_wind": [{"t": (NOW - timedelta(minutes=10)).isoformat(), "v": 410}],
+    }
+    monitor = {"solar_wind": panel("speed", timed([500], (90,)))}
+    report = bulletin(monitor, history)
+    for key, value in (("kp", 3.3), ("dst", -12), ("speed", 410)):
+        assert report["metrics"][key]["latest"] == value
+        assert "timeline" in report["metrics"][key]["source"].lower()
+    electricity = report["sector_analysis"]["sectors"]["electricity"]
+    assert electricity["observed"]["kp"] == 3.3
+    assert electricity["observed"]["dst_nT"] == -12
+    assert electricity["observed"]["solar_wind_km_s"] == 410
+    assert "Kp 3.3" in electricity["public"]
+
+
+def test_recorded_index_fallback_respects_observation_window_and_primary_source():
+    history = {
+        "kp": [{"t": (NOW + timedelta(minutes=1)).isoformat(), "v": 7}],
+        "dst": [{"t": (NOW - timedelta(hours=3)).isoformat(), "v": -100}],
+        "solar_wind": [{"t": (NOW - timedelta(minutes=5)).isoformat(), "v": 410}],
+    }
+    monitor = {"solar_wind": panel("speed", timed([450], (15,)))}
+    report = bulletin(monitor, history)
+    assert report["metrics"]["kp"]["latest"] is None
+    assert report["metrics"]["dst"]["latest"] is None
+    assert report["metrics"]["speed"]["latest"] == 450
+    assert report["metrics"]["speed"]["source"].startswith("https://")
+
+
 def test_stale_forecast_excluded_and_regional_tec_has_station_provenance():
     report = bulletin(outlook=[{"date": NOW.date().isoformat(), "issued_utc": (NOW - timedelta(days=4)).isoformat()}],
                       stations=[{"station": "muto", "points": [{"time": NOW.isoformat(), "vtec_tecu": 31}]}])
@@ -180,7 +212,7 @@ def test_dual_audience_payload_includes_public_story_figures_and_whatsapp():
     assert report["engineer_article"]["headline"] == report["headline"]
     assert "whatsapp_public_detailed" in report and "ZINGSA" in report["whatsapp_public_short"]
     assert "video_narration" in report and report["video_minutes"] >= 5
-    assert report["publish_slots_cat"] == ["08:00", "13:00", "17:00"]
+    assert report["publish_slots_cat"] == ["08:00", "10:00", "13:00", "14:00", "16:00", "17:00"]
     assert report["remote_media"]["soho_lasco"] is None
     assert report["remote_media"]["stereo"] is None
     # Archive freeze: gallery URLs and series travel with the bulletin blob
@@ -201,6 +233,7 @@ def test_publish_slots_and_remote_media_respect_configuration(monkeypatch):
     from zgiis.space_weather.remote_media import (
         hourly_news_slot_gate_enabled,
         publish_slots_cat,
+        solar_cycle_slots_cat,
         remote_media_status,
     )
 
@@ -208,6 +241,8 @@ def test_publish_slots_and_remote_media_respect_configuration(monkeypatch):
     assert publish_slots_cat() == ["08:00", "13:00", "17:00"]
     monkeypatch.setenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", "09:00, 15:00")
     assert publish_slots_cat() == ["09:00", "15:00"]
+    monkeypatch.delenv("ZGIIS_SOLAR_CYCLE_NEWS_SLOTS_CAT", raising=False)
+    assert solar_cycle_slots_cat() == ["10:00", "14:00"]
     monkeypatch.delenv("ZGIIS_HOURLY_NEWS_SLOT_GATE", raising=False)
     assert hourly_news_slot_gate_enabled() is True
     monkeypatch.setenv("ZGIIS_HOURLY_NEWS_SLOT_GATE", "0")

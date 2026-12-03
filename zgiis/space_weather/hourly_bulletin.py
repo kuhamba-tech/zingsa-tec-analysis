@@ -768,7 +768,12 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
 
 def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outlook: list, now: datetime, stations=(), local=None, asysym=()) -> dict:
     from zgiis.space_weather.news_sector_analysis import analyse_news_sectors
-    from zgiis.space_weather.remote_media import publish_slots_cat, remote_media_status
+    from zgiis.space_weather.remote_media import (
+        coronal_hole_slots_cat,
+        publish_slots_cat,
+        remote_media_status,
+        solar_cycle_slots_cat,
+    )
 
     wind, imf, xray, kp, dst, protons = (monitor.get(key) or {} for key in ("solar_wind", "imf", "xray", "kp", "dst", "protons"))
     streams = {key: samples(wind, wind.get(key)) for key in ("speed", "density", "temperature", "pressure")}
@@ -779,11 +784,20 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
     streams.update({key: samples(imf, imf.get(key)) for key in ("bt", "bx", "by", "bz")})
     streams.update(xray=samples(xray, xray.get("flux")), kp=samples(kp, kp.get("observed")), dst=samples(dst, dst.get("dst")))
     streams["symh"] = samples({"times": [row["time"] for row in asysym]}, [row.get("SYM-H") for row in asysym])
+    timeline_sources = set()
     for key, source in (("vtec", "mean_vtec"), ("s4", "s4"), ("stations", "stations_online"), ("f107", "f107"),
-                        ("speed", "solar_wind")):
+                        ("speed", "solar_wind"), ("kp", "kp"), ("dst", "dst")):
         points = timelines.get(source) or []
-        if not streams.get(key):
-            streams[key] = samples({"times": [point["t"] for point in points]}, [point["v"] for point in points])
+        fallback = samples({"times": [point["t"] for point in points]}, [point["v"] for point in points])
+        max_age = HOUR * 6 if key == "kp" else HOUR * 2 if key == "dst" else HOUR * 36 if key == "f107" else HOUR
+        primary = streams.get(key) or []
+        if not primary or (
+            not any(now - max_age <= time <= now for time, _ in primary)
+            and any(now - max_age <= time <= now for time, _ in fallback)
+        ):
+            streams[key] = fallback
+            if fallback:
+                timeline_sources.add(key)
     metrics = {}
     records = list(METRICS)
     records.append(("f107", "F10.7 solar radio flux", "sfu", 5, True, "solar", "F10.7 provides context on solar activity and daytime ionization."))
@@ -795,7 +809,9 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
     for key, label, unit, threshold, percent, source, impact in records:
         max_age = HOUR * 6 if key == "kp" else HOUR * 2 if key == "dst" else HOUR * 36 if key == "f107" else HOUR
         metrics[key] = {**assess_metric(streams[key], now, threshold, percent, max_age),
-                        "label": label, "unit": unit, "source": SOURCES[source], "impact": impact}
+                        "label": label, "unit": unit,
+                        "source": "Recorded space-weather timeline (merged live and archive)" if key in timeline_sources else SOURCES[source],
+                        "impact": impact}
 
     activity = bz_activity(streams["bz"], now)
     bz = metrics["bz"]["latest"]
@@ -910,7 +926,9 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         "whatsapp_engineer": packages["whatsapp_engineer"],
         "video_narration": packages["video_narration"],
         "video_minutes": packages["video_minutes"],
-        "publish_slots_cat": publish_slots_cat(),
+        "publish_slots_cat": sorted(
+            {*publish_slots_cat(), *solar_cycle_slots_cat(), *coronal_hole_slots_cat()}
+        ),
         "remote_media": remote_media_status(),
     }
     return bulletin

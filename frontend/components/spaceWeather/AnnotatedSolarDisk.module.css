@@ -39,11 +39,6 @@
   vector-effect: non-scaling-stroke;
 }
 
-.centralRegion {
-  stroke: #fff;
-  stroke-dasharray: 4px 3px;
-}
-
 .note {
   margin: 0.35rem 0 0;
   color: #fff;
