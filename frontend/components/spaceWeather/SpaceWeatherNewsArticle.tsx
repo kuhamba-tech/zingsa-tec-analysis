@@ -89,7 +89,7 @@ function nextEditionCat(periodEnd: string, slots: string[]) {
 function sentenceCaseHeadline(text: string) {
   const clean = text.trim().replace(/\s+/g, " ");
   if (!clean) return clean;
-  if (clean !== clean.toUpperCase()) return clean;
+  if (clean !== clean.toUpperCase()) return clean.charAt(0).toUpperCase() + clean.slice(1);
   return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
 }
 
@@ -229,7 +229,7 @@ export default function SpaceWeatherNewsArticle({
   const tec = archived ? stationTec?.mean ?? null : liveVtec ?? null;
   const slotsCat = newsSlotsCat(data);
   const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
-  const headline = sentenceCaseHeadline(article.headline);
+  const headline = sentenceCaseHeadline(article.headline.replace(/^ZINGSA Space Weather News:\s*/i, ""));
   const gallery = data.solar_gallery?.length
     ? data.solar_gallery
     : data.solar.aia193
@@ -335,6 +335,48 @@ export default function SpaceWeatherNewsArticle({
             <h2 className={styles.headline} data-news-headline>{headline}</h2>
             <p className={styles.lede}>{article.welcome}</p>
           </div>
+          <div className={styles.statGrid} aria-label="Key observations">
+            <article className={styles.stat}>
+              <span>Solar wind speed</span>
+              <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
+                {highlights.solar_wind_speed_km_s == null ? "Unavailable" : `${formatNumber(highlights.solar_wind_speed_km_s)} km/s`}
+              </strong>
+              <small>{highlights.solar_wind_speed_km_h != null
+                ? `≈ ${highlights.solar_wind_speed_km_h.toLocaleString("en-GB", { maximumFractionDigits: 0 })} km/h`
+                : "Hourly observation"}</small>
+            </article>
+            <article className={styles.stat}>
+              <span>Magnetic field Bz</span>
+              <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
+                {highlights.bz_nT == null ? "Unavailable" : `${formatNumber(highlights.bz_nT)} nT`}
+              </strong>
+              <small>{highlights.bz_nT == null ? "Direction unavailable" : highlights.bz_direction ?? "Direction unavailable"}</small>
+            </article>
+            <article className={styles.stat}>
+              <span>Kyoto Dst</span>
+              <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
+                {highlights.dst_nT == null ? "Unavailable" : `${formatNumber(highlights.dst_nT)} nT`}
+              </strong>
+              <small>Global magnetic disturbance</small>
+            </article>
+            <article className={styles.stat}>
+              <span>{archived ? "Reporting-station TEC" : "Zimbabwe ionosphere TEC"}</span>
+              <strong className={styles.statValue} style={{ color: vtecColor(tec) }}>
+                {tec != null && Number.isFinite(tec) ? formatVtecDisplay(tec) : "No verified reading"}
+              </strong>
+              <small>
+                {!archived
+                  ? "Live ZINGSA CORS VTEC · current value, not bulletin-hour average"
+                  : stationTec?.stations
+                    ? `${stationTec.stations} reporting stations · newest sample ${formatNumber(stationTec.freshness_minutes)} min before bulletin`
+                    : data.local?.station_tec_feed_available === false
+                      ? "Station data could not be loaded for this bulletin"
+                      : stationTec
+                        ? "No quality-screened station samples in this bulletin window"
+                        : "This bulletin has no station-level TEC record"}
+              </small>
+            </article>
+          </div>
           {heroSrc && (
             <figure className={styles.heroMedia}>
               {(hero?.key ?? "aia193") === "aia193" ? (
@@ -358,48 +400,6 @@ export default function SpaceWeatherNewsArticle({
               </figcaption>
             </figure>
           )}
-          <div className={styles.statGrid} aria-label="Key observations">
-            <article className={styles.stat}>
-              <span>Solar wind speed</span>
-              <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
-                {formatNumber(highlights.solar_wind_speed_km_s)} km/s
-              </strong>
-              <small>{highlights.solar_wind_speed_km_h != null
-                ? `≈ ${highlights.solar_wind_speed_km_h.toLocaleString("en-GB", { maximumFractionDigits: 0 })} km/h`
-                : "Hourly observation"}</small>
-            </article>
-            <article className={styles.stat}>
-              <span>Magnetic field Bz</span>
-              <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
-                {formatNumber(highlights.bz_nT)} nT
-              </strong>
-              <small>{highlights.bz_direction ?? "Direction unavailable"}</small>
-            </article>
-            <article className={styles.stat}>
-              <span>Kyoto Dst</span>
-              <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
-                {formatNumber(highlights.dst_nT)} nT
-              </strong>
-              <small>Global magnetic disturbance</small>
-            </article>
-            <article className={styles.stat}>
-              <span>{archived ? "Reporting-station TEC" : "Zimbabwe ionosphere TEC"}</span>
-              <strong className={styles.statValue} style={{ color: vtecColor(tec) }}>
-                {tec != null && Number.isFinite(tec) ? formatVtecDisplay(tec) : "No verified reading"}
-              </strong>
-              <small>
-                {!archived
-                  ? "Live ZINGSA CORS VTEC · current value, not bulletin-hour average"
-                  : stationTec?.stations
-                    ? `${stationTec.stations} reporting stations · newest sample ${formatNumber(stationTec.freshness_minutes)} min before bulletin`
-                    : data.local?.station_tec_feed_available === false
-                      ? "Station data could not be loaded for this bulletin"
-                      : stationTec
-                        ? "No quality-screened station samples in this bulletin window"
-                        : "This bulletin has no station-level TEC record"}
-              </small>
-            </article>
-          </div>
         </div>
       </section>
 
