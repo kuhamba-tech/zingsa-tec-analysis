@@ -1297,7 +1297,6 @@ export default function SpaceWeatherClient({
         <SpaceWeatherNews
           solar={sa}
           current={sw}
-          liveVtec={liveMeanVtec ?? sw?.mean_vtec ?? null}
         />
       )}
 

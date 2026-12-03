@@ -210,29 +210,20 @@ function Gallery({ images, failed, onFail }: {
   );
 }
 
-function gpsL1DelayMetres(vtec: number | null | undefined) {
-  if (vtec == null || !Number.isFinite(vtec)) return null;
-  return 40.3e16 * vtec / (1_575_420_000 ** 2);
-}
-
 export default function SpaceWeatherNewsArticle({
   data,
   outlookSlot,
   archived = false,
-  liveVtec = null,
 }: {
   data: HourlyScience;
   outlookSlot?: ReactNode;
   archived?: boolean;
-  /** Live Zimbabwe Ionosphere highlight value — keeps News VTEC in sync. */
-  liveVtec?: number | null;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState("");
   const article = resolvePublicArticle(data, { archived });
   const highlights = article.highlights;
-  const zimbabweVtec = liveVtec ?? data.station_tec?.mean ?? highlights.vtec_tecu ?? null;
-  const zimbabweDelay = gpsL1DelayMetres(zimbabweVtec) ?? highlights.gps_l1_delay_m ?? null;
+  const stationTec = data.station_tec;
   const slotsCat = newsSlotsCat(data);
   const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
   const headline = sentenceCaseHeadline(article.headline);
@@ -389,18 +380,18 @@ export default function SpaceWeatherNewsArticle({
               <small>Global magnetic disturbance</small>
             </article>
             <article className={styles.stat}>
-              <span>Zimbabwe VTEC</span>
-              <strong className={styles.statValue} style={{ color: vtecColor(zimbabweVtec) }}>
-                {zimbabweVtec != null ? `${formatNumber(zimbabweVtec)} TECU` : "— TECU"}
+              <span>Reporting-station TEC</span>
+              <strong className={styles.statValue} style={{ color: vtecColor(stationTec?.mean ?? null) }}>
+                {stationTec?.mean != null ? `${formatNumber(stationTec.mean)} TECU` : "No verified reading"}
               </strong>
               <small>
-                {zimbabweDelay != null
-                  ? `≈ ${formatNumber(zimbabweDelay)} m vertical L1 delay`
-                  : data.station_tec?.stations
-                    ? `${data.station_tec.stations} reporting stations · newest sample ${formatNumber(data.station_tec.freshness_minutes)} min before bulletin`
-                    : liveVtec != null
-                      ? "Live ZINGSA CORS network mean"
-                      : "Ionospheric electron content"}
+                {stationTec?.stations
+                  ? `${stationTec.stations} reporting stations · newest sample ${formatNumber(stationTec.freshness_minutes)} min before bulletin`
+                  : data.local?.station_tec_feed_available === false
+                    ? "Station data could not be loaded for this bulletin"
+                    : stationTec
+                      ? "No quality-screened station samples in this bulletin window"
+                      : "This bulletin has no station-level TEC record"}
               </small>
             </article>
           </div>
