@@ -18,7 +18,7 @@ import {
 import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
-import GoesXrayLastDayChart from "./GoesXrayLastDayChart";
+import FlareAnnotatedSolarDisk from "./FlareAnnotatedSolarDisk";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -582,17 +582,13 @@ export default function SpaceWeatherNewsArticle({
                     </figcaption>
                   </figure>
                 )}
-                {!archived && (
-                  <div className={styles.sunFlareChart} aria-label="Live GOES X-ray flux with M and X flare labels">
-                    <GoesXrayLastDayChart
-                      title="GOES X-ray flux · M/X flares labelled (NOAA SWPC)"
-                      defaultRange="7D"
-                    />
-                    <p className={styles.chartNote}>
-                      Live GOES long-band class. M-class and X-class peaks are labelled on the chart when they occur.
-                    </p>
-                  </div>
-                )}
+                <div className={styles.sunFlareChart} aria-label="NASA SDO sun with annotated flare source regions">
+                  <FlareAnnotatedSolarDisk periodEnd={data.period_end} />
+                  <p className={styles.chartNote}>
+                    AIA 131 Å flare channel from NASA SDO. White callouts mark NOAA-reported flare class,
+                    active region, peak UTC time, and date at the approximate disk location.
+                  </p>
+                </div>
               </div>
               <Gallery
                 images={gallery.filter(image => image.key !== "aia193")}

@@ -1,0 +1,137 @@
+.figure {
+  margin: 0;
+  display: grid;
+  gap: 0.45rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.disk {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto;
+  background: #05070c;
+  overflow: hidden;
+  border: 1px solid #244d73;
+  border-radius: 8px;
+}
+
+.image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.status {
+  margin: 0;
+  padding: 1.25rem;
+  text-align: center;
+  color: #fff;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.markerLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.hotspot {
+  position: absolute;
+  width: 1.35rem;
+  height: 1.35rem;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.85);
+  transform: translate(-50%, -50%);
+}
+
+.callout {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 3.6rem minmax(0, 1fr);
+  gap: 0.35rem;
+  width: min(42%, 9.5rem);
+  padding: 0.28rem;
+  border: 1.5px solid #fff;
+  background: rgba(4, 8, 14, 0.92);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+}
+
+.callout p {
+  margin: 0;
+  display: grid;
+  gap: 0.05rem;
+  font-size: 0.62rem;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.callout strong {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.crop {
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  background: #000;
+  aspect-ratio: 1;
+}
+
+.crop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(3.2);
+  transform-origin: center;
+}
+
+.tl {
+  left: 2%;
+  top: 3%;
+}
+
+.tr {
+  right: 2%;
+  top: 3%;
+  left: auto;
+}
+
+.bl {
+  left: 2%;
+  bottom: 3%;
+  top: auto;
+}
+
+.br {
+  right: 2%;
+  bottom: 3%;
+  top: auto;
+  left: auto;
+}
+
+.caption {
+  margin: 0;
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 520px) {
+  .callout {
+    width: min(48%, 8.6rem);
+    grid-template-columns: 2.8rem minmax(0, 1fr);
+  }
+
+  .callout p {
+    font-size: 0.56rem;
+  }
+}

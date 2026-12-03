@@ -48,6 +48,7 @@ function TecMap({
     status,
     cached || field?.cached ? "cached snapshot" : null,
     field?.observed_at ? `newest input ${formatHarare(field.observed_at)}` : null,
+    ready && field?.message ? field.message : null,
   ].filter(Boolean).join(" · ");
   return (
     <GradientHybridMap
@@ -180,11 +181,12 @@ export default function ZimbabweIonoTecMaps({
       <p>
         Following Matamba and Danskin (2022), the reference windows are 03:30–03:45,
         10:45–11:00, and 12:25–12:40 CAT. When there are too few observations,
-        a later measured window on the same day may be shown. Each map
-        uses 15 minutes of code TEC. Filled
-        colours show median vertical TEC on a 1° grid over the street map, inside
-        Zimbabwe’s red border. The maps share one colour scale. The most recent window is
-        shown under them. Elevation is at least 30°.
+        a later measured window on the same day may be shown. The latest map falls
+        back to the most recent denser 15-minute window from the last 24 hours when
+        the live bin has fewer than 8 pierce points. Each map uses 15 minutes of
+        code TEC. Filled colours show median vertical TEC on a 1° grid over the
+        street map, inside Zimbabwe’s red border. The maps share one colour scale.
+        Elevation is at least 30°.
       </p>
       {failed && (
         <p role="status">

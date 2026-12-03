@@ -199,9 +199,9 @@
 
 .sunVisuals {
   display: grid;
-  grid-template-columns: minmax(0, 20rem) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem 1.25rem;
-  align-items: stretch;
+  align-items: start;
   width: 100%;
   min-width: 0;
   margin: 0.35rem 0 0.85rem;
@@ -210,10 +210,10 @@
 .featuredSolar {
   margin: 0;
   width: 100%;
-  max-width: 20rem;
+  max-width: 28rem;
   min-width: 0;
   overflow: hidden;
-  justify-self: start;
+  justify-self: stretch;
 }
 
 .featuredSolar figcaption {

@@ -219,3 +219,21 @@ def test_empty_noon_window_uses_the_next_dense_quarter_hour():
         datetime(2026, 11, 4, 13, 15, tzinfo=timezone.utc),
     )
     assert len(chosen) == 2
+
+
+def test_sparse_live_window_prefers_the_latest_earlier_dense_quarter_hour():
+    from zgiis.maps.tec_gradients import _latest_dense_windows
+
+    before = datetime(2026, 12, 3, 22, 47, tzinfo=timezone.utc)
+    counted = [
+        (datetime(2026, 12, 3, 1, 30, tzinfo=timezone.utc), 900),
+        (datetime(2026, 12, 3, 22, 30, tzinfo=timezone.utc), 12),
+        (datetime(2026, 12, 3, 21, 45, tzinfo=timezone.utc), 1400),
+        (datetime(2026, 12, 3, 22, 0, tzinfo=timezone.utc), 1500),
+    ]
+    chosen = _latest_dense_windows(counted, before)
+    assert chosen[0] == (
+        datetime(2026, 12, 3, 22, 0, tzinfo=timezone.utc),
+        datetime(2026, 12, 3, 22, 15, tzinfo=timezone.utc),
+    )
+    assert chosen[1][0] == datetime(2026, 12, 3, 21, 45, tzinfo=timezone.utc)

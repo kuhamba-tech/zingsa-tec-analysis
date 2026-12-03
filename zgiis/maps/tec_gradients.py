@@ -536,6 +536,26 @@ def _build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
     else:
         payload = gradient_maps_from_pierce_points(points, now=moment)
 
+    # Live bin too sparse: reuse the latest denser measured window (same rule as the TEC maps).
+    if not payload.get("available"):
+        counted = _dense_window_counts(moment - _CURRENT_LOOKBACK, moment)
+        for start, end in _latest_dense_windows(counted, moment):
+            try:
+                rows = _query_windows([("fallback", start, end)]).get("fallback", [])
+            except RuntimeError:
+                break
+            placed = _place(rows) if rows else []
+            if not placed:
+                continue
+            candidate = gradient_maps_from_pierce_points(placed, now=end)
+            if candidate.get("available"):
+                candidate["message"] = (
+                    f"Live 15-minute window had fewer than {MIN_IPPS} pierce points; "
+                    f"showing the latest measured window ending {end.strftime('%Y-%m-%d %H:%M')} UTC."
+                )
+                payload = candidate
+                break
+
     with _cache_lock:
         _cache = (time.time(), payload)
     return payload
@@ -687,6 +707,9 @@ def _period_window(moment: datetime, hour: int, minute: int) -> tuple[datetime, 
 # When the paper's 15-minute window has no pierce points, use the next measured
 # window on that same day. Four hours covers the midday gap seen on 2026-11-04.
 _FALLBACK_LOOKAHEAD = timedelta(hours=4)
+# Latest live map: walk backward when the current 15-minute bin is too sparse
+# (night coverage, CORS lag). A day covers the overnight gap seen on 2026-12-04.
+_CURRENT_LOOKBACK = timedelta(hours=24)
 _FALLBACK_MIN_ROWS = 40
 _FALLBACK_TRIES = 3
 
@@ -785,6 +808,57 @@ def _later_vtec_field(title: str, after: datetime) -> dict[str, Any] | None:
             continue
         field = _vtec_field(placed, start, end, label=f"{title} · {_window_caption(start)}")
         if field.get("available"):
+            return field
+    return None
+
+
+def _latest_dense_windows(
+    counted: list[tuple[datetime, int]],
+    before: datetime,
+    *,
+    min_rows: int = _FALLBACK_MIN_ROWS,
+    limit: int = _FALLBACK_TRIES,
+) -> list[tuple[datetime, datetime]]:
+    """Most recent clock-aligned windows that end at or before ``before``."""
+    if before.tzinfo is None:
+        before = before.replace(tzinfo=timezone.utc)
+    else:
+        before = before.astimezone(timezone.utc)
+    chosen: list[tuple[datetime, datetime]] = []
+    for win, count in sorted(counted, key=lambda item: item[0], reverse=True):
+        start = win if win.tzinfo else win.replace(tzinfo=timezone.utc)
+        start = start.astimezone(timezone.utc)
+        end = start + timedelta(minutes=WINDOW_MINUTES)
+        if end > before or count < min_rows:
+            continue
+        chosen.append((start, end))
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
+def _earlier_vtec_field(title: str, before: datetime) -> dict[str, Any] | None:
+    """Most recent earlier 15-minute map when the live window has too few pierce points."""
+    if before.tzinfo is None:
+        before = before.replace(tzinfo=timezone.utc)
+    else:
+        before = before.astimezone(timezone.utc)
+    counted = _dense_window_counts(before - _CURRENT_LOOKBACK, before)
+    for start, end in _latest_dense_windows(counted, before):
+        try:
+            rows = _query_windows([("fallback", start, end)]).get("fallback", [])
+        except RuntimeError:
+            return None
+        placed = _place(rows) if rows else []
+        if not placed:
+            continue
+        field = _vtec_field(placed, start, end, label=f"{title} · {_window_caption(start)}")
+        if field.get("available"):
+            field["fallback"] = True
+            field["message"] = (
+                f"Live 15-minute window had fewer than {MIN_IPPS} pierce points; "
+                f"showing the latest measured window instead."
+            )
             return field
     return None
 
@@ -945,7 +1019,20 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
                 except Exception:
                     log.warning("Later TEC window failed for %s", key, exc_info=True)
                     built[key] = field
-    built["current"] = _vtec_field(points, current_start, moment)
+    current = _vtec_field(points, current_start, moment)
+    if not current.get("available"):
+        earlier = _earlier_vtec_field("Latest measured", current_start)
+        if earlier is not None:
+            current = earlier
+        else:
+            current = {
+                **current,
+                "message": (
+                    f"Fewer than {MIN_IPPS} pierce points in this 15-minute window. "
+                    "No denser measured window was found in the last 24 hours."
+                ),
+            }
+    built["current"] = current
     _store_yesterday_fields(moment, periods, built)
     message = ""
     if placed is None:
