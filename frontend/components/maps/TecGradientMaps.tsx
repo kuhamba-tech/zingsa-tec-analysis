@@ -9,7 +9,6 @@ import type { TecGradientMapsResponse } from "@/lib/types";
 import {
   cellIntersectsZimbabwe,
   isInlandZimbabweReading,
-  isInsideZimbabweLand,
   ZIMBABWE_LAND,
 } from "@/lib/zimbabweBoundary";
 import { gradientContourSegments, sampleGradient } from "@/lib/tecGradientContours";
