@@ -20,12 +20,18 @@ const GoesSolarXrayCard = dynamic(
 );
 
 /**
- * Compact GOES companion chart (Cause→Effect stack): NOAA-style log dual-band
- * flux with hover tooltips for UTC time, W/m², and flare class.
+ * Compact GOES companion chart (Cause→Effect stack / Space Weather News):
+ * NOAA-style log dual-band flux with M/X flare peak labels when they occur.
  */
-export default function GoesXrayLastDayChart() {
+export default function GoesXrayLastDayChart({
+  title = "GOES X-ray flux — companion (NOAA SWPC)",
+  defaultRange = "1D",
+}: {
+  title?: string;
+  defaultRange?: "6H" | "1D" | "3D" | "7D" | "30D";
+} = {}) {
   const [sa, setSa] = useState<SolarActivityFull | null>(() => peekSolarActivity());
-  const [range, setRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">("1D");
+  const [range, setRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">(defaultRange);
 
   useEffect(() => {
     const unsub = subscribeSolarActivity((next) => setSa(next));
@@ -45,7 +51,7 @@ export default function GoesXrayLastDayChart() {
 
   return (
     <GoesSolarXrayCard
-      title="GOES X-ray flux — companion (NOAA SWPC)"
+      title={title}
       timeline={sa?.xray_timeline}
       fallbackSeries={sa?.xray_series}
       fallbackUpdated={sa?.updated}

@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async headers() {
+    // Webpack reuses chunk URLs after edits in development. Let Next control their caching.
+    if (isDev) return [];
     return [
       {
         source: "/_next/static/:path*",

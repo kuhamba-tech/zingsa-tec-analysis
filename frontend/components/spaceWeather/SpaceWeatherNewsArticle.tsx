@@ -12,6 +12,7 @@ import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
+import GoesXrayLastDayChart from "./GoesXrayLastDayChart";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -533,19 +534,32 @@ export default function SpaceWeatherNewsArticle({
           )}
           {section.id === "sun" && (
             <>
-              {heroSrc && (hero?.key ?? "aia193") === "aia193" && (
-                <figure className={styles.featuredSolar}>
-                  <AnnotatedSolarDisk
-                    src={heroSrc}
-                    alt={hero?.title || "Annotated Earth-facing Sun AIA 193 Å"}
-                    onError={() => markFailed(heroSrc)}
-                  />
-                  <figcaption>
-                    Annotated AIA 193 Å — blue outlines mark candidate coronal holes.
-                    {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
-                  </figcaption>
-                </figure>
-              )}
+              <div className={styles.sunVisuals}>
+                {heroSrc && (hero?.key ?? "aia193") === "aia193" && (
+                  <figure className={styles.featuredSolar}>
+                    <AnnotatedSolarDisk
+                      src={heroSrc}
+                      alt={hero?.title || "Annotated Earth-facing Sun AIA 193 Å"}
+                      onError={() => markFailed(heroSrc)}
+                    />
+                    <figcaption>
+                      Annotated AIA 193 Å — blue outlines mark candidate coronal holes.
+                      {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
+                    </figcaption>
+                  </figure>
+                )}
+                {!archived && (
+                  <div className={styles.sunFlareChart} aria-label="Live GOES X-ray flux with M and X flare labels">
+                    <GoesXrayLastDayChart
+                      title="GOES X-ray flux · M/X flares labelled (NOAA SWPC)"
+                      defaultRange="7D"
+                    />
+                    <p className={styles.chartNote}>
+                      Live GOES long-band class. M-class and X-class peaks are labelled on the chart when they occur.
+                    </p>
+                  </div>
+                )}
+              </div>
               <Gallery
                 images={gallery.filter(image => image.key !== "aia193")}
                 failed={failed}
