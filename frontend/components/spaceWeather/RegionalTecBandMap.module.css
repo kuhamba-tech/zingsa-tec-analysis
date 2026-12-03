@@ -1,0 +1,43 @@
+.figure {
+  margin: 0;
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  max-width: 28rem;
+  height: auto;
+  border: 1px solid #244d73;
+  border-radius: 8px;
+  background: #040b14;
+}
+
+.bandLabel {
+  fill: #fff;
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.bandValue {
+  font-size: 18px;
+  font-weight: 850;
+}
+
+.bandMeta {
+  fill: #fff;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.caption {
+  margin: 0;
+  color: #fff;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  max-width: 42rem;
+}

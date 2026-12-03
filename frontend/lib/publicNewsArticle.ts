@@ -206,11 +206,9 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
         "High above Zimbabwe lies the ionosphere — an electrically charged region that navigation satellite signals must cross.",
         `The latest Zimbabwe mean vertical TEC is ${fmt(vtec, "TECU")}.`,
         delay != null
-          ? `At this level, an uncorrected GPS signal travelling vertically could experience an equivalent propagation delay of about ${fmt(delay, "metres")}. Modern receivers compensate for much of this delay.`
+          ? `At this level, an uncorrected GPS signal travelling vertically could experience an equivalent propagation delay of about ${fmt(delay, "metres")}. Modern receivers compensate for much of this delay, so this is not a statement that every device is inaccurate by that amount.`
           : "Further measurements are required to establish the current electron content.",
-        ...data.regional_tec
-          .filter(region => region.mean != null)
-          .map(region => `${region.region} Zimbabwe averaged ${fmt(region.mean, "TECU")} across ${region.stations} reporting station${region.stations === 1 ? "" : "s"}.`),
+        "The map and regional cards below show how that electron content varies from northern to southern Zimbabwe using the same CORS stations.",
       ],
     },
     {

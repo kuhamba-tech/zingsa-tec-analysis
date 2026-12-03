@@ -10,6 +10,7 @@ import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type New
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
+import RegionalTecBandMap from "./RegionalTecBandMap";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -337,22 +338,30 @@ export default function SpaceWeatherNewsArticle({
           {(section.id === "solar_wind" || section.id === "magnetic_shield" || section.id === "geomagnetic") && sectionCharts(section.id)}
           {section.id === "zimbabwe" && (
             <>
-              {sectionCharts("zimbabwe")}
-              <div className={styles.regional}>
-                {data.regional_tec.map(region => (
-                  <article className={styles.stat} key={region.region}>
-                    <span>{region.region} Zimbabwe</span>
-                    <strong className={styles.statValue} style={{ color: vtecColor(region.mean ?? null) }}>
-                      {formatNumber(region.mean)} TECU
-                    </strong>
-                    <small>{region.stations} station{region.stations === 1 ? "" : "s"} · yesterday {formatNumber(region.previous_day_mean)}</small>
-                  </article>
-                ))}
+              <div className={styles.regionalBlock}>
+                <RegionalTecBandMap regions={data.regional_tec} />
+                <div className={styles.regional} aria-label="Regional TEC averages">
+                  {data.regional_tec.map(region => (
+                    <article className={styles.stat} key={region.region}>
+                      <span>{region.region} Zimbabwe</span>
+                      <strong className={styles.statValue} style={{ color: vtecColor(region.mean ?? null) }}>
+                        {formatNumber(region.mean)} TECU
+                      </strong>
+                      <small>
+                        {region.stations} station{region.stations === 1 ? "" : "s"}
+                        {region.previous_day_mean != null
+                          ? ` · yesterday ${formatNumber(region.previous_day_mean)} TECU`
+                          : ""}
+                      </small>
+                    </article>
+                  ))}
+                </div>
               </div>
+              {sectionCharts("zimbabwe")}
               <div className={styles.mapEmbed}>
                 <ZimbabweIonoTecMaps />
                 <p className={styles.chartNote}>
-                  Operational ZINGSA national TEC map from GNSS reference stations.{" "}
+                  Measured national TEC map from the same GNSS pierce points — use this with the north–central–south band map above.{" "}
                   <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
                 </p>
               </div>
