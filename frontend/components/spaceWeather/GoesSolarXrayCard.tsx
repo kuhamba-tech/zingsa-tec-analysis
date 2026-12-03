@@ -392,7 +392,6 @@ export default function GoesSolarXrayCard({
               `Long: ${selectedReadings.long ? `${formatFlux(selectedReadings.long.value)} at ${new Date(selectedReadings.long.time).toISOString().slice(11, 16)} UTC` : "N/A"}`,
               `Short: ${selectedReadings.short ? `${formatFlux(selectedReadings.short.value)} at ${new Date(selectedReadings.short.time).toISOString().slice(11, 16)} UTC` : "N/A"}`,
             ] } : undefined}
-            {/* Always label M/X peaks — including 30-day Analysis windows. */}
             verticalMarkers={flareMarkers.length ? flareMarkers : undefined}
             labels={chart.labels}
             toggleableLegend
