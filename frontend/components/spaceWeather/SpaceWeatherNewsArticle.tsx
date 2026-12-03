@@ -10,6 +10,7 @@ import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type New
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
+import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import RegionalTecBandMap from "./RegionalTecBandMap";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
@@ -135,12 +136,21 @@ function Gallery({ images, failed, onFail }: {
         if (!src || failed.has(src)) return null;
         return (
           <figure className={styles.galleryItem} key={image.key}>
-            <img
-              src={src}
-              alt={image.title}
-              loading="lazy"
-              onError={() => onFail(src)}
-            />
+            {image.key === "aia193" ? (
+              <AnnotatedSolarDisk
+                src={src}
+                alt={image.title}
+                imageTime={image.image_time}
+                onError={() => onFail(src)}
+              />
+            ) : (
+              <img
+                src={src}
+                alt={image.title}
+                loading="lazy"
+                onError={() => onFail(src)}
+              />
+            )}
             <figcaption>
               {image.caption_public || image.title}
               {image.image_time ? ` · ${image.image_time}` : ""} · {image.credit || "NASA SDO / GSFC"}
@@ -256,12 +266,21 @@ export default function SpaceWeatherNewsArticle({
           </div>
           {heroSrc && (
             <figure className={styles.heroMedia}>
-              <img
-                src={heroSrc}
-                alt={hero?.title || "Earth-facing Sun"}
-                loading="lazy"
-                onError={() => markFailed(heroSrc)}
-              />
+              {(hero?.key ?? "aia193") === "aia193" ? (
+                <AnnotatedSolarDisk
+                  src={heroSrc}
+                  alt={hero?.title || "Earth-facing Sun"}
+                  imageTime={hero?.image_time}
+                  onError={() => markFailed(heroSrc)}
+                />
+              ) : (
+                <img
+                  src={heroSrc}
+                  alt={hero?.title || "Earth-facing Sun"}
+                  loading="lazy"
+                  onError={() => markFailed(heroSrc)}
+                />
+              )}
               <figcaption>
                 {hero?.caption_public || hero?.title}
                 {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}

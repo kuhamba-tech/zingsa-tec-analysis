@@ -1135,6 +1135,38 @@ def heliospheric_monitor(
     return HeliosphericMonitorResponse(**payload)
 
 
+@router.get("/sdo-image-proxy")
+def sdo_image_proxy(url: str = Query(..., min_length=12), _=Depends(require_api_key)):
+    """Fetch a NASA SDO quick-look JPEG so the News page can annotate coronal holes."""
+    from urllib.parse import urlparse
+
+    import requests
+
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or host not in {"sdo.gsfc.nasa.gov"}:
+        raise HTTPException(status_code=400, detail="Only NASA SDO image URLs are allowed.")
+    if "/assets/img/" not in (parsed.path or ""):
+        raise HTTPException(status_code=400, detail="Only SDO asset image paths are allowed.")
+    try:
+        upstream = requests.get(
+            url,
+            timeout=(4, 20),
+            headers={"User-Agent": "ZGIIS/1.0 (Zimbabwe space-weather dashboard)", "Accept": "image/*"},
+        )
+        upstream.raise_for_status()
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"SDO image fetch failed: {exc}") from exc
+    content_type = upstream.headers.get("Content-Type") or "image/jpeg"
+    if not content_type.startswith("image/"):
+        raise HTTPException(status_code=502, detail="SDO response was not an image.")
+    return Response(
+        content=upstream.content,
+        media_type=content_type,
+        headers={"Cache-Control": "public, max-age=300"},
+    )
+
+
 @router.get("/equatorial-electric-field", response_model=EquatorialElectricFieldResponse)
 def equatorial_electric_field(start: date | None = None, days: int = Query(1, ge=1, le=5), _=Depends(require_api_key)):
     """Colorado's real-time equatorial eastward electric-field model."""
