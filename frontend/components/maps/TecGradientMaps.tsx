@@ -193,9 +193,10 @@ export function GradientHybridMap({
   const hasPaint = values.length > 0;
   const nlat = masked.length;
   const nlon = masked[0]?.length ?? 0;
+  // Extra isolines give more labelled readings across Zimbabwe when the field varies.
   const contourLevels = limit > 0
-    ? Array.from({ length: diverging ? 7 : 5 }, (_, i) =>
-        diverging ? -limit + (i + 1) * limit / 4 : (i + 1) * limit / 6)
+    ? Array.from({ length: diverging ? 9 : 7 }, (_, i) =>
+        diverging ? -limit + (i + 1) * limit / 5 : (i + 1) * limit / 8)
     : [];
   const scaleColors = diverging
     ? [temporalColor(limit, limit), temporalColor(0, limit), temporalColor(-limit, limit)]
@@ -293,6 +294,17 @@ export function GradientHybridMap({
               return [((x - minX) / spanX) * width, ((maxY - y) / spanY) * height];
             };
             const contourLabels: Array<{ text: string; x: number; y: number }> = [];
+            const MIN_MAP_READINGS = 5;
+            const MIN_LABEL_GAP = Math.max(36, Math.min(width, height) * 0.12);
+            const formatReading = (value: number) => value.toFixed(limit < 0.1 ? 3 : 2);
+            const farEnough = (x: number, y: number) =>
+              contourLabels.every(label => Math.hypot(label.x - x, label.y - y) >= MIN_LABEL_GAP);
+            const tryPushLabel = (text: string, x: number, y: number) => {
+              if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+              if (!farEnough(x, y)) return false;
+              contourLabels.push({ text, x, y });
+              return true;
+            };
             ctx.save();
             ctx.beginPath();
             ZIMBABWE_LAND.forEach(([lon, lat], index) => {
@@ -340,8 +352,9 @@ export function GradientHybridMap({
             }
             // Labelled isolines, as in Matamba & Danskin Figure 3. Missing
             // corners never participate, so contours cannot bridge data gaps.
+            // Prefer several spaced labels per level instead of one longest segment.
             for (const { level, segments } of contours) {
-              let label: { x: number; y: number; length: number } | null = null;
+              const candidates: Array<{ x: number; y: number; length: number }> = [];
               ctx.beginPath();
               for (const [a, b] of segments) {
                 const [ax, ay] = pixel(lon0 + a[0] + 0.5, lat0 + a[1] + 0.5);
@@ -349,17 +362,82 @@ export function GradientHybridMap({
                 ctx.moveTo(ax, ay);
                 ctx.lineTo(bx, by);
                 const length = Math.hypot(bx - ax, by - ay);
-                if (!label || length > label.length) label = { x: (ax + bx) / 2, y: (ay + by) / 2, length };
+                if (length > 12) {
+                  candidates.push({ x: (ax + bx) / 2, y: (ay + by) / 2, length });
+                }
               }
               ctx.strokeStyle = "rgba(255,255,255,0.65)";
               ctx.lineWidth = 1;
               ctx.stroke();
-              if (label && label.length > 18) {
-                contourLabels.push({
-                  text: level.toFixed(limit < 0.1 ? 3 : 2),
-                  x: label.x,
-                  y: label.y,
+              candidates
+                .sort((left, right) => right.length - left.length)
+                .forEach(candidate => {
+                  tryPushLabel(formatReading(level), candidate.x, candidate.y);
                 });
+            }
+            // Guarantee ≥5 readings distributed across measured cells when
+            // isolines are sparse or clustered (quiet / near-uniform windows).
+            if (contourLabels.length < MIN_MAP_READINGS) {
+              const samples: Array<{ value: number; x: number; y: number; i: number; j: number }> = [];
+              for (let i = 0; i < nlat; i += 1) {
+                for (let j = 0; j < nlon; j += 1) {
+                  const value = masked[i]?.[j];
+                  if (value == null || !Number.isFinite(value)) continue;
+                  const [x, y] = pixel(lon0 + j + 0.5, lat0 + i + 0.5);
+                  samples.push({ value, x, y, i, j });
+                }
+              }
+              if (samples.length) {
+                const minLatIdx = Math.min(...samples.map(sample => sample.i));
+                const maxLatIdx = Math.max(...samples.map(sample => sample.i));
+                const minLonIdx = Math.min(...samples.map(sample => sample.j));
+                const maxLonIdx = Math.max(...samples.map(sample => sample.j));
+                const latSpan = Math.max(1, maxLatIdx - minLatIdx);
+                const lonSpan = Math.max(1, maxLonIdx - minLonIdx);
+                const anchors = [
+                  [0.18, 0.22], [0.18, 0.78],
+                  [0.50, 0.50],
+                  [0.82, 0.22], [0.82, 0.78],
+                  [0.35, 0.35], [0.35, 0.65],
+                  [0.65, 0.35], [0.65, 0.65],
+                ];
+                for (const [latFrac, lonFrac] of anchors) {
+                  if (contourLabels.length >= Math.max(MIN_MAP_READINGS, 7)) break;
+                  const targetI = minLatIdx + latFrac * latSpan;
+                  const targetJ = minLonIdx + lonFrac * lonSpan;
+                  let best: (typeof samples)[number] | null = null;
+                  let bestDist = Number.POSITIVE_INFINITY;
+                  for (const sample of samples) {
+                    const dist = Math.hypot(sample.i - targetI, sample.j - targetJ);
+                    if (dist < bestDist) {
+                      best = sample;
+                      bestDist = dist;
+                    }
+                  }
+                  if (best) tryPushLabel(formatReading(best.value), best.x, best.y);
+                }
+                if (contourLabels.length < MIN_MAP_READINGS) {
+                  const ordered = [...samples].sort((left, right) => {
+                    const leftScore = left.i * 31 + left.j * 17;
+                    const rightScore = right.i * 31 + right.j * 17;
+                    return leftScore - rightScore;
+                  });
+                  const softGap = Math.max(22, MIN_LABEL_GAP * 0.55);
+                  for (const sample of ordered) {
+                    if (contourLabels.length >= MIN_MAP_READINGS) break;
+                    if (contourLabels.every(label => Math.hypot(label.x - sample.x, label.y - sample.y) >= softGap)) {
+                      contourLabels.push({ text: formatReading(sample.value), x: sample.x, y: sample.y });
+                    }
+                  }
+                  // Last resort: still short of five measured cells — place nearest leftovers.
+                  if (contourLabels.length < MIN_MAP_READINGS) {
+                    for (const sample of ordered) {
+                      if (contourLabels.length >= MIN_MAP_READINGS) break;
+                      if (contourLabels.some(label => Math.hypot(label.x - sample.x, label.y - sample.y) < 14)) continue;
+                      contourLabels.push({ text: formatReading(sample.value), x: sample.x, y: sample.y });
+                    }
+                  }
+                }
               }
             }
             ctx.restore();
@@ -378,9 +456,9 @@ export function GradientHybridMap({
             ctx.lineJoin = "round";
             for (const label of contourLabels) {
               const halfWidth = ctx.measureText(label.text).width / 2;
-              const minX = 6 + halfWidth;
-              const maxX = Math.max(minX, width - 108 - halfWidth);
-              const x = Math.max(minX, Math.min(maxX, label.x));
+              const labelMinX = 6 + halfWidth;
+              const labelMaxX = Math.max(labelMinX, width - 108 - halfWidth);
+              const x = Math.max(labelMinX, Math.min(labelMaxX, label.x));
               const y = Math.max(8, Math.min(height - 8, label.y));
               ctx.lineWidth = 4;
               ctx.strokeStyle = "rgba(0,0,0,0.9)";
