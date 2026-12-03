@@ -9,7 +9,7 @@ import { PUBLIC_SITE_ORIGIN, whatsAppShareUrl } from "@/lib/advisoryShare";
 import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type NewsSnapshotKind } from "@/lib/newsSnapshot";
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
-import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
+import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
@@ -214,16 +214,19 @@ export default function SpaceWeatherNewsArticle({
   data,
   outlookSlot,
   archived = false,
+  liveVtec,
 }: {
   data: HourlyScience;
   outlookSlot?: ReactNode;
   archived?: boolean;
+  liveVtec?: number | null;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState("");
   const article = resolvePublicArticle(data, { archived });
   const highlights = article.highlights;
   const stationTec = data.station_tec;
+  const tec = archived ? stationTec?.mean ?? null : liveVtec ?? null;
   const slotsCat = newsSlotsCat(data);
   const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
   const headline = sentenceCaseHeadline(article.headline);
@@ -380,18 +383,20 @@ export default function SpaceWeatherNewsArticle({
               <small>Global magnetic disturbance</small>
             </article>
             <article className={styles.stat}>
-              <span>Reporting-station TEC</span>
-              <strong className={styles.statValue} style={{ color: vtecColor(stationTec?.mean ?? null) }}>
-                {stationTec?.mean != null ? `${formatNumber(stationTec.mean)} TECU` : "No verified reading"}
+              <span>{archived ? "Reporting-station TEC" : "Zimbabwe ionosphere TEC"}</span>
+              <strong className={styles.statValue} style={{ color: vtecColor(tec) }}>
+                {tec != null && Number.isFinite(tec) ? formatVtecDisplay(tec) : "No verified reading"}
               </strong>
               <small>
-                {stationTec?.stations
-                  ? `${stationTec.stations} reporting stations · newest sample ${formatNumber(stationTec.freshness_minutes)} min before bulletin`
-                  : data.local?.station_tec_feed_available === false
-                    ? "Station data could not be loaded for this bulletin"
-                    : stationTec
-                      ? "No quality-screened station samples in this bulletin window"
-                      : "This bulletin has no station-level TEC record"}
+                {!archived
+                  ? "Live ZINGSA CORS VTEC · current value, not bulletin-hour average"
+                  : stationTec?.stations
+                    ? `${stationTec.stations} reporting stations · newest sample ${formatNumber(stationTec.freshness_minutes)} min before bulletin`
+                    : data.local?.station_tec_feed_available === false
+                      ? "Station data could not be loaded for this bulletin"
+                      : stationTec
+                        ? "No quality-screened station samples in this bulletin window"
+                        : "This bulletin has no station-level TEC record"}
               </small>
             </article>
           </div>

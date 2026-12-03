@@ -98,7 +98,7 @@ export interface MetricCardOptions {
   liveStationCounts?: LiveStationCounts | null;
   ekfFilled?: Set<string>;
   solar?: SolarActivityFull | null;
-  /** Optional live network mean when /current mean_vtec is empty. */
+  /** Fresh CORS network mean, preferred over the current snapshot. */
   liveMeanVtec?: number | null;
   /** True while solar-activity feed is still resolving (avoid N/A flash). */
   solarLoading?: boolean;
@@ -653,7 +653,6 @@ export function buildMetricCards(
   const density = sa?.solar_wind?.density ?? null;
   const pdyn = sa?.solar_wind?.dynamic_pressure ?? null;
   const southMin = sa?.solar_wind?.southward_duration_minutes ?? null;
-  // Prefer the live/news station mean so the highlight matches Space Weather News Zimbabwe VTEC.
   const vtec = opts?.liveMeanVtec ?? sw?.mean_vtec ?? null;
   const g = noaaGScaleFromKp(kp, indicesLoading);
 

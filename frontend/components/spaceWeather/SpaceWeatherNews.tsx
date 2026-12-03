@@ -543,7 +543,11 @@ function chainToneClass(tone: ChainTone) {
   return styles.toneOff;
 }
 
-export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null; current?: SpaceWeatherCurrent | null }) {
+export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
+  solar: SolarActivityFull | null;
+  current?: SpaceWeatherCurrent | null;
+  liveMeanVtec?: number | null;
+}) {
   const [now, setNow] = useState(0);
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
@@ -597,7 +601,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
     return () => { active = false; };
   }, [archiveReference]);
 
-  const bulletin = archiveReference && archivedBulletin ? archivedBulletin : liveBulletin;
+  const bulletin = archiveReference ? archivedBulletin : liveBulletin;
   const archiveClock = new Intl.DateTimeFormat("en-ZW", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Harare" });
   const archiveLabel = (time: string | null) => {
     const date = new Date(time || "");
@@ -803,6 +807,7 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
           data={bulletin}
           outlookSlot={outlookBlock}
           archived={!!archiveReference}
+          liveVtec={liveMeanVtec ?? current?.mean_vtec ?? null}
         />
       ) : (
         <section className={`card ${styles.pastHour}`}>

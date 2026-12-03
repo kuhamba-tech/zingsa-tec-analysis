@@ -6,7 +6,7 @@ import SolarActivityLevels from "@/components/spaceWeather/SolarActivityLevels";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from "react";
 import { SOLAR_FLUX_GUIDES } from "@/lib/solarFluxGuides";
-import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getLiveStationReadings, getCorsConnected, getIonoVtecPair, getHourlyScience } from "@/lib/api";
+import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getCorsConnected, getIonoVtecPair } from "@/lib/api";
 import { loadCorsMapWithLayers } from "@/lib/loadCorsMapWithLayers";
 import { ensureLiveTecHeatmap } from "@/lib/tecHeatmapStore";
 import { peekSpaceWeather, publishSpaceWeather, subscribeSpaceWeather } from "@/lib/spaceWeatherStore";
@@ -61,7 +61,7 @@ import {
 } from "@/lib/chartTimeAxis";
 import { alignEkfToPoints } from "@/lib/ekfAlign";
 import { useFeedFreshness, type FeedStatus } from "@/lib/feedStatus";
-import { connectedStreamCount, countSpiderLiveStationStatuses, isSurveyorGeneral, zingsaOnlineCountPoints, ZINGSA_STATION_TOTAL, type LiveStationCounts } from "@/lib/liveStationStatus";
+import { connectedStreamCount, countSpiderLiveStationStatuses, zingsaOnlineCountPoints, ZINGSA_STATION_TOTAL, type LiveStationCounts } from "@/lib/liveStationStatus";
 import type { EkfPoint, EkfStatus, SpaceWeatherCurrent, SolarActivityFull, SpaceWeatherTimelines, TimelinePoint } from "@/lib/types";
 import { DashboardHeaderClocks } from "@/components/dashboard/DashboardClocks";
 import SpaceWeatherTitleIcon from "@/components/spaceWeather/SpaceWeatherTitleIcon";
@@ -402,23 +402,12 @@ function TimelineCard({
   );
 }
 
-function meanStationVtec(stations: { current_tec?: number | null }[]): number | null {
-  const vals = stations
-    .map((s) => (s.current_tec != null ? Number(s.current_tec) : NaN))
-    .filter((v) => Number.isFinite(v) && v > 1.0 && v < 200);
-  if (!vals.length) return null;
-  return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100;
-}
-
 function applyStationsSnapshot(
   stations: Parameters<typeof countSpiderLiveStationStatuses>[0],
   setLiveStationCounts: (c: LiveStationCounts | null) => void,
-  setLiveMeanVtec: (v: number | null) => void,
 ) {
   const counts = countSpiderLiveStationStatuses(stations);
   if (counts && counts.online + counts.offline > 0) setLiveStationCounts(counts);
-  const mean = meanStationVtec(stations);
-  if (mean != null) setLiveMeanVtec(mean);
 }
 
 function DataTable({ headers, rows, emptyMsg }: { headers: string[]; rows: string[][]; emptyMsg?: string }) {
@@ -593,7 +582,7 @@ export default function SpaceWeatherClient({
     }
     const cachedStations = peekStations();
     if (cachedStations.length) {
-      applyStationsSnapshot(cachedStations, setLiveStationCounts, setLiveMeanVtec);
+      applyStationsSnapshot(cachedStations, setLiveStationCounts);
     }
     // Layout boot may finish after first paint — pull into React state.
     const bootPoll = window.setInterval(() => {
@@ -722,7 +711,7 @@ export default function SpaceWeatherClient({
 
     const runStations = () => {
       getStations(false)
-        .then((stations) => applyStationsSnapshot(stations, setLiveStationCounts, setLiveMeanVtec))
+        .then((stations) => applyStationsSnapshot(stations, setLiveStationCounts))
         .catch(() => null);
     };
 
@@ -782,12 +771,12 @@ export default function SpaceWeatherClient({
   }, [fetchAll]);
 
   useEffect(() => subscribeStations((next) => {
-    if (next.length) applyStationsSnapshot(next, setLiveStationCounts, setLiveMeanVtec);
+    if (next.length) applyStationsSnapshot(next, setLiveStationCounts);
   }), []);
 
   useEffect(() => {
     let cancelled = false;
-    const applyCount = (online: number, total: number, mean: number | null) => {
+    const applyCount = (online: number, total: number) => {
       if (cancelled || online <= 0 || total <= 0) return;
       // Never replace a healthier Spider/map count with a smaller TEC-only tally.
       setLiveStationCounts((prev) => {
@@ -799,15 +788,20 @@ export default function SpaceWeatherClient({
           total,
         };
       });
-      if (mean != null && Number.isFinite(mean)) setLiveMeanVtec(Math.round(mean * 10) / 10);
     };
     const loadConnected = async () => {
       for (let attempt = 0; attempt < 4 && !cancelled; attempt += 1) {
         try {
           const row = await getCorsConnected();
-          if (row && row.online > 0) {
-            applyCount(row.online, row.total, row.mean_vtec);
-            return;
+          if (cancelled) return;
+          if (row) {
+            // Keep live station TEC separate from the bulletin-hour average.
+            const mean = row.mean_vtec;
+            setLiveMeanVtec(mean != null && Number.isFinite(mean) && mean > 0 ? mean : null);
+            if (row.online > 0) {
+              applyCount(row.online, row.total);
+              return;
+            }
           }
         } catch {
           /* The first paint often races the API. Try again before leaving the cards blank. */
@@ -815,49 +809,12 @@ export default function SpaceWeatherClient({
         await new Promise((resolve) => window.setTimeout(resolve, 1500));
       }
     };
-    const loadNewsAlignedVtec = () => {
-      getHourlyScience()
-        .then((bulletin) => {
-          if (cancelled) return;
-          const mean = bulletin.station_tec?.mean;
-          if (mean != null && Number.isFinite(mean) && mean > 0) {
-            // Same equal-station Zimbabwe VTEC as the Space Weather News card.
-            setLiveMeanVtec(Math.round(mean * 100) / 100);
-          }
-        })
-        .catch(() => null);
-    };
-    const loadReadings = () => {
-      getLiveStationReadings()
-        .then((rows) => {
-          if (cancelled || !Array.isArray(rows)) return;
-          const zingsa = rows.filter((row) => !isSurveyorGeneral(row.station));
-          const withTec = zingsa.filter((row) =>
-            typeof row.latest_vtec === "number"
-            && row.latest_vtec > 0
-            && row.latest_vtec < 200);
-          if (!withTec.length) return;
-          // TEC samples feed the ionosphere mean only. Connected count stays Spider.
-          const mean = withTec.reduce((sum, row) => sum + (row.latest_vtec ?? 0), 0) / withTec.length;
-          if (Number.isFinite(mean)) setLiveMeanVtec(Math.round(mean * 100) / 100);
-        })
-        .catch(() => null);
-    };
     void loadConnected();
-    const readingsTimer = window.setTimeout(() => {
-      loadReadings();
-      loadNewsAlignedVtec();
-    }, getLoadProfile().stationsDeferMs + 700);
     const timer = window.setInterval(() => {
-      if (!document.hidden) {
-        void loadConnected();
-        loadReadings();
-        loadNewsAlignedVtec();
-      }
+      if (!document.hidden) void loadConnected();
     }, 60_000);
     return () => {
       cancelled = true;
-      window.clearTimeout(readingsTimer);
       window.clearInterval(timer);
     };
   }, []);
@@ -1297,6 +1254,7 @@ export default function SpaceWeatherClient({
         <SpaceWeatherNews
           solar={sa}
           current={sw}
+          liveMeanVtec={liveMeanVtec}
         />
       )}
 
