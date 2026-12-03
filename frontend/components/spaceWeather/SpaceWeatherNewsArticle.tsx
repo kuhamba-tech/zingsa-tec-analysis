@@ -9,6 +9,12 @@ import { PUBLIC_SITE_ORIGIN, whatsAppShareUrl } from "@/lib/advisoryShare";
 import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type NewsSnapshotKind } from "@/lib/newsSnapshot";
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
+import {
+  buildSolarWindEducationalAnnotations,
+  SOLAR_WIND_EDU_TEXT,
+  type SolarWindEduKey,
+  type SolarWindEducationalAnnotations,
+} from "@/lib/solarWindEducationalAnnotations";
 import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
@@ -44,10 +50,12 @@ const IMPACT_ARTWORK_BY_ICON = {
   mobile: "mobile",
 } as const satisfies Record<string, ScienceArtworkKind>;
 
-const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean }> = {
-  speed: { label: "Solar wind speed", unit: "km/s", color: "#eab308" },
-  density: { label: "Proton density", unit: "cm⁻³", color: "#38bdf8" },
-  bz: { label: "Magnetic field Bz", unit: "nT", color: "#ef4444", low: true },
+const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean; eduKey?: SolarWindEduKey }> = {
+  speed: { label: "Solar wind speed", unit: "km/s", color: "#eab308", eduKey: "speed" },
+  density: { label: "Proton density", unit: "cm⁻³", color: "#38bdf8", eduKey: "density" },
+  temperature: { label: "Proton temperature", unit: "K", color: "#22c55e", eduKey: "temperature" },
+  proton_10: { label: "GOES protons ≥10 MeV", unit: "pfu", color: "#f472b6", eduKey: "proton" },
+  bz: { label: "Magnetic field Bz", unit: "nT", color: "#ef4444", low: true, eduKey: "bz" },
   bt: { label: "Magnetic field Bt", unit: "nT", color: "#f8fafc" },
   kp: { label: "Observed Kp", unit: "Kp", color: "#22c55e" },
   dst: { label: "Kyoto Dst", unit: "nT", color: "#34d399", low: true },
@@ -110,10 +118,11 @@ function parseSeries(points: SeriesPoint[] | undefined) {
   }).sort((a, b) => a.time - b.time);
 }
 
-function SeriesChart({ seriesKey, points, overlay }: {
+function SeriesChart({ seriesKey, points, overlay, edu }: {
   seriesKey: string;
   points: SeriesPoint[] | undefined;
   overlay?: SeriesPoint[] | undefined;
+  edu?: SolarWindEducationalAnnotations;
 }) {
   const meta = SERIES_META[seriesKey];
   const narrow = useNarrowViewport();
@@ -123,13 +132,22 @@ function SeriesChart({ seriesKey, points, overlay }: {
   const domain = { min: samples[0].time, max: samples[samples.length - 1].time };
   const extreme = samples.reduce((best, sample) =>
     !best || (meta.low ? sample.value <= best.value : sample.value >= best.value) ? sample : best, samples[0]);
-  const label = `${meta.low ? "Low" : "Peak"} ${formatNumber(extreme.value)} ${meta.unit}`;
+  const eduNote = meta.eduKey ? edu?.byKey[meta.eduKey] : undefined;
+  const callout = eduNote?.callout ?? { x: extreme.time, y: extreme.value, color: meta.color, label: `${meta.low ? "Low" : "Peak"} ${formatNumber(extreme.value)} ${meta.unit}` };
+  const badge = eduNote?.callout?.label
+    ?? `${meta.low ? "Low" : "Peak"} ${formatNumber(extreme.value)} ${meta.unit}`;
   const overlayMap = new Map(overlaySamples.map(sample => [sample.time, sample.value]));
+  const sheathMarkers = edu?.sheathTime != null
+    ? [{ x: edu.sheathTime, label: SOLAR_WIND_EDU_TEXT.sheathMarker, color: "#38bdf8", highlighted: true }]
+    : undefined;
+  const shadeWindow = seriesKey === "proton_10"
+    ? (edu?.protonRiseWindow ?? undefined)
+    : (edu?.activityWindow ?? undefined);
   return (
     <article className={styles.chartPanel}>
       <header>
         <h4 style={{ color: meta.color }}>{meta.label}</h4>
-        <span style={{ color: meta.color }}>{label}</span>
+        <span style={{ color: eduNote?.color ?? meta.color }}>{badge}</span>
       </header>
       <LineChart
         labels={samples.map(sample => new Date(sample.time).toISOString().slice(0, 16).replace("T", " "))}
@@ -162,8 +180,10 @@ function SeriesChart({ seriesKey, points, overlay }: {
           { value: -50, label: "Moderate disturbance", color: "#ff8c00" },
           { value: -100, label: "Intense disturbance", color: "#ef4444" },
         ] : undefined}
-        pointCallout={{ x: extreme.time, y: extreme.value, color: meta.color, label }}
-        height={narrow ? 200 : 260}
+        pointCallout={callout}
+        verticalMarkers={seriesKey === "proton_10" ? undefined : sheathMarkers}
+        highlightedWindow={shadeWindow}
+        height={narrow ? 260 : 380}
         yLabel={meta.unit}
         ySuggestedMin={seriesKey === "dst" ? -20 : seriesKey === "bz" ? -1 : undefined}
         ySuggestedMax={seriesKey === "dst" ? 25 : seriesKey === "bz" ? 1 : undefined}
@@ -174,7 +194,12 @@ function SeriesChart({ seriesKey, points, overlay }: {
         preserveSamples
         {...utcTimeAxisProps(domain, { majorHours: 1 })}
       />
-      <p className={styles.chartNote}>Observed values only · solid line. Dashed companion series appear when both fields share timestamps.</p>
+      <p className={styles.chartNote}>
+        {eduNote ? (
+          <strong style={{ color: eduNote.color }}>→ {eduNote.caption}. </strong>
+        ) : null}
+        Observed values only · solid line. Dashed companion series appear when both fields share timestamps.
+      </p>
     </article>
   );
 }
@@ -278,6 +303,14 @@ export default function SpaceWeatherNewsArticle({
       : [];
   const hero = gallery.find(image => image.key === "aia193") ?? gallery[0];
   const heroSrc = hero && !failed.has(hero.url) ? hero.url : hero?.fallback_url && !failed.has(hero.fallback_url) ? hero.fallback_url : null;
+  const solarWindEdu = useMemo(() => buildSolarWindEducationalAnnotations({
+    bz: parseSeries(data.series?.bz),
+    density: parseSeries(data.series?.density),
+    speed: parseSeries(data.series?.speed),
+    temperature: parseSeries(data.series?.temperature),
+    bt: parseSeries(data.series?.bt),
+    proton: parseSeries(data.series?.proton_10),
+  }), [data.series]);
 
   const markFailed = (url: string) => setFailed(previous => new Set(previous).add(url));
   const detailed = data.whatsapp_public_detailed || article.headline;
@@ -326,6 +359,7 @@ export default function SpaceWeatherNewsArticle({
           seriesKey={key}
           points={data.series?.[key]}
           overlay={key === "bz" ? data.series?.bt : undefined}
+          edu={solarWindEdu}
         />,
       ];
     });

@@ -374,6 +374,8 @@ def build_figure_plan(gallery: list[dict], series: dict, metrics: dict) -> list[
     chart_map = (
         ("solar_wind", "speed", "Solar wind speed over recent hours"),
         ("solar_wind", "density", "Solar wind proton density"),
+        ("solar_wind", "temperature", "Solar wind proton temperature"),
+        ("sun", "proton_10", "GOES energetic proton flux (≥10 MeV)"),
         ("magnetic_shield", "bz", "North–south magnetic field (Bz)"),
         ("magnetic_shield", "bt", "Total interplanetary magnetic field (Bt)"),
         ("geomagnetic", "kp", "Observed planetary Kp"),

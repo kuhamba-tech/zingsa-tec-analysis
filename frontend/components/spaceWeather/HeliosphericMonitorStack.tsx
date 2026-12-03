@@ -21,6 +21,10 @@ import {
   analyzeHeliosphericPanel,
   type HeliosphericPanelId,
 } from "@/lib/heliosphericChartAnalysis";
+import {
+  buildSolarWindEducationalAnnotations,
+  SOLAR_WIND_EDU_TEXT,
+} from "@/lib/solarWindEducationalAnnotations";
 import type { HeliosphericMonitorResponse } from "@/lib/types";
 
 /** Shared Chart.js line chunk — do not static-import or this stack balloons to ~2MB. */
@@ -223,6 +227,27 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
     }));
   }, [data]);
 
+  const protonEdu = useMemo(() => {
+    if (!data?.protons) return null;
+    const channel =
+      data.protons.series?.[">=10 MeV"]
+      ?? data.protons.series?.["≥10 MeV"]
+      ?? Object.values(data.protons.series ?? {})[0];
+    const epochs = seriesEpochsFromApi(
+      data.protons.labels,
+      data.protons.epoch_ms,
+      data.protons.times,
+    );
+    if (!channel || !epochs) return null;
+    const samples = epochs.flatMap((time, index) => {
+      const value = channel[index];
+      return time != null && Number.isFinite(time) && value != null && Number.isFinite(value) && value > 0
+        ? [{ time, value }]
+        : [];
+    });
+    return buildSolarWindEducationalAnnotations({ proton: samples });
+  }, [data]);
+
   const overviewOpen = selected === "overview";
   const overview = analyzeHeliosphericOverview();
   const hasFeedErrors = Object.values(data?.errors ?? {}).some(Boolean);
@@ -385,14 +410,23 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
             analysis={analyzeHeliosphericPanel("protons", data, brief)}
           >
             {data.protons.labels.length > 0 ? (
-              <LineChart
-                labels={data.protons.labels}
-                datasets={protonDatasets}
-                yLabel="Proton flux (pfu)"
-                height={220}
-                toggleableLegend
-                {...panelAxis.protons}
-              />
+              <>
+                <LineChart
+                  labels={data.protons.labels}
+                  datasets={protonDatasets}
+                  yLabel="Proton flux (pfu)"
+                  height={320}
+                  toggleableLegend
+                  pointCallout={protonEdu?.byKey.proton?.callout}
+                  highlightedWindow={protonEdu?.protonRiseWindow ?? undefined}
+                  {...panelAxis.protons}
+                />
+                {protonEdu?.byKey.proton && (
+                  <p style={{ margin: "0.45rem 0 0", color: "#facc15", fontSize: "0.82rem", lineHeight: 1.45 }}>
+                    → {SOLAR_WIND_EDU_TEXT.ionRiseShock}
+                  </p>
+                )}
+              </>
             ) : (
               <div className="banner banner-info">
                 Proton flux unavailable. NOAA has not returned recent or cached observations.

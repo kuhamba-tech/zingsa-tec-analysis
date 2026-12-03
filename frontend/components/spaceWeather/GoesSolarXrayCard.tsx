@@ -418,7 +418,7 @@ export default function GoesSolarXrayCard({
               },
             ]}
             yLabel="X-ray flux (W/m²)"
-            height={selectedTime != null ? 330 : 300}
+            height={selectedTime != null ? 400 : 380}
             yLogScale
             yMin={1e-10}
             yMax={1e-3}

@@ -7,6 +7,11 @@ import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
 import type { HourlyScience } from "@/lib/hourlyScience";
 import { loadLineChart } from "@/lib/loadLineChart";
+import {
+  buildSolarWindEducationalAnnotations,
+  SOLAR_WIND_EDU_TEXT,
+  type SolarWindEduKey,
+} from "@/lib/solarWindEducationalAnnotations";
 import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -242,6 +247,16 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
   }
   const southward = southwardInterval(samplesInWindow(imf, imf?.bz, domain.min, domain.max));
   const speedRise = largestSpeedRise(samplesInWindow(wind, wind?.speed, domain.min, domain.max));
+  const edu = buildSolarWindEducationalAnnotations({
+    bz: samplesInWindow(imf, imf?.bz, domain.min, domain.max),
+    density: samplesInWindow(wind, wind?.density, domain.min, domain.max),
+    speed: samplesInWindow(wind, wind?.speed, domain.min, domain.max),
+    temperature: samplesInWindow(wind, wind?.temperature, domain.min, domain.max),
+    bt: samplesInWindow(imf, imf?.bt, domain.min, domain.max),
+  });
+  const sheathMarkers = edu.sheathTime != null
+    ? [{ x: edu.sheathTime, label: SOLAR_WIND_EDU_TEXT.sheathMarker, color: "#38bdf8", highlighted: true }]
+    : undefined;
   const latestSample = (series: Series | undefined, values: (number | null)[] | undefined) =>
     samplesInWindow(series, values, domain.min, domain.max).at(-1)?.value ?? null;
   const bz = latestSample(imf, imf?.bz);
@@ -280,9 +295,21 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
       text: "Watch for sustained southward Bz, rising density or pressure, increasing Kp, and a simultaneous change in Zimbabwe TEC or S4. Combined movements provide the clearest evidence of a developing local disturbance.",
     },
   ];
-  const panels = [
+  const panels: Array<{
+    name: string;
+    unit: string;
+    color: string;
+    series: Series | undefined;
+    values: (number | null)[] | undefined;
+    low?: boolean;
+    fill: boolean;
+    meaning: string;
+    eduKey?: SolarWindEduKey;
+    thresholds?: Array<{ value: number; label: string; color: string; fillAbove?: boolean }>;
+  }> = [
     {
       name: "Magnetic field Bz", unit: "nT", color: "#ef4444", series: imf, values: imf?.bz, low: true, fill: true,
+      eduKey: "bz",
       meaning: "Sustained negative Bz means the field points southward, which can increase energy transfer into Earth’s magnetic field.",
       thresholds: [
         { value: 0, label: "Northward above zero · southward below", color: "#94a3b8" },
@@ -292,10 +319,12 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
     },
     {
       name: "Proton density", unit: "cm⁻³", color: "#38bdf8", series: wind, values: wind?.density, fill: true,
+      eduKey: "density",
       meaning: "Denser solar wind can raise dynamic pressure and compress Earth’s magnetic field. A density peak alone cannot identify a storm sheath.",
     },
     {
       name: "Solar wind speed", unit: "km/s", color: "#eab308", series: wind, values: wind?.speed, fill: true,
+      eduKey: "speed",
       meaning: "Faster wind can strengthen geomagnetic driving when the magnetic field is favorable. Speed alone cannot predict aurora.",
       thresholds: SOLAR_WIND_SPEED_SCALE.slice(1).map(band => ({
         value: band.boundary,
@@ -306,6 +335,7 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
     },
     {
       name: "Proton temperature", unit: "K", color: "#f97316", series: wind, values: wind?.temperature, fill: true,
+      eduKey: "temperature",
       meaning: "Heating alongside increases in density, pressure, and field strength can help identify compressed plasma.",
     },
     {
@@ -356,27 +386,42 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
       <article><ChainIllustration kind="wind" /><div><strong>Faster, denser wind → more pressure</strong><p>Compare speed, density, Bt and temperature at the same UTC time to look for signs of compression.</p></div></article>
     </div>
     {southward && <p className={styles.intervalNote}>Shaded interval · {utc(southward.start)} to {utc(southward.end)} UTC. Bz stayed at or below −5 nT in the available readings.</p>}
+    {edu.sheathTime != null && (
+      <p className={styles.intervalNote}>
+        Blue marker · {utc(edu.sheathTime)} UTC · {SOLAR_WIND_EDU_TEXT.sheathMarker}. Shown only when density, field, and/or temperature rise together.
+      </p>
+    )}
+    {edu.activityWindow && (
+      <p className={styles.intervalNote}>
+        Shaded activity window · {utc(edu.activityWindow.start)} to {utc(edu.activityWindow.end)} UTC. Speed jump with strong southward Bz — aurora risk can deepen.
+      </p>
+    )}
     <div className={styles.explainerCharts}>
       {panels.map(panel => {
         const samples = samplesInWindow(panel.series, panel.values, domain.min, domain.max);
         const extreme = samples.reduce<(typeof samples)[number] | undefined>((best, sample) =>
           !best || (panel.low ? sample.value <= best.value : sample.value >= best.value) ? sample : best, undefined);
         const rise = panel.name === "Solar wind speed" ? speedRise : undefined;
-        const point = rise ?? extreme;
+        const eduNote = panel.eduKey ? edu.byKey[panel.eduKey] : undefined;
+        const point = eduNote?.callout
+          ? { time: eduNote.callout.x, value: eduNote.callout.y }
+          : rise ?? extreme;
         const label = panel.low ? "Low" : "Peak";
         const magnetic = panel.name === "Magnetic field Bz";
         const fieldStrength = magnetic ? new Map(samplesInWindow(imf, imf?.bt, domain.min, domain.max).map(sample => [sample.time, sample.value])) : null;
-        const annotation = point && (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`);
+        const annotation = point && (eduNote?.callout?.label
+          ?? (rise ? `Rise +${number(rise.delta)} km/s` : `${label} ${number(point.value)} ${panel.unit}`));
         const spanGaps = panel.name === "Observed Kp" ? 3 * HOUR : panel.name === "Kyoto Dst" ? HOUR : 15 * 60_000;
         const kpEkf = panel.name === "Observed Kp"
           ? samples.map(sample => kpEkfByTime.get(sample.time) ?? null)
           : null;
         const kpEkfValues = kpEkf?.map(sample => sample?.predicted ?? null) ?? [];
         const hasKpEkf = kpEkfValues.some(value => value != null && Number.isFinite(value));
+        const calloutColor = eduNote?.callout?.color ?? panel.color;
         return <article className={styles.explainerPanel} key={panel.name}>
           <header className={styles.explainerHead}>
             <h4 style={{ color: panel.color }}>{panel.name}</h4>
-            {point && <span className={styles.explainerBadge} style={{ color: panel.color, borderColor: panel.color }}>{annotation}</span>}
+            {point && <span className={styles.explainerBadge} style={{ color: calloutColor, borderColor: calloutColor }}>{annotation}</span>}
           </header>
           {samples.length ? <LineChart
             labels={samples.map(sample => utc(sample.time))}
@@ -413,9 +458,10 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
             thresholds={panel.thresholds}
             ySuggestedMin={magnetic ? -1 : panel.name === "Kyoto Dst" ? -20 : undefined}
             ySuggestedMax={magnetic ? 1 : panel.name === "Kyoto Dst" ? 25 : undefined}
-            pointCallout={point ? { x: point.time, y: point.value, color: panel.color, label: annotation ?? "" } : undefined}
-            highlightedWindow={southward}
-            height={300}
+            pointCallout={point ? { x: point.time, y: point.value, color: calloutColor, label: annotation ?? "" } : undefined}
+            verticalMarkers={sheathMarkers}
+            highlightedWindow={edu.activityWindow ?? southward}
+            height={380}
             yLabel={panel.unit}
             yMin={panel.name === "Observed Kp" ? 0 : panel.name === "Kyoto Dst" ? -20 : undefined}
             yMax={panel.name === "Observed Kp" ? 9 : panel.name === "Kyoto Dst" ? 25 : undefined}
@@ -425,7 +471,11 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
             {...utcTimeAxisProps(domain, { majorHours: 1 })}
           /> : <p role="status">No readings available for this window.</p>}
           <p className={styles.explainerNote}>
-            {point && <strong style={{ color: panel.color }}>→ {annotation}{rise ? ` in ${number(rise.minutes)} min` : ""} at {utc(point.time).slice(11)} UTC. </strong>}
+            {eduNote ? (
+              <strong style={{ color: eduNote.color }}>→ {eduNote.caption}. </strong>
+            ) : point ? (
+              <strong style={{ color: panel.color }}>→ {annotation}{rise ? ` in ${number(rise.minutes)} min` : ""} at {utc(point.time).slice(11)} UTC. </strong>
+            ) : null}
             {panel.meaning}
           </p>
         </article>;
