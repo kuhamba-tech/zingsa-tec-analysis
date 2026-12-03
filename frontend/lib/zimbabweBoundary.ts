@@ -183,6 +183,11 @@ function landContains(lon: number, lat: number): boolean {
   return inside;
 }
 
+/** True when a map reading sits inside the red Zimbabwe land outline. */
+export function isInsideZimbabweLand(lon: number, lat: number): boolean {
+  return Number.isFinite(lon) && Number.isFinite(lat) && landContains(lon, lat);
+}
+
 function segmentsCross(
   a: readonly [number, number],
   b: readonly [number, number],
