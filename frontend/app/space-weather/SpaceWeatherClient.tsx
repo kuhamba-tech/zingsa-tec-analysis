@@ -6,7 +6,7 @@ import SolarActivityLevels from "@/components/spaceWeather/SolarActivityLevels";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from "react";
 import { SOLAR_FLUX_GUIDES } from "@/lib/solarFluxGuides";
-import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getLiveStationReadings, getCorsConnected, getIonoVtecPair } from "@/lib/api";
+import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getLiveStationReadings, getCorsConnected, getIonoVtecPair, getHourlyScience } from "@/lib/api";
 import { loadCorsMapWithLayers } from "@/lib/loadCorsMapWithLayers";
 import { ensureLiveTecHeatmap } from "@/lib/tecHeatmapStore";
 import { peekSpaceWeather, publishSpaceWeather, subscribeSpaceWeather } from "@/lib/spaceWeatherStore";
@@ -405,7 +405,7 @@ function TimelineCard({
 function meanStationVtec(stations: { current_tec?: number | null }[]): number | null {
   const vals = stations
     .map((s) => (s.current_tec != null ? Number(s.current_tec) : NaN))
-    .filter((v) => Number.isFinite(v) && v > 1.0);
+    .filter((v) => Number.isFinite(v) && v > 1.0 && v < 200);
   if (!vals.length) return null;
   return Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100;
 }
@@ -815,25 +815,44 @@ export default function SpaceWeatherClient({
         await new Promise((resolve) => window.setTimeout(resolve, 1500));
       }
     };
+    const loadNewsAlignedVtec = () => {
+      getHourlyScience()
+        .then((bulletin) => {
+          if (cancelled) return;
+          const mean = bulletin.station_tec?.mean;
+          if (mean != null && Number.isFinite(mean) && mean > 0) {
+            // Same equal-station Zimbabwe VTEC as the Space Weather News card.
+            setLiveMeanVtec(Math.round(mean * 100) / 100);
+          }
+        })
+        .catch(() => null);
+    };
     const loadReadings = () => {
       getLiveStationReadings()
         .then((rows) => {
           if (cancelled || !Array.isArray(rows)) return;
           const zingsa = rows.filter((row) => !isSurveyorGeneral(row.station));
-          const withTec = zingsa.filter((row) => typeof row.latest_vtec === "number" && row.latest_vtec > 0);
+          const withTec = zingsa.filter((row) =>
+            typeof row.latest_vtec === "number"
+            && row.latest_vtec > 0
+            && row.latest_vtec < 200);
           if (!withTec.length) return;
           // TEC samples feed the ionosphere mean only. Connected count stays Spider.
           const mean = withTec.reduce((sum, row) => sum + (row.latest_vtec ?? 0), 0) / withTec.length;
-          if (Number.isFinite(mean)) setLiveMeanVtec(Math.round(mean * 10) / 10);
+          if (Number.isFinite(mean)) setLiveMeanVtec(Math.round(mean * 100) / 100);
         })
         .catch(() => null);
     };
     void loadConnected();
-    const readingsTimer = window.setTimeout(loadReadings, getLoadProfile().stationsDeferMs + 700);
+    const readingsTimer = window.setTimeout(() => {
+      loadReadings();
+      loadNewsAlignedVtec();
+    }, getLoadProfile().stationsDeferMs + 700);
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         void loadConnected();
         loadReadings();
+        loadNewsAlignedVtec();
       }
     }, 60_000);
     return () => {
@@ -1274,7 +1293,13 @@ export default function SpaceWeatherClient({
         ))}
       </div>
 
-      {tab === 4 && <SpaceWeatherNews solar={sa} current={sw} />}
+      {tab === 4 && (
+        <SpaceWeatherNews
+          solar={sa}
+          current={sw}
+          liveVtec={liveMeanVtec ?? sw?.mean_vtec ?? null}
+        />
+      )}
 
       {/* ── Tab 0: Timelines ── */}
       {tab === 3 && (

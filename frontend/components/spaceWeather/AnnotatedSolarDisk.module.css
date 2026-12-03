@@ -32,11 +32,16 @@
 
 .hole {
   fill: none;
-  stroke: #67e8f9;
-  stroke-width: 2px;
+  stroke: #4da3ff;
+  stroke-width: 2.25px;
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
+}
+
+.centralRegion {
+  stroke: #fff;
+  stroke-dasharray: 4px 3px;
 }
 
 .note {

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from zgiis.maps.tec_gradients import gradient_maps_from_pierce_points, scharr_magnitude
+from zgiis.maps.tec_gradients import _vtec_field, gradient_maps_from_pierce_points, scharr_magnitude
 from zgiis.maps.zimbabwe_land import cell_intersects_zimbabwe
 
 
@@ -18,6 +18,21 @@ def test_scharr_unit_ramp_is_one_tecu_per_degree():
 def test_scharr_constant_field_is_zero():
     magnitude = scharr_magnitude(np.full((7, 7), 18.0))
     assert abs(float(magnitude[3, 3])) < 1e-9
+
+
+def test_vtec_map_carries_measurement_window_and_observation_time_across_cat_midnight():
+    end = datetime(2026, 12, 3, 22, 5, tzinfo=timezone.utc)
+    start = end - timedelta(minutes=15)
+    observed = end - timedelta(minutes=2)
+    points = [(observed, lat, lon, 22.0)
+              for lat in (-22.0, -21.0, -20.0, -19.0) for lon in (28.0, 29.0, 30.0)]
+    field = _vtec_field(points, start, end)
+    assert field["available"]
+    assert field["window_start"] == start.isoformat()
+    assert field["window_end"] == end.isoformat()
+    assert field["observed_at"] == observed.isoformat()
+    assert field["label"] == "2026-12-03 23:50–2026-12-04 00:05 CAT"
+    assert "observed_at" not in _vtec_field([], start, end)
 
 
 def test_temporal_gradient_is_half_window_difference_per_minute():

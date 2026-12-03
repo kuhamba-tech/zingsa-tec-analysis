@@ -86,9 +86,9 @@ def _safe_station_live_vtec(hours: float = 0.05, *, allow_db: bool = True) -> di
         for code, vtec in latest_vtec_by_station().items():
             key = str(code).lower().rstrip("_")
             value = float(vtec)
-            # Reject near-zero leftovers and extreme single-PRN spikes so cards
-            # never look like a frozen/wrong cache (KWEK 0.1, VICF 135).
-            if 1.0 <= value <= 55.0:
+            # Same measured-GOPI ceiling as Space Weather News (< 200 TECU).
+            # The old 55 TECU cut blanked valid Zimbabwe midday EIA values.
+            if 1.0 < value < 200.0:
                 out[key] = round(value, 2)
     except Exception:
         pass
@@ -313,7 +313,7 @@ def _query_fresh_code_live(minutes: float) -> dict[str, float]:
                 FROM vtec_obs
                 WHERE time >= %s
                   AND vtec_tecu > 0
-                  AND vtec_tecu <= 50
+                  AND vtec_tecu < 200
                   AND elevation_deg >= {ELEVATION_MIN_DEG:g}
                   AND tec_method LIKE %s
                 GROUP BY 1

@@ -7,6 +7,7 @@ export type CoronalHoleRegion = {
   polygon: Array<{ x: number; y: number }>;
   centroid: { x: number; y: number };
   areaFraction: number;
+  nearDiskCentre: boolean;
 };
 
 export type CoronalHoleDetection = {
@@ -73,7 +74,7 @@ export function detectCandidateCoronalHoles(
   options?: { maxRegions?: number },
 ): CoronalHoleDetection {
   const { width, height, data } = imageData;
-  const maxRegions = options?.maxRegions ?? 2;
+  const maxRegions = options?.maxRegions ?? 4;
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
   // SDO 1024 quick-look disk ≈ 479 px radius on a 1024 canvas.
@@ -143,7 +144,20 @@ export function detectCandidateCoronalHoles(
 
   blobs.sort((a, b) => b.area - a.area);
   const diskArea = Math.PI * radius * radius;
-  const regions: CoronalHoleRegion[] = blobs.slice(0, maxRegions).map((blob, index) => {
+  let centralBlob: Blob | undefined;
+  let nearestDistance = radius * 0.35;
+  for (const blob of blobs) {
+    const distance = Math.hypot(blob.sumX / blob.area - cx, blob.sumY / blob.area - cy);
+    if (distance < nearestDistance) {
+      centralBlob = blob;
+      nearestDistance = distance;
+    }
+  }
+  const selected = blobs.slice(0, maxRegions);
+  if (centralBlob && selected.length && !selected.includes(centralBlob)) {
+    selected[selected.length - 1] = centralBlob;
+  }
+  const regions: CoronalHoleRegion[] = selected.map((blob, index) => {
     const polygon = traceBoundary(mask, width, height, blob.start);
     const centroid = {
       x: blob.sumX / blob.area / width,
@@ -181,6 +195,7 @@ export function detectCandidateCoronalHoles(
       ],
       centroid,
       areaFraction: blob.area / diskArea,
+      nearDiskCentre: blob === centralBlob,
     };
   });
 

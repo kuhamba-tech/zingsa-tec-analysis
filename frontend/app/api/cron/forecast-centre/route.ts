@@ -1,5 +1,9 @@
 import { cronApiOrigin } from "@/lib/cronOrigin";
 
+/**
+ * Hourly UTC tick. Space Weather News publish + Slack fire only at
+ * 08:00 / 13:00 / 17:00 CAT when ZGIIS_HOURLY_NEWS_PUBLISH=1 (slot gate on by default).
+ */
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;

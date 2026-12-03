@@ -238,32 +238,58 @@ def describe(metric):
     return f"{lead} {metric['trend']} across the hour, with a net change of {metric['change']:+.3g} {metric['unit']}."
 
 
-def regional_tec(stations, now):
+def station_tec_summary(stations, now):
+    """Use one mean per station and match the reference to yesterday's CAT hour."""
     from zgiis.cors.stations import is_surveyor_general, zingsa_cors_stations
 
-    lats = {station.code.lower().rstrip("_"): station.lat for station in zingsa_cors_stations()}
-    output = {name: {"samples": [], "previous_day": [], "stations": set()} for name in ("Northern", "Central", "Southern")}
+    latitudes = {station.code.lower().rstrip("_"): station.lat for station in zingsa_cors_stations()}
+    regions = {name: [] for name in ("Northern", "Central", "Southern")}
+    by_station = {}
     for row in stations:
         code = row.get("station", "").lower().rstrip("_")
-        lat = lats.get(code)
-        if lat is None or is_surveyor_general(code):
+        if code not in latitudes or is_surveyor_general(code):
             continue
-        region = "Northern" if lat > -18.2 else "Central" if lat > -20.2 else "Southern"
         points = row.get("points") or []
-        readings = samples({"times": [point["time"] for point in points]}, [point["vtec_tecu"] for point in points])
-        readings = [(time, value) for time, value in readings if 0 < value <= 100]
+        supported = [point for point in points if (point.get("obs_count", 1) or 0) > 0]
+        readings = samples(
+            {"times": [point.get("time") for point in supported]},
+            [point.get("vtec_tecu") for point in supported],
+        )
+        # Keep the same physical ceiling as measured GOPI (< 200 TECU). A hard
+        # 50 TECU cut wrongly blanks Zimbabwe midday EIA values on the news card.
+        by_station.setdefault(code, {}).update((time, value) for time, value in readings if 0 < value < 200)
+
+    for code, bins in by_station.items():
+        readings = sorted(bins.items())
         current = window(readings, now - HOUR, now)
+        if not current:
+            continue
         prior = window(readings, now - 25 * HOUR, now - 24 * HOUR)
-        if current:
-            output[region]["stations"].add(code)
-            output[region]["samples"].extend(value for _, value in current)
-            if prior:
-                output[region]["previous_day"].extend(value for _, value in prior)
-    return [{"region": region, "mean": statistics.mean(values) if values else None,
-             "min": min(values, default=None), "max": max(values, default=None),
-             "stations": len(row["stations"]),
-             "previous_day_mean": statistics.mean(row["previous_day"]) if row["previous_day"] else None}
-            for region, row in output.items() for values in [row["samples"]]]
+        lat = latitudes[code]
+        region = "Northern" if lat > -18.2 else "Central" if lat > -20.2 else "Southern"
+        regions[region].append((statistics.mean(value for _, value in current),
+                                statistics.mean(value for _, value in prior) if prior else None,
+                                current[-1][0]))
+
+    def summarise(rows):
+        means = [value for value, _, _ in rows]
+        paired = [(value, prior) for value, prior, _ in rows if prior is not None]
+        latest = max((time for _, _, time in rows), default=None)
+        return {
+            "mean": statistics.mean(means) if means else None,
+            "min": min(means, default=None),
+            "max": max(means, default=None),
+            "stations": len(means),
+            "latest_observed_at": latest.isoformat() if latest else None,
+            "freshness_minutes": round((now - latest) / MINUTE, 1) if latest else None,
+            "reference_stations": len(paired),
+            "matched_current_mean": statistics.mean(value for value, _ in paired) if paired else None,
+            "previous_day_mean": statistics.mean(prior for _, prior in paired) if paired else None,
+        }
+
+    national = summarise([row for rows in regions.values() for row in rows])
+    national["regions_reporting"] = [name for name, rows in regions.items() if rows]
+    return national, [{"region": region, **summarise(rows)} for region, rows in regions.items()]
 
 
 def format_cat(instant: datetime | None) -> str:
@@ -401,15 +427,14 @@ def public_headline(headline: str, metrics: dict, activity: dict) -> str:
 
 def build_public_article(*, headline: str, metrics: dict, activity: dict, solar: dict, regional: list,
                          forecast: list, now: datetime, period_start: datetime, period_end: datetime,
-                         next_review: datetime, local: dict) -> dict:
+                         next_review: datetime, local: dict, station_tec: dict, sector_view: dict) -> dict:
     speed = metrics["speed"]
     density = metrics["density"]
     bt = metrics["bt"]
     bz = metrics["bz"]
     dst = metrics["dst"]
     kp = metrics["kp"]
-    vtec = metrics["vtec"]
-    delay = gps_l1_delay_metres(vtec["latest"])
+    delay = gps_l1_delay_metres(station_tec["mean"])
     bz_dir = "southward" if bz["latest"] is not None and bz["latest"] < 0 else "northward" if bz["latest"] is not None and bz["latest"] > 0 else "near zero"
     public_title = public_headline(headline, metrics, activity)
     welcome = (
@@ -418,12 +443,7 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
         "and, during strong geomagnetic storms, electricity networks."
     )
     sun_body = [
-        "We begin by looking at the side of the Sun currently facing Earth.",
-        (
-            f"Scientists at ZINGSA continue monitoring dark magnetic regions known as sunspots, where eruptions can occur. "
-            f"Earth-facing active regions in the latest available summary: "
-            f"{'unavailable' if solar.get('active_regions') is None else solar['active_regions']}."
-        ),
+        "Scientists at ZINGSA continue monitoring dark magnetic regions known as sunspots, where eruptions can occur.",
         (
             "Radiation from a solar flare takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours. "
             "A cloud of solar material headed towards Earth typically takes one to three days."
@@ -489,27 +509,41 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
     zim_lines = [
         "High above Zimbabwe lies the ionosphere — an electrically charged region that navigation satellite signals must cross "
         "before reaching phones, surveying equipment and agricultural machinery.",
-        f"The latest Zimbabwe mean vertical TEC is {format_value(vtec['latest'], 'TECU')}.",
     ]
-    if delay is not None:
+    if station_tec["stations"]:
+        coverage = ", ".join(name.lower() for name in station_tec["regions_reporting"])
         zim_lines.append(
-            f"At this level, an uncorrected GPS signal travelling vertically could experience an equivalent propagation delay of about "
-            f"{format_value(delay, 'metres')}. Modern receivers and correction services compensate for much of this delay, so this is not a statement that every device is inaccurate by that amount."
+            f"Reporting stations averaged {format_value(station_tec['mean'], 'TECU')} over the bulletin hour. "
+            f"The mean gives equal weight to each of the {station_tec['stations']} reporting stations. "
+            f"Coverage includes {coverage} Zimbabwe. The newest station reading was "
+            f"{format_cat(stamp(station_tec['latest_observed_at']))} "
+            f"({format_value(station_tec['freshness_minutes'], 'minutes before the bulletin')})."
         )
-    if vtec["daily_mean"] is not None and vtec["latest"] is not None:
+    elif local.get("station_tec_feed_available") is False:
+        zim_lines.append("The station data feed could not be loaded for this bulletin.")
+    else:
+        zim_lines.append("No quality-screened station readings were available in the reporting hour.")
+    if station_tec["reference_stations"]:
         zim_lines.append(
-            f"Compared with the recent 24-hour reference mean of {format_value(vtec['daily_mean'], 'TECU')}, "
-            "further local-time context is still required before describing the reading as unusual for this hour of day."
+            f"Across {station_tec['reference_stations']} stations with data in both windows, the mean was "
+            f"{format_value(station_tec['matched_current_mean'], 'TECU')} this hour and "
+            f"{format_value(station_tec['previous_day_mean'], 'TECU')} during the same CAT hour yesterday. "
+            "Sunlight and location affect electron content, so a one-day comparison alone cannot establish unusual conditions."
         )
     else:
-        zim_lines.append("Further measurements are required to establish whether the current electron content is unusual for this time of day.")
+        zim_lines.append("A comparison for the same CAT hour yesterday requires readings from stations that reported in both windows.")
     for region in regional:
-        if region.get("mean") is None:
-            continue
-        zim_lines.append(
-            f"{region['region']} Zimbabwe averaged {format_value(region['mean'], 'TECU')} "
-            f"across {region['stations']} reporting station{'s' if region['stations'] != 1 else ''}."
-        )
+        if region["stations"]:
+            zim_lines.append(
+                f"{region['region']} Zimbabwe averaged {format_value(region['mean'], 'TECU')} "
+                f"across {region['stations']} reporting station{'s' if region['stations'] != 1 else ''}."
+            )
+        else:
+            zim_lines.append(f"{region['region']} Zimbabwe had no reporting stations in this window.")
+    zim_lines.append(
+        "Sunlight and location can produce regional differences, and sparse station coverage can leave parts of a region unrepresented. "
+        "TEC describes how many electrons GPS signals pass through. Assessing a receiver’s positioning accuracy requires performance measurements."
+    )
     if local.get("roti_max") is not None:
         zim_lines.append(
             f"Peak station ROTI reached {format_value(local.get('roti_max'), 'TECU/min')} across "
@@ -518,32 +552,53 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
 
     impacts = [
         {
-            "title": "Surveying and satellite navigation",
-            "body": "Changes in the ionosphere can affect the accuracy and stability of satellite navigation signals. "
-                    "During significant disturbances, high-precision equipment may take longer to establish reliable positions. "
-                    "The available measurements alone do not establish significant positioning degradation.",
+            "title": "Mobile phones and vehicle navigation",
+            "kicker": "GNSS · VTEC anomaly · gradients",
+            "accent": "#4dbbff",
+            "icon": "survey",
+            "body": sector_view["mobile_navigation"]["public"],
         },
         {
-            "title": "Agriculture",
-            "body": "Modern tractors and agricultural machinery increasingly depend on satellite navigation for planting, spraying and harvesting. "
-                    "Rapid ionospheric changes can influence the stability of automated guidance. ZINGSA does not recommend work hours from TEC alone.",
+            "title": "Surveyors and engineers",
+            "kicker": "ROTI · gradients · RTK",
+            "accent": "#4dbbff",
+            "icon": "survey",
+            "body": sector_view["surveying"]["public"],
         },
         {
-            "title": "Electricity supply",
-            "body": "During strong geomagnetic storms, changing magnetic fields can generate unwanted currents in long transmission lines. "
-                    "Local geomagnetic and electrical measurements are necessary to establish whether Zimbabwe’s network is experiencing such effects.",
+            "title": "Farmers and precision agriculture",
+            "kicker": "ROTI · RTK stability",
+            "accent": "#00ff88",
+            "icon": "agriculture",
+            "body": sector_view["precision_agriculture"]["public"],
         },
         {
-            "title": "Aviation and radio communications",
-            "body": "Powerful solar flares can interfere with high-frequency radio. Ionospheric disturbances can also affect satellite-based navigation. "
-                    f"Current GOES X-ray flux level: {solar.get('flux_level') or 'unavailable'}; "
-                    f"flux-equivalent radio scale: {solar.get('r_level') or 'unavailable'}.",
+            "title": "Mining and construction",
+            "kicker": "GNSS accuracy · RTK",
+            "accent": "#72dc84",
+            "icon": "mobile",
+            "body": sector_view["mining_construction"]["public"],
         },
         {
-            "title": "Satellites, telecommunications and everyday mobile navigation",
-            "body": "Strong space weather can affect satellite electronics, communications and orbital drag. "
-                    "It can also influence the satellite signals used by phones, vehicle navigation and location-based apps. "
-                    "Monitoring helps operators understand the environment; the available observations do not establish widespread technological disruption.",
+            "title": "Electricity generation and transmission",
+            "kicker": "Bz · solar wind · Kp · Dst · GIC",
+            "accent": "#fde68a",
+            "icon": "power",
+            "body": sector_view["electricity"]["public"],
+        },
+        {
+            "title": "Telecommunications",
+            "kicker": "Flare · radio blackout · S4",
+            "accent": "#ff8c00",
+            "icon": "mobile",
+            "body": sector_view["telecommunications"]["public"],
+        },
+        {
+            "title": "Aviation",
+            "kicker": "GNSS integrity · S4 · radiation · HF",
+            "accent": "#ff8c00",
+            "icon": "aviation",
+            "body": sector_view["aviation"]["public"],
         },
     ]
     monitoring = [
@@ -605,7 +660,7 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
             "bz_direction": bz_dir,
             "dst_nT": dst["latest"],
             "kp": kp["latest"],
-            "vtec_tecu": vtec["latest"],
+            "vtec_tecu": station_tec["mean"],
             "gps_l1_delay_m": delay,
         },
         "published_cat": format_cat(period_end),
@@ -649,6 +704,7 @@ def build_engineer_article(*, headline: str, summary: list, sections: list, metr
 def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict:
     highlights = public["highlights"]
     wind_summary, wind_change = public["sections"][2]["paragraphs"][1:3]
+    tec_summary = next(section["paragraphs"][1:3] for section in public["sections"] if section["id"] == "zimbabwe")
     detailed = [
         f"*{public['brand']}*",
         public["tagline"],
@@ -662,7 +718,7 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
         wind_change,
         f"Bz: {format_value(highlights.get('bz_nT'), 'nT')} ({highlights.get('bz_direction')})",
         f"Dst: {format_value(highlights.get('dst_nT'), 'nT')}",
-        f"Zimbabwe VTEC: {format_value(highlights.get('vtec_tecu'), 'TECU')}",
+        *tec_summary,
         "",
         public["did_you_know"]["title"] + " — " + public["did_you_know"]["body"],
         "",
@@ -697,7 +753,7 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
     ]
     for section in public["sections"][1:]:
         narration.append(section["title"] + ".")
-        narration.extend(section["paragraphs"][:3])
+        narration.extend(section["paragraphs"] if section["id"] == "zimbabwe" else section["paragraphs"][:3])
     narration.append(public["did_you_know"]["title"] + ". " + public["did_you_know"]["body"])
     narration.append("This has been ZINGSA Space Weather News. Monitoring the Sun. Understanding Earth. Protecting Zimbabwe.")
     return {
@@ -711,6 +767,7 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
 
 
 def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outlook: list, now: datetime, stations=(), local=None, asysym=()) -> dict:
+    from zgiis.space_weather.news_sector_analysis import analyse_news_sectors
     from zgiis.space_weather.remote_media import publish_slots_cat, remote_media_status
 
     wind, imf, xray, kp, dst, protons = (monitor.get(key) or {} for key in ("solar_wind", "imf", "xray", "kp", "dst", "protons"))
@@ -810,8 +867,12 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         "earth_directed_cme": brief.get("earth_directed_cme"), "coronal_stream": brief.get("coronal_hole_stream"),
         "stream_polarity": brief.get("stream_polarity"),
     }
-    regional = regional_tec(stations, now)
+    station_tec, regional = station_tec_summary(stations, now)
     local_payload = local or {}
+    sector_analysis = analyse_news_sectors({
+        "metrics": metrics, "local": local_payload, "solar": solar,
+        "bz": activity, "station_tec": station_tec,
+    })
     gallery = solar_gallery(brief)
     series = series_payload(
         streams, now,
@@ -821,7 +882,7 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
     public = build_public_article(
         headline=headline, metrics=metrics, activity=activity, solar=solar, regional=regional,
         forecast=forecast, now=now, period_start=period_start, period_end=period_end,
-        next_review=next_review, local=local_payload,
+        next_review=next_review, local=local_payload, station_tec=station_tec, sector_view=sector_analysis["sectors"],
     )
     engineer = build_engineer_article(
         headline=headline, summary=summary, sections=sections, metrics=metrics, activity=activity,
@@ -829,10 +890,10 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         period_start=period_start, period_end=period_end,
     )
     packages = build_whatsapp_packages(public, engineer, metrics)
-    return {
+    bulletin = {
         "headline": headline, "summary": summary, "metrics": metrics, "sections": sections, "bz": activity,
         "solar": solar,
-        "forecast": forecast, "kp_next": kp_next, "regional_tec": regional, "local": local_payload,
+        "forecast": forecast, "kp_next": kp_next, "regional_tec": regional, "station_tec": station_tec, "local": local_payload,
         "sources": SOURCES, "rules_version": RULES_VERSION,
         "period_start": period_start.isoformat(), "period_end": period_end.isoformat(),
         "next_review": next_review.isoformat(),
@@ -840,6 +901,7 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         "series": series,
         "figure_plan": figures,
         "public_article": public,
+        "sector_analysis": sector_analysis,
         "engineer_article": engineer,
         "did_you_know": public["did_you_know"],
         "whatsapp_public_detailed": packages["whatsapp_public_detailed"],
@@ -851,6 +913,7 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         "publish_slots_cat": publish_slots_cat(),
         "remote_media": remote_media_status(),
     }
+    return bulletin
 
 
 def publish_hourly_bulletin(bulletin: dict) -> dict:
@@ -874,4 +937,13 @@ def publish_hourly_bulletin(bulletin: dict) -> dict:
         "forecast_snapshot": {"days": bulletin["forecast"], "sources": [SOURCES["forecast"]]},
         "hourly_bulletin": bulletin,
     }, publish_hourly=True)
-    return {"created": created, "reason": "published" if created else "unchanged", "id": reference}
+    result = {"created": created, "reason": "published" if created else "unchanged", "id": reference}
+    if created:
+        try:
+            from zgiis.space_weather.news_slack import dispatch_hourly_news_slack
+
+            result["slack"] = dispatch_hourly_news_slack(bulletin)
+        except Exception:
+            # Archive must stay successful even if Slack is down.
+            result["slack"] = {"ok": False, "detail": "slack dispatch exception"}
+    return result

@@ -150,8 +150,18 @@ export type HourlyScience = {
   };
   forecast: SolarBriefOutlookDay[];
   kp_next: { time: string; value: number }[];
-  regional_tec: { region: string; mean: number | null; min: number | null; max: number | null; stations: number; previous_day_mean: number | null }[];
-  local: { roti_station_count?: number; roti_max?: number | null; gradient_max?: number | null };
+  regional_tec: { region: string; mean: number | null; min: number | null; max: number | null; stations: number; previous_day_mean: number | null; reference_stations?: number; matched_current_mean?: number | null }[];
+  station_tec?: {
+    mean: number | null;
+    stations: number;
+    latest_observed_at: string | null;
+    freshness_minutes: number | null;
+    regions_reporting: string[];
+    reference_stations: number;
+    matched_current_mean: number | null;
+    previous_day_mean: number | null;
+  };
+  local: { roti_station_count?: number; roti_max?: number | null; gradient_max?: number | null; station_tec_feed_available?: boolean };
   sources: Record<string, string>;
   rules_version: string;
   period_start: string;

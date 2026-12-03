@@ -653,7 +653,8 @@ export function buildMetricCards(
   const density = sa?.solar_wind?.density ?? null;
   const pdyn = sa?.solar_wind?.dynamic_pressure ?? null;
   const southMin = sa?.solar_wind?.southward_duration_minutes ?? null;
-  const vtec = sw?.mean_vtec ?? opts?.liveMeanVtec ?? null;
+  // Prefer the live/news station mean so the highlight matches Space Weather News Zimbabwe VTEC.
+  const vtec = opts?.liveMeanVtec ?? sw?.mean_vtec ?? null;
   const g = noaaGScaleFromKp(kp, indicesLoading);
 
   const liveOnline = liveCounts && liveCounts.online + liveCounts.offline > 0 ? connectedStreamCount(liveCounts) : null;
@@ -1071,7 +1072,7 @@ export function interpretMetric(
   const total = liveOnline != null ? liveCounts!.total : sw?.stations_total;
   const sa = opts?.solar;
   const bz = sa?.solar_wind?.bz ?? null;
-  const vtec = sw?.mean_vtec ?? opts?.liveMeanVtec ?? null;
+  const vtec = opts?.liveMeanVtec ?? sw?.mean_vtec ?? null;
 
   switch (key) {
     case "solar_activity": {

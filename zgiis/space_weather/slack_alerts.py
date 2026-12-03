@@ -35,6 +35,7 @@ def post_slack(
     *,
     image_url: str | None = None,
     image_urls: list[tuple[str, str]] | None = None,
+    channel: str | None = None,
 ) -> tuple[bool, str]:
     """Send one alert text. Returns (ok, detail) and never includes the webhook URL."""
     if not slack_configured():
@@ -45,6 +46,7 @@ def post_slack(
         dry_run=_dry_run(),
         image_url=image_url,
         image_urls=image_urls,
+        channel=channel,
     )
 
 
@@ -55,6 +57,7 @@ def post_slack_to(
     dry_run: bool,
     image_url: str | None = None,
     image_urls: list[tuple[str, str]] | None = None,
+    channel: str | None = None,
 ) -> tuple[bool, str]:
     """Send one message to a given incoming webhook. The URL is never logged."""
     message = text.strip()
@@ -64,6 +67,9 @@ def post_slack_to(
         log.info("DRY-RUN slack len=%d", len(message))
         return True, "dry-run slack"
     payload: dict[str, Any] = {"text": message}
+    target = (channel or "").strip()
+    if target:
+        payload["channel"] = target if target.startswith("#") or target.startswith("@") or target.startswith("C") else f"#{target}"
     pictures: list[tuple[str, str]] = list(image_urls or [])
     single = (image_url or "").strip()
     if not pictures and single.startswith("https://") and " " not in single:

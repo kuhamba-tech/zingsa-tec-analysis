@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
+import { formatHarare } from "@/lib/advisoryShare";
 import { getTecGradients } from "@/lib/api";
 import { ELEVATION_MIN_DEG } from "@/lib/elevationMask";
 import { loadOpenLayers } from "@/lib/loadOpenLayers";
@@ -13,15 +14,20 @@ import {
 } from "@/lib/zimbabweBoundary";
 import { gradientContourSegments, sampleGradient } from "@/lib/tecGradientContours";
 
-const SATELLITE_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+/** Same Street basemap as the CORS map “Street” layer. */
+const STREET_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
+/** Place names drawn above the TEC overlay so cities stay readable. */
+const PLACE_LABELS_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
+const STREET_ATTRIBUTION = "Esri Street Map";
 
 const EMPTY_GRID: Array<Array<number | null>> = [];
-/** Shared Esri XYZ sources so all TEC panels reuse one tile cache / in-flight loads. */
+/** Shared XYZ sources so all TEC panels reuse one tile cache / in-flight loads. */
 const sharedTileSources = new Map<string, InstanceType<Awaited<ReturnType<typeof loadOpenLayers>>["XYZ"]>>();
 let lastCompletedMaps: TecGradientMapsResponse | null = null;
 
-/** Instant empty-state outline — no Esri tiles, no OpenLayers. */
+/** Instant empty-state outline — no street tiles, no OpenLayers. */
 function ZimbabweOutlinePlaceholder() {
   const lons = ZIMBABWE_LAND.map(([lon]) => lon);
   const lats = ZIMBABWE_LAND.map(([, lat]) => lat);
@@ -195,12 +201,7 @@ function colorScaleTicks(limit: number, diverging: boolean): { value: number; po
 }
 
 function windowPhrase(maps: TecGradientMapsResponse): string {
-  const startDay = maps.window_start.slice(0, 10);
-  const endDay = maps.window_end.slice(0, 10);
-  const start = maps.window_start.slice(11, 16);
-  const end = maps.window_end.slice(11, 16);
-  if (startDay === endDay) return `${startDay} ${start}–${end} UTC`;
-  return `${startDay} ${start} UTC to ${endDay} ${end} UTC`;
+  return `${formatHarare(maps.window_start)} to ${formatHarare(maps.window_end)}`;
 }
 
 /** Northern is north of −18.2°, central is north of −20.2°, matching the regional TEC bands. */
@@ -249,6 +250,7 @@ export function GradientHybridMap({
   measurementStart,
   measurementEnd,
   updatedAt,
+  dataStatus,
 }: {
   title: string;
   unit: string;
@@ -261,6 +263,7 @@ export function GradientHybridMap({
   measurementStart?: string;
   measurementEnd?: string;
   updatedAt?: string;
+  dataStatus?: string;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const masked = useMemo(() => grid.map((row, i) =>
@@ -341,13 +344,11 @@ export function GradientHybridMap({
       const tileSource = (url: string, attributions: string) => {
         let source = sharedTileSources.get(url);
         if (!source) {
-          // Zoom 6 already covers Zimbabwe. A closer view stretches these tiles
-          // instead of downloading a second, denser set. Roads and place-name
-          // tiles are omitted; the red outline carries the boundary.
+          // Allow denser street tiles so town and area names remain readable.
           source = new XYZ({
             url,
             attributions,
-            maxZoom: 6,
+            maxZoom: 12,
           });
           sharedTileSources.set(url, source);
         }
@@ -533,8 +534,8 @@ export function GradientHybridMap({
           (Math.min(...landLons) + Math.max(...landLons)) / 2,
           (Math.min(...landLats) + Math.max(...landLats)) / 2,
         ),
-        zoom: 6,
-        maxZoom: 6,
+        zoom: 6.4,
+        maxZoom: 9,
         minZoom: 5,
       });
       const created = new Map({
@@ -542,10 +543,15 @@ export function GradientHybridMap({
         pixelRatio: 1,
         layers: [
           new TileLayer({
-            source: tileSource(SATELLITE_URL, "Esri"),
+            source: tileSource(STREET_URL, STREET_ATTRIBUTION),
             preload: 0,
           }),
           overlay,
+          // Labels above TEC so Harare / Bulawayo / provinces remain visible.
+          new TileLayer({
+            source: tileSource(PLACE_LABELS_URL, "Esri place names"),
+            preload: 0,
+          }),
         ],
         view,
       });
@@ -556,7 +562,7 @@ export function GradientHybridMap({
         if (created.getTarget()) created.updateSize();
         view.fit([southWest[0], southWest[1], northEast[0], northEast[1]], {
           padding: [24, 112, 24, 24],
-          maxZoom: 6,
+          maxZoom: 8,
           size: [width, height],
         });
       };
@@ -590,15 +596,15 @@ export function GradientHybridMap({
         {title} ({unit})
         <small className="tec-gradient-time-range">
           {measurementStart && measurementEnd
-            ? `Measurement window: ${measurementStart.replace("T", " ").replace(/Z$/, "")} – ${measurementEnd.replace("T", " ").replace(/Z$/, "")} UTC`
-            : "Measurement window: awaiting measurements"}
+            ? `Measurement window: ${formatHarare(measurementStart)} – ${formatHarare(measurementEnd)}`
+            : hasPaint ? "Measurement window timestamp unavailable" : "No measurements available for this map"}
         </small>
       </figcaption>
       <div className="tec-gradient-frame">
         <div
           ref={hostRef}
           className="tec-gradient-hybrid"
-          aria-label={`${title} on the hybrid map, ${unit}`}
+          aria-label={`${title} on the street map, ${unit}`}
         >
           {!hasPaint && <ZimbabweOutlinePlaceholder />}
         </div>
@@ -624,12 +630,12 @@ export function GradientHybridMap({
             {emptyMessage || "No supported gradient cells in this window."}
           </div>
         )}
-        <div className="tec-gradient-map-key">Red outline: Zimbabwe · Clear: outside Zimbabwe</div>
+        <div className="tec-gradient-map-key">Street basemap · Red outline: Zimbabwe · Clear: outside Zimbabwe</div>
       </div>
       <small className="tec-gradient-updated" aria-live="polite">
-        {updatedAt
-          ? <>Updated at <time dateTime={updatedAt}>{updatedAt.replace("T", " ").replace(/Z$/, "")} UTC</time>{!hasPaint && " · Awaiting measured coverage"}</>
-          : "Updated at: awaiting first update"}
+        {dataStatus}
+        {dataStatus && updatedAt && " · "}
+        {updatedAt && <>Snapshot generated <time dateTime={updatedAt}>{formatHarare(updatedAt)}</time></>}
       </small>
     </figure>
   );
@@ -647,7 +653,7 @@ export default function TecGradientMaps() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Fetch measurements and the map code in parallel, rather than serially.
     void loadOpenLayers().catch(() => {});
-    if (lastCompletedMaps && recent(lastCompletedMaps)) setMaps(lastCompletedMaps);
+    if (lastCompletedMaps && recent(lastCompletedMaps)) setMaps({ ...lastCompletedMaps, cached: true });
     const load = async () => {
       let delay = 10_000;
       try {
@@ -656,7 +662,8 @@ export default function TecGradientMaps() {
         if (payload.available) {
           setPendingMessage("");
           lastCompletedMaps = payload;
-          setMaps(previous => previous?.available && previous.generated_at === payload.generated_at ? previous : payload);
+          setMaps(previous => previous?.available && previous.generated_at === payload.generated_at &&
+            previous.cached === payload.cached ? previous : payload);
         } else {
           setPendingMessage(payload.message || "The next measured window is being prepared.");
           setMaps(previous => previous?.available && recent(previous) ? previous : payload);
@@ -721,7 +728,7 @@ export default function TecGradientMaps() {
         ? ` The largest time change is ${extreme.value >= 0 ? "a rise" : "a fall"} of ${Math.abs(extreme.value).toFixed(3)} TECU/min in ${zimbabweSide(extreme.lat, extreme.lon)}.`
         : "";
       bullets.push(
-        `The time-change map runs from ${formatNumber(maps.temporal_min_tecu_per_min)} to ${formatNumber(maps.temporal_max_tecu_per_min)} TECU/min${meanBit}. ${rising} coloured cells are rising and ${falling} are falling.${extremeBit} A smooth morning rise is the quiet solar-EUV curve. The same hours count as a disturbance when southward IMF Bz holds and Kp reaches 5 or more.`,
+        `The time-change map runs from ${formatNumber(maps.temporal_min_tecu_per_min)} to ${formatNumber(maps.temporal_max_tecu_per_min)} TECU/min${meanBit}. ${rising} coloured cells are rising and ${falling} are falling.${extremeBit} Electron content often rises after sunrise. An assessment of local disturbance also needs same-time reference data and supporting observations.`,
       );
     } else {
       bullets.push(
@@ -735,6 +742,10 @@ export default function TecGradientMaps() {
     );
     return { lead, bullets };
   }, [maps]);
+
+  const mapStatus = maps?.available
+    ? pendingMessage || failed || maps.cached ? "Cached measurement window" : "Measured window"
+    : undefined;
 
   return (
     <section className="tec-gradient-maps" aria-label="TEC spatial and temporal gradients">
@@ -760,11 +771,12 @@ export default function TecGradientMaps() {
         <>
           <div className="tec-gradient-map-row">
             <GradientHybridMap
-              title={maps?.available ? `Spatial gradient · ${maps.window_start.slice(0, 10)} · ${maps.window_start.slice(11, 16)}–${maps.window_end.slice(0, 10) !== maps.window_start.slice(0, 10) ? `${maps.window_end.slice(0, 10)} ` : ""}${maps.window_end.slice(11, 16)} UTC` : "Spatial gradient · loading measurements"}
+              title="Spatial gradient"
               unit="TECU/deg"
               measurementStart={maps?.window_start}
               measurementEnd={maps?.window_end}
               updatedAt={maps?.generated_at}
+              dataStatus={mapStatus}
               grid={maps?.spatial ?? EMPTY_GRID}
               lat0={maps?.lat0 ?? -23}
               lon0={maps?.lon0 ?? 25}
@@ -772,11 +784,12 @@ export default function TecGradientMaps() {
               emptyMessage={maps?.message || "Loading the latest measured spatial gradient…"}
             />
               <GradientHybridMap
-                title={maps?.available ? `Temporal gradient · ${maps.window_start.slice(0, 10)} · ${maps.window_start.slice(11, 16)}–${maps.window_end.slice(0, 10) !== maps.window_start.slice(0, 10) ? `${maps.window_end.slice(0, 10)} ` : ""}${maps.window_end.slice(11, 16)} UTC` : "Temporal gradient · loading measurements"}
+                title="Temporal gradient"
                 unit="TECU/min"
                 measurementStart={maps?.window_start}
                 measurementEnd={maps?.window_end}
                 updatedAt={maps?.generated_at}
+                dataStatus={maps?.temporal_available ? mapStatus : undefined}
                 grid={maps?.temporal_available ? maps.temporal ?? EMPTY_GRID : EMPTY_GRID}
                 lat0={maps?.lat0 ?? -23}
                 lon0={maps?.lon0 ?? 25}

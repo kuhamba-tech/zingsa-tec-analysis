@@ -543,7 +543,15 @@ function chainToneClass(tone: ChainTone) {
   return styles.toneOff;
 }
 
-export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull | null; current?: SpaceWeatherCurrent | null }) {
+export default function SpaceWeatherNews({
+  solar,
+  current,
+  liveVtec = null,
+}: {
+  solar: SolarActivityFull | null;
+  current?: SpaceWeatherCurrent | null;
+  liveVtec?: number | null;
+}) {
   const [now, setNow] = useState(0);
   const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
@@ -799,7 +807,12 @@ export default function SpaceWeatherNews({ solar }: { solar: SolarActivityFull |
 
     {audience === "public" ? (
       bulletin ? (
-        <SpaceWeatherNewsArticle data={bulletin} outlookSlot={outlookBlock} archived={!!archiveReference} />
+        <SpaceWeatherNewsArticle
+          data={bulletin}
+          outlookSlot={outlookBlock}
+          archived={!!archiveReference}
+          liveVtec={liveVtec ?? current?.mean_vtec ?? null}
+        />
       ) : (
         <section className={`card ${styles.pastHour}`}>
           <SwSectionBanner title="ZINGSA Space Weather News" tone="off" meta={<span>Loading</span>} />

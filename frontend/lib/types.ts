@@ -1860,6 +1860,10 @@ export interface TheoryStep {
 export interface IonoVtecField {
   available: boolean;
   label: string;
+  window_start?: string;
+  window_end?: string;
+  observed_at?: string;
+  cached?: boolean;
   grid: Array<Array<number | null>>;
   lat0: number | null;
   lon0: number | null;
@@ -1873,6 +1877,8 @@ export interface IonoVtecField {
 export interface IonoVtecPairResponse {
   available: boolean;
   message: string;
+  cached?: boolean;
+  generated_at?: string;
   morning: IonoVtecField;
   noon: IonoVtecField;
   night: IonoVtecField;
@@ -1881,6 +1887,7 @@ export interface IonoVtecPairResponse {
 
 export interface TecGradientMapsResponse {
   available: boolean;
+  cached?: boolean;
   generated_at: string;
   window_start: string;
   window_end: string;

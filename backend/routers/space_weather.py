@@ -420,6 +420,7 @@ def _build_current_payload() -> SpaceWeatherCurrent:
             sw["stations_total"] = total
         fresh = _fresh_code_live_connections()
         if fresh:
+            # Equal-weight station mean — same Zimbabwe VTEC definition as Space Weather News.
             sw["mean_vtec"] = round(sum(fresh.values()) / len(fresh), 2)
             sw["vtec_tecu"] = sw["mean_vtec"]
             if sw.get("stations_online") is None:
@@ -1244,6 +1245,28 @@ def power_grid_advisory_dispatch(
     return dispatch_power_grid_advisory(brief=brief)
 
 
+@router.post("/hourly-news/slack-dispatch")
+async def hourly_news_slack_dispatch(_=Depends(require_api_key)):
+    """Post the current Space Weather News bulletin to #space-weather-news."""
+    from zgiis.space_weather.news_slack import dispatch_hourly_news_slack, news_slack_configured
+
+    if not news_slack_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL is not configured for #space-weather-news.",
+        )
+    end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    bulletin = await _science_bulletin(end)
+    result = dispatch_hourly_news_slack(bulletin)
+    return {
+        "ok": bool(result.get("ok")),
+        "detail": result.get("detail"),
+        "image": bool(result.get("image")),
+        "headline": bulletin.get("headline"),
+        "period_end": bulletin.get("period_end"),
+    }
+
+
 def _alert_notification_settings() -> dict[str, object]:
     from zgiis.space_weather.storm_notifier import channels_configured
 
@@ -1317,7 +1340,7 @@ async def advisory_centre_current(
 
 
 async def _science_bulletin(now: datetime):
-    from backend.routers.live import live_vtec_by_station
+    from backend.routers.live import _build_live_vtec_by_station
     from backend.routers.tec import tec_gradients, zimbabwe_roti
     from zgiis.space_weather.heliospheric_monitor import build_heliospheric_monitor
     from zgiis.space_weather.hourly_bulletin import HOUR, build_hourly_bulletin, numeric, stamp
@@ -1336,7 +1359,9 @@ async def _science_bulletin(now: datetime):
         source("solar brief", asyncio.to_thread(build_solar_brief), {}),
         source("recorded timelines", timelines(max_points=2000), SpaceWeatherTimelines()),
         source("NOAA forecast", asyncio.to_thread(load_daily_outlook), []),
-        source("CORS regional series", live_vtec_by_station(hours=26, resample_minutes=15, latest_only=False, day=None, stations=None), []),
+        source("CORS bulletin windows", asyncio.to_thread(
+            _build_live_vtec_by_station, hours=1, resample_minutes=15, bulletin_end=now,
+        ), []),
         source("CORS ROTI", asyncio.to_thread(zimbabwe_roti, Response()), {}),
         source("TEC gradients", tec_gradients(), {}),
         source("Kyoto SYM-H", asyncio.to_thread(fetch_asysym, 6), {}),
@@ -1348,6 +1373,7 @@ async def _science_bulletin(now: datetime):
         "roti_station_count": len(local_roti),
         "roti_max": max((row["roti"] for row in local_roti), default=None),
         "gradient_max": gradient if numeric(gradient) else None,
+        "station_tec_feed_available": bool(regional),
     }
     rows = [row.model_dump() if isinstance(row, BaseModel) else row for row in regional]
     return build_hourly_bulletin(
@@ -1391,13 +1417,17 @@ async def evaluate_forecast_centre(
         return {"created": False, "reason": "automatic_drafts_disabled"}
     if hourly_enabled:
         from zgiis.space_weather.hourly_bulletin import publish_hourly_bulletin
-        from zgiis.space_weather.remote_media import publish_slots_cat
+        from zgiis.space_weather.remote_media import hourly_news_slot_gate_enabled, publish_slots_cat
 
         end = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         cat_slot = (end + timedelta(hours=2)).strftime("%H:00")
-        slot_gate = os.getenv("ZGIIS_HOURLY_NEWS_SLOT_GATE") == "1"
-        if slot_gate and cat_slot not in publish_slots_cat():
-            result = {"created": False, "reason": "outside_configured_cat_slots", "slot_cat": cat_slot}
+        if hourly_news_slot_gate_enabled() and cat_slot not in publish_slots_cat():
+            result = {
+                "created": False,
+                "reason": "outside_configured_cat_slots",
+                "slot_cat": cat_slot,
+                "publish_slots_cat": publish_slots_cat(),
+            }
         else:
             bulletin = await _science_bulletin(end)
             result = await asyncio.to_thread(publish_hourly_bulletin, bulletin)

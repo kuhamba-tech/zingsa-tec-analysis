@@ -69,6 +69,47 @@ def test_stale_forecast_excluded_and_regional_tec_has_station_provenance():
     assert report["regional_tec"][1]["mean"] is None
 
 
+def test_station_tec_keeps_valid_midday_values_above_50():
+    """Zimbabwe EIA midday VTEC often exceeds 50 TECU; do not blank the news card."""
+    report = bulletin(stations=[{
+        "station": "muto",
+        "points": [{"time": NOW.isoformat(), "vtec_tecu": 68.4, "obs_count": 4}],
+    }])
+    assert report["station_tec"]["mean"] == 68.4
+    assert report["station_tec"]["stations"] == 1
+    assert report["public_article"]["highlights"]["vtec_tecu"] == 68.4
+
+
+def test_public_tec_weights_reporting_stations_and_matches_yesterday_at_same_cat_hour():
+    def row(code, points):
+        return {
+            "station": code,
+            "points": [{"time": (NOW - timedelta(minutes=age)).isoformat(), "vtec_tecu": value, "obs_count": count}
+                       for age, value, count in points],
+        }
+
+    report = bulletin(
+        timelines={"mean_vtec": [{"t": NOW.isoformat(), "v": 48}]},
+        stations=[
+            row("muto", [(45, 10, 2), (30, 20, 2), (15, 30, 2), (5, 40, 0), (1460, 12, 2)]),
+            row("lupa", [(7, 32, 2), (1380, 35, 2)]),
+            row("mata", [(66, 40, 2)]),
+            row("unknown", [(2, 50, 2)]),
+        ],
+    )
+    station_tec = report["station_tec"]
+    assert station_tec["mean"] == 26
+    assert station_tec["stations"] == 2
+    assert station_tec["freshness_minutes"] == 7
+    assert station_tec["regions_reporting"] == ["Northern", "Central"]
+    assert station_tec["reference_stations"] == 1
+    assert station_tec["matched_current_mean"] == 20
+    assert station_tec["previous_day_mean"] == 12
+    assert report["regional_tec"][2]["mean"] is None
+    assert report["public_article"]["highlights"]["vtec_tecu"] == 26
+    assert "same CAT hour yesterday" in report["whatsapp_public_detailed"]
+
+
 def test_hourly_publication_is_idempotent_and_archives_structured_input(monkeypatch):
     from zgiis.db import advisory_centre_db
     from zgiis.space_weather.hourly_bulletin import publish_hourly_bulletin
@@ -139,7 +180,7 @@ def test_dual_audience_payload_includes_public_story_figures_and_whatsapp():
     assert report["engineer_article"]["headline"] == report["headline"]
     assert "whatsapp_public_detailed" in report and "ZINGSA" in report["whatsapp_public_short"]
     assert "video_narration" in report and report["video_minutes"] >= 5
-    assert report["publish_slots_cat"] == ["06:00", "09:00", "12:00", "15:00", "18:00", "21:00"]
+    assert report["publish_slots_cat"] == ["08:00", "13:00", "17:00"]
     assert report["remote_media"]["soho_lasco"] is None
     assert report["remote_media"]["stereo"] is None
     # Archive freeze: gallery URLs and series travel with the bulletin blob
@@ -157,10 +198,20 @@ def test_missing_sdo_and_tec_omit_unsupported_figures_without_fabrication():
 
 
 def test_publish_slots_and_remote_media_respect_configuration(monkeypatch):
-    from zgiis.space_weather.remote_media import publish_slots_cat, remote_media_status
+    from zgiis.space_weather.remote_media import (
+        hourly_news_slot_gate_enabled,
+        publish_slots_cat,
+        remote_media_status,
+    )
 
+    monkeypatch.delenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", raising=False)
+    assert publish_slots_cat() == ["08:00", "13:00", "17:00"]
     monkeypatch.setenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", "09:00, 15:00")
     assert publish_slots_cat() == ["09:00", "15:00"]
+    monkeypatch.delenv("ZGIIS_HOURLY_NEWS_SLOT_GATE", raising=False)
+    assert hourly_news_slot_gate_enabled() is True
+    monkeypatch.setenv("ZGIIS_HOURLY_NEWS_SLOT_GATE", "0")
+    assert hourly_news_slot_gate_enabled() is False
     status = remote_media_status()
     assert status["soho_lasco"] is None and status["stereo"] is None
     assert "not yet integrated" in status["note"]

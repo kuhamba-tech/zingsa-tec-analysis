@@ -28,6 +28,12 @@ _MESSAGE_VIEWS = (
         "https://zingsa-gnss-tec.vercel.app/space-weather/capture/solar/",
         "Solar activity",
     ),
+    (
+        "tec",
+        # Dedicated capture route (preferred once deployed); tec-heatmap remains the public map page.
+        "https://zingsa-gnss-tec.vercel.app/space-weather/capture/tec/",
+        "6 · Current TEC map · Zimbabwe",
+    ),
 )
 
 
@@ -48,15 +54,16 @@ def snapshot_object_path(issued_at: datetime | None = None, token: str | None = 
     return f"space-weather/{deployment_label()}/{stamp}-{unique}.png"
 
 
-def _capture_png(token: str, page: str | None = None) -> bytes | None:
+def _capture_png(token: str, page: str | None = None, *, wait_seconds: int = 10) -> bytes | None:
     # thum.io keeps one image per address for hours. The deployment id and a
     # new token on every capture force a fresh view for that send.
     target = page or _PAGE
     separator = "&" if "?" in target else "?"
     fresh = f"{target}{separator}deployment={deployment_label()}&shot={token}"
-    shot = f"https://image.thum.io/get/png/noanimate/maxAge/0/wait/10/width/1440/{fresh}"
+    wait = max(5, min(int(wait_seconds), 25))
+    shot = f"https://image.thum.io/get/png/noanimate/maxAge/0/wait/{wait}/width/1440/{fresh}"
     try:
-        response = requests.get(shot, timeout=55, headers={"User-Agent": "ZINGSA-space-weather"})
+        response = requests.get(shot, timeout=55 + wait, headers={"User-Agent": "ZINGSA-space-weather"})
     except Exception:
         log.warning("Space Weather screenshot request failed")
         return None
@@ -124,7 +131,13 @@ def publish_dashboard_snapshot(issued_at: datetime | None = None) -> str | None:
 
 
 def _publish_view(key: str, page: str, label: str, issued_at: datetime | None, token: str) -> tuple[str, str] | None:
-    png = _metrics_png(page) if key == "metrics" else _capture_png(f"{token}-{key}", page)
+    if key == "metrics":
+        png = _metrics_png(page)
+    elif key == "tec":
+        # OpenLayers + TEC grid need longer before the screenshot fires.
+        png = _capture_png(f"{token}-{key}", page, wait_seconds=18)
+    else:
+        png = _capture_png(f"{token}-{key}", page)
     if png is None:
         return None
     image_url = _store_png(png, snapshot_object_path(issued_at, f"{token}-{key}"))
@@ -147,7 +160,7 @@ def _metrics_png(url: str) -> bytes | None:
 
 
 def publish_message_views(issued_at: datetime | None = None) -> list[tuple[str, str]]:
-    """Fresh live-metrics and solar-activity images for this message. Order is fixed."""
+    """Fresh live-metrics, solar, and Current TEC images for this message."""
     token = secrets.token_hex(4)
     with ThreadPoolExecutor(max_workers=len(_MESSAGE_VIEWS)) as pool:
         found = list(
@@ -157,3 +170,10 @@ def publish_message_views(issued_at: datetime | None = None) -> list[tuple[str, 
             )
         )
     return [row for row in found if row]
+
+
+def publish_png_bytes(png: bytes, *, issued_at: datetime | None = None, token: str | None = None) -> str | None:
+    """Upload an already-rendered PNG for Slack (for example a TEC map capture)."""
+    if not png.startswith(b"\x89PNG"):
+        return None
+    return _store_png(png, snapshot_object_path(issued_at, token or secrets.token_hex(4)))

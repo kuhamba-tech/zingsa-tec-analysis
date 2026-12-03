@@ -744,7 +744,7 @@ class TecDB:
             WHERE time >= %s
               AND vtec_tecu IS NOT NULL
               AND vtec_tecu > 0
-              AND vtec_tecu <= 50
+              AND vtec_tecu < 200
               AND elevation_deg >= {ELEVATION_MIN_DEG:g}
               AND (tec_method IS NULL OR tec_method NOT LIKE 'dlr_%%')
               {method_clause}

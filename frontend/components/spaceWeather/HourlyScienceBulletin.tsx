@@ -5,6 +5,7 @@ import { getHourlyScience, getHourlyScienceArchive } from "@/lib/api";
 import type { HourlyMetric, HourlyScience } from "@/lib/hourlyScience";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./HourlyScienceBulletin.module.css";
 
@@ -147,14 +148,12 @@ export default function HourlyScienceBulletin({
         <h4 className={styles.headline}>{data.headline}</h4>
         <ul className={styles.summary}>{data.summary.map((line, index) => <li key={index}>{line}</li>)}</ul>
       </div>
-      {showHeroSolar && (
+      {showHeroSolar && solarUrl && (
         <figure className={styles.heroMedia}>
-          {/* A timestamped scientific quick-look served by NASA SDO. */}
-          <img
+          <AnnotatedSolarDisk
             src={solarUrl}
-            alt="Solar disk in NASA SDO AIA 193 Å"
-            loading="lazy"
-            onError={() => setFailedImage(solarUrl ?? "")}
+            alt="Solar disk in NASA SDO AIA 193 Å with candidate coronal-hole outlines"
+            onError={() => setFailedImage(solarUrl)}
           />
           <figcaption>NASA SDO AIA 193 Å · {data.solar.aia193?.image_time ?? "Quick-look frame time unavailable"}</figcaption>
         </figure>
@@ -180,8 +179,11 @@ export default function HourlyScienceBulletin({
           <p className="sw-supporting-text">{section.coverage}</p>
           {index === 0 && <>
             {!showHeroSolar && solarUrl && failedImage !== solarUrl && <figure className={styles.inlineSolar}>
-              <img src={solarUrl} alt="Solar disk in NASA SDO AIA 193 Å" loading="lazy"
-                onError={() => setFailedImage(solarUrl)} />
+              <AnnotatedSolarDisk
+                src={solarUrl}
+                alt="Solar disk in NASA SDO AIA 193 Å with candidate coronal-hole outlines"
+                onError={() => setFailedImage(solarUrl)}
+              />
               <figcaption>NASA SDO AIA 193 Å · {data.solar.aia193?.image_time ?? "Quick-look frame time unavailable"}</figcaption>
             </figure>}
             <p>Earth-facing active regions {data.solar.active_regions ?? "unavailable"}{data.solar.region_issue ? ` · NOAA region-summary issue ${cat(data.solar.region_issue)}` : ""}.</p>

@@ -481,7 +481,7 @@ function ExplanationPanel({
 }) {
   const [ionoPair, setIonoPair] = useState<IonoVtecPairResponse | null>(null);
   const [ionoFailed, setIonoFailed] = useState(false);
-  const networkVtec = sw?.mean_vtec ?? liveMeanVtec ?? null;
+  const networkVtec = liveMeanVtec ?? sw?.mean_vtec ?? null;
   return (
     <div className="sw-metric-explain" ref={panelRef}>
       <div className="sw-metric-explain-title">{label}</div>

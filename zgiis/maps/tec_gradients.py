@@ -516,7 +516,7 @@ def _build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
     moment = now or datetime.now(timezone.utc)
     with _cache_lock:
         if _cache is not None and (time.time() - _cache[0]) < (_CACHE_S if _cache[1].get("available") else _FAIL_CACHE_S):
-            return _cache[1]
+            return {**_cache[1], "cached": True}
 
     points = _cached_placed(moment)
     if len(points) < MIN_IPPS:
@@ -560,11 +560,11 @@ def build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
         if cached is not None:
             ttl = _CACHE_S if cached[1].get("available") else _FAIL_CACHE_S
             if time.time() - cached[0] < ttl:
-                return cached[1]
+                return {**cached[1], "cached": True}
         if _build_job is None:
             _build_job = _build_pool.submit(_build_tec_gradient_maps, now=moment)
         if cached is not None:
-            return cached[1]
+            return {**cached[1], "cached": True}
     return _empty_payload(
         moment, WINDOW_MINUTES,
         "Gradient maps are being calculated in the background. This panel refreshes automatically.",
@@ -572,12 +572,14 @@ def build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
 
 
 def _window_label(start: datetime, end: datetime) -> str:
+    start = start.astimezone(_CAT)
+    end = end.astimezone(_CAT)
     start_day = start.strftime("%Y-%m-%d")
     end_day = end.strftime("%Y-%m-%d")
-    span = f"{start.strftime('%H:%M')}–{end.strftime('%H:%M')} UTC"
+    span = f"{start.strftime('%H:%M')}–{end.strftime('%H:%M')} CAT"
     if start_day == end_day:
         return f"{start_day} · {span}"
-    return f"{start_day} {start.strftime('%H:%M')}–{end_day} {end.strftime('%H:%M')} UTC"
+    return f"{start_day} {start.strftime('%H:%M')}–{end_day} {end.strftime('%H:%M')} CAT"
 
 
 def _vtec_field(
@@ -600,6 +602,8 @@ def _vtec_field(
     empty: dict[str, Any] = {
         "available": False,
         "label": label,
+        "window_start": start.isoformat(),
+        "window_end": end.isoformat(),
         "grid": [],
         "lat0": None,
         "lon0": None,
@@ -623,8 +627,9 @@ def _vtec_field(
         empty["message"] = "Pierce points did not fall inside the Zimbabwe outline."
         return empty
     return {
+        **empty,
         "available": True,
-        "label": label,
+        "observed_at": max(item[0] for item in kept).isoformat(),
         "grid": grid,
         "lat0": bounds[0],
         "lon0": bounds[2],
@@ -818,7 +823,7 @@ def _cached_yesterday_fields(
             and field.get("grid")
             and windows.get(key) == label
         ):
-            kept[key] = field
+            kept[key] = {**field, "cached": True}
     return kept
 
 
@@ -838,7 +843,7 @@ def _store_yesterday_fields(
     for key, title, _hour, _minute in _YESTERDAY_PERIODS:
         _start, _end, label = periods[key]
         field = built.get(key)
-        if not isinstance(field, dict) or not field.get("available") or not field.get("grid"):
+        if not isinstance(field, dict) or not field.get("available") or not field.get("grid") or field.get("cached"):
             continue
         if windows.get(key) == label and fields.get(key) == field:
             continue
@@ -954,6 +959,7 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
 
 def _store_pair(payload: dict[str, Any]) -> dict[str, Any]:
     global _pair_cache
+    payload = {**payload, "generated_at": datetime.now(timezone.utc).isoformat()}
     with _pair_lock:
         _pair_cache = (time.time(), payload)
     return payload
@@ -981,14 +987,14 @@ def build_iono_vtec_pair(*, now: datetime | None = None) -> dict[str, Any]:
     if cached is not None:
         ttl = _CACHE_S if cached[1].get("available") else _FAIL_CACHE_S
         if time.time() - cached[0] < ttl:
-            return cached[1]
+            return {**cached[1], "cached": True}
         with _pair_job_lock:
             if _pair_job is None or _pair_job.done():
                 _pair_job = _pair_pool.submit(_refresh_pair, moment)
-        return cached[1]
+        return {**cached[1], "cached": True}
     with _pair_compute_lock:
         with _pair_lock:
             cached = _pair_cache
         if cached is not None and (time.time() - cached[0]) < _CACHE_S:
-            return cached[1]
+            return {**cached[1], "cached": True}
         return _store_pair(_compute_iono_vtec_pair(moment))

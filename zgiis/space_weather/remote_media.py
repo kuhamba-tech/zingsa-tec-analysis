@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-DEFAULT_PUBLISH_SLOTS_CAT = ("06:00", "09:00", "12:00", "15:00", "18:00", "21:00")
+# Daily Space Weather News send times (CAT / Africa/Harare = UTC+2).
+DEFAULT_PUBLISH_SLOTS_CAT = ("08:00", "13:00", "17:00")
 
 
 def publish_slots_cat(raw: str | None = None) -> list[str]:
@@ -16,6 +17,16 @@ def publish_slots_cat(raw: str | None = None) -> list[str]:
     configured = raw if raw is not None else os.getenv("ZGIIS_HOURLY_NEWS_SLOTS_CAT", "")
     slots = [item.strip() for item in configured.split(",") if item.strip()]
     return slots or list(DEFAULT_PUBLISH_SLOTS_CAT)
+
+
+def hourly_news_slot_gate_enabled() -> bool:
+    """Gate Slack/news publish to configured CAT slots. On by default; set 0/false/off to disable."""
+    import os
+
+    raw = os.getenv("ZGIIS_HOURLY_NEWS_SLOT_GATE")
+    if raw is None or not str(raw).strip():
+        return True
+    return str(raw).strip().lower() not in {"0", "false", "no", "off"}
 
 
 def remote_media_status() -> dict[str, Any]:

@@ -847,6 +847,7 @@ def _build_live_vtec_by_station(
     resample_minutes: int,
     day: str | None = None,
     station_codes: tuple[str, ...] | None = None,
+    bulletin_end: datetime | None = None,
 ) -> list[LiveStationVtecSeries]:
     """Binned GOPI history for the station charts.
 
@@ -904,6 +905,12 @@ def _build_live_vtec_by_station(
         else (since,)
     )
     historical_day = day_start is not None and day_start.date() < datetime.now(tz=timezone.utc).date()
+    if bulletin_end is not None:
+        hour = timedelta(hours=1)
+        previous_end = bulletin_end - timedelta(days=1)
+        time_sql = "((time > %s AND time <= %s) OR (time > %s AND time <= %s))"
+        time_params = tuple(when.isoformat() for when in (bulletin_end - hour, bulletin_end, previous_end - hour, previous_end))
+        timeout_ms = 8000
     scope_sql = " AND LOWER(RTRIM(station, '_')) = ANY(%s)" if station_codes is not None else ""
     scope_params = (list(catalog),) if station_codes is not None else ()
     bin_rows = None
@@ -911,7 +918,7 @@ def _build_live_vtec_by_station(
     for dsn in dsns:
         conn = None
         try:
-            conn = psycopg2.connect(dsn, connect_timeout=20)
+            conn = psycopg2.connect(dsn, connect_timeout=4 if bulletin_end is not None else 20)
             conn.autocommit = True
             with conn.cursor() as cur:
                 cur.execute(f"SET statement_timeout = '{timeout_ms}'")
@@ -929,7 +936,7 @@ def _build_live_vtec_by_station(
                       {scope_sql}
                       AND vtec_tecu IS NOT NULL
                       AND vtec_tecu > 0
-                      AND vtec_tecu <= 50
+                      AND vtec_tecu < 200
                       AND elevation_deg >= {ELEVATION_MIN_DEG:g}
                       AND tec_method LIKE %s
                       AND tec_method NOT LIKE 'dlr_%%'
@@ -939,7 +946,7 @@ def _build_live_vtec_by_station(
                     (float(step * 60), float(step * 60), *time_params, *scope_params, "%code_live%"),
                 )
                 bin_rows = cur.fetchall()
-                if historical_day:
+                if historical_day or bulletin_end is not None:
                     latest_rows = []
                     break
                 latest_since = (datetime.now(tz=timezone.utc) - timedelta(minutes=15)).isoformat()
@@ -951,7 +958,7 @@ def _build_live_vtec_by_station(
                     WHERE time >= %s
                       {scope_sql}
                       AND vtec_tecu > 0
-                      AND vtec_tecu <= 50
+                      AND vtec_tecu < 200
                       AND elevation_deg >= {ELEVATION_MIN_DEG:g}
                       AND tec_method LIKE %s
                     GROUP BY 1
@@ -992,7 +999,7 @@ def _build_live_vtec_by_station(
             value = float(vtec)
         except (TypeError, ValueError):
             continue
-        if not (value > 0 and value <= 50):
+        if not (value > 0 and value < 200):
             continue
         # The selected-map mean needs simultaneous bins across receivers.
         when = bucket if station_codes is not None else observed_at if isinstance(observed_at, datetime) else bucket

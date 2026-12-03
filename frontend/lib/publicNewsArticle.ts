@@ -101,14 +101,22 @@ function withCatGreeting(article: PublicArticle, periodEnd?: string | null, useN
   return {
     ...article,
     welcome: rewrite(article.welcome),
-    sections: article.sections.map(section =>
-      section.id !== "welcome"
-        ? section
-        : {
-            ...section,
-            paragraphs: section.paragraphs.map((paragraph, index) =>
-              index === 0 ? rewrite(paragraph) : paragraph),
-          }),
+    sections: article.sections.map(section => {
+      if (section.id === "sun") {
+        return {
+          ...section,
+          paragraphs: section.paragraphs
+            .map(paragraph => paragraph.replace(/(?:^|\s+)Earth-facing active regions(?: in the latest available summary)?:\s*(?:\d+|unavailable)\.$/i, "").trim())
+            .filter(paragraph => paragraph && paragraph !== "We begin by looking at the side of the Sun currently facing Earth."),
+        };
+      }
+      if (section.id !== "welcome") return section;
+      return {
+        ...section,
+        paragraphs: section.paragraphs.map((paragraph, index) =>
+          index === 0 ? rewrite(paragraph) : paragraph),
+      };
+    }),
   };
 }
 
@@ -124,7 +132,7 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
   const bz = data.metrics.bz?.latest ?? null;
   const dst = data.metrics.dst?.latest ?? null;
   const kp = data.metrics.kp?.latest ?? null;
-  const vtec = data.metrics.vtec?.latest ?? null;
+  const vtec = data.station_tec?.mean ?? null;
   const delay = gpsDelay(vtec);
   const bzDirection = bz == null ? "near zero" : bz < 0 ? "southward" : bz > 0 ? "northward" : "near zero";
   const welcome = (
@@ -136,41 +144,59 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
     ? "ZINGSA is monitoring heightened geomagnetic activity as solar wind interacts with Earth’s magnetic shield"
     : "Solar winds continue to reach Earth as Zimbabwe monitors changes in the upper atmosphere";
 
+  // Fallback impacts when public_article is missing — still avoid absolute-TEC-only guidance.
+  const roti = data.local?.roti_max ?? null;
+  const gradient = data.local?.gradient_max ?? null;
+  const s4 = data.metrics.s4?.latest ?? null;
   const impacts = [
     {
-      title: "Surveying and satellite navigation",
-      kicker: "GNSS · Positioning",
+      title: "Mobile phones and vehicle navigation",
+      kicker: "VTEC anomaly · gradients",
       accent: "#4dbbff",
       icon: "survey" as const,
-      body: "Changes in the ionosphere can affect the accuracy and stability of satellite navigation signals. The available measurements alone do not establish significant positioning degradation.",
+      body: "Everyday navigation is assessed from VTEC anomalies and spatial gradients together — not absolute TEC alone. The available observations do not establish widespread disruption to mobile navigation.",
     },
     {
-      title: "Agriculture",
-      kicker: "Precision farming",
+      title: "Surveyors and engineers",
+      kicker: "ROTI · gradients · RTK",
+      accent: "#4dbbff",
+      icon: "survey" as const,
+      body: `Surveying risk uses ROTI${roti != null ? ` (${fmt(roti, "TECU/min")})` : ""}, TEC gradients${gradient != null ? ` (up to ${fmt(gradient, "TECU/deg")})` : ""}, and RTK/cycle-slip indicators when supplied. Absolute TEC alone does not establish positioning degradation.`,
+    },
+    {
+      title: "Farmers and precision agriculture",
+      kicker: "ROTI · RTK stability",
       accent: "#00ff88",
       icon: "agriculture" as const,
-      body: "Modern agricultural machinery increasingly depends on satellite navigation. ZINGSA does not recommend work hours from TEC alone.",
+      body: "Precision agriculture depends on ROTI, RTK stability and positioning quality. ZINGSA does not recommend work hours from absolute TEC alone.",
     },
     {
-      title: "Electricity supply",
-      kicker: "Power grid",
-      accent: "#fde68a",
-      icon: "power" as const,
-      body: "During strong geomagnetic storms, changing magnetic fields can generate unwanted currents in long transmission lines. Local measurements are needed to confirm any effect in Zimbabwe.",
-    },
-    {
-      title: "Aviation and radio communications",
-      kicker: "HF · Aviation",
-      accent: "#ff8c00",
-      icon: "aviation" as const,
-      body: `Powerful solar flares can interfere with high-frequency radio. Current GOES X-ray flux level: ${data.solar.flux_level ?? "unavailable"}; radio scale: ${data.solar.r_level ?? "unavailable"}.`,
-    },
-    {
-      title: "Satellites, telecommunications and everyday mobile navigation",
-      kicker: "Space · Mobile GNSS",
+      title: "Mining and construction",
+      kicker: "GNSS accuracy · RTK",
       accent: "#72dc84",
       icon: "mobile" as const,
-      body: "Strong space weather can affect satellites and the signals used by phones and vehicle navigation. The available observations do not establish widespread technological disruption.",
+      body: "Mining and construction machine guidance are assessed from GNSS accuracy and RTK fix availability when those indicators are supplied.",
+    },
+    {
+      title: "Electricity generation and transmission",
+      kicker: "Bz · solar wind · Kp · Dst · GIC",
+      accent: "#fde68a",
+      icon: "power" as const,
+      body: `Power-grid exposure is assessed from IMF Bz (${fmt(bz, "nT")}), solar wind (${fmt(speed, "km/s")}), Kp (${fmt(kp)}), Dst (${fmt(dst, "nT")}), and local dB/dt or GIC when available — not from TEC.`,
+    },
+    {
+      title: "Telecommunications",
+      kicker: "Flare · radio · S4",
+      accent: "#ff8c00",
+      icon: "mobile" as const,
+      body: `Telecommunications risk uses flare/X-ray class (${data.solar.flux_level ?? "unavailable"}), radio blackout (${data.solar.r_level ?? "unavailable"}), and scintillation S4 (${fmt(s4)}).`,
+    },
+    {
+      title: "Aviation",
+      kicker: "GNSS · S4 · radiation · HF",
+      accent: "#ff8c00",
+      icon: "aviation" as const,
+      body: `Aviation guidance uses GNSS integrity indicators, scintillation S4 (${fmt(s4)}), solar radiation and radio-blackout levels (${data.solar.r_level ?? "unavailable"}).`,
     },
   ];
 
@@ -180,9 +206,7 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       id: "sun",
       title: "What is happening on the Sun?",
       paragraphs: [
-        "We begin by looking at the side of the Sun currently facing Earth.",
         "ZINGSA monitors sunspots, dark regions where strong magnetic fields can drive eruptions. Flare radiation takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours, and Earth-directed clouds of solar material typically take one to three days.",
-        `Earth-facing active regions in the latest available summary: ${data.solar.active_regions ?? "unavailable"}.`,
         data.sections[0]?.interpretation || "NOAA solar-region and flare catalogs provide context for current solar activity.",
         ...data.summary.slice(0, 1),
       ],
@@ -222,11 +246,12 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       title: "What is happening in the skies above Zimbabwe?",
       paragraphs: [
         "High above Zimbabwe lies the ionosphere — an electrically charged region that navigation satellite signals must cross.",
-        `The latest Zimbabwe mean vertical TEC is ${fmt(vtec, "TECU")}.`,
+        vtec == null ? "A quality-screened reporting-station mean is unavailable for this bulletin."
+          : `Reporting stations averaged ${fmt(vtec, "TECU")} during the bulletin hour.`,
         delay != null
           ? `At this level, an uncorrected GPS signal travelling vertically could experience an equivalent propagation delay of about ${fmt(delay, "metres")}. Modern receivers compensate for much of this delay, so this is not a statement that every device is inaccurate by that amount.`
           : "Further measurements are required to establish the current electron content.",
-        "The measured Zimbabwe TEC map and regional cards below show how that electron content varies from northern to southern Zimbabwe using the same CORS stations.",
+        "The regional cards compare northern, central and southern reporting stations. The maps show a separate gridded view of electron content.",
       ],
     },
     {
@@ -252,7 +277,14 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       id: "outlook",
       title: "Overall space weather outlook",
       paragraphs: [
-        ...data.summary.slice(0, 2),
+        "Solar wind and magnetic conditions are summarised from verified observations in this bulletin window.",
+        ...(data.forecast?.[0]
+          ? [
+              `The latest dated NOAA outlook for ${data.forecast[0].date} lists forecast peak Kp `
+              + `${fmt(data.forecast[0].max_kp)}, R1–R2 probability ${fmt(data.forecast[0].r1_r2_percent, "%")} `
+              + `and S1+ probability ${fmt(data.forecast[0].s1_percent, "%")}.`,
+            ]
+          : []),
         "Over Zimbabwe, ZINGSA continues monitoring the ionosphere and potential effects on satellite navigation and other systems.",
         "The available observations do not establish widespread technological disruption.",
         "Further updates will be issued as new observations become available.",

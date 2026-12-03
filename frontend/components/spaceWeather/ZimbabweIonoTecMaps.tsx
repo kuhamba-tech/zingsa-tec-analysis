@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { GradientHybridMap } from "@/components/maps/TecGradientMaps";
+import { formatHarare } from "@/lib/advisoryShare";
 import { getIonoVtecPair, peekIonoVtecPair } from "@/lib/api";
 import { loadOpenLayers } from "@/lib/loadOpenLayers";
 import { tecScaleFromVtec } from "@/lib/spaceWeatherMetrics";
@@ -21,16 +22,33 @@ function TecMap({
   fallbackTitle,
   scaleMax,
   waiting,
-  prefix,
+  current,
+  cached,
+  generatedAt,
 }: {
   field: IonoVtecField | undefined;
   fallbackTitle: string;
   scaleMax: number;
   waiting: boolean;
-  prefix?: boolean;
+  current?: boolean;
+  cached?: boolean;
+  generatedAt?: string;
 }) {
   const ready = Boolean(field?.available && field.lat0 != null && field.lon0 != null && field.grid.length);
-  const title = ready && field ? (prefix ? `${fallbackTitle} · ${field.label}` : field.label) : fallbackTitle;
+  const observed = Date.parse(field?.observed_at ?? "");
+  const age = Date.now() - observed;
+  const status = current
+    ? !Number.isFinite(age) || age < 0 ? "Measurement freshness unavailable"
+      : age <= 15 * 60_000 ? "Recent measurements" : "Earlier measurements"
+    : "Historical measurements";
+  const title = !current && !field?.window_start && ready && field
+    ? `${fallbackTitle} · ${field.label.replace(/^\w+ · /, "").replace(/ \([^)]* UT\)$/, "")}`
+    : fallbackTitle;
+  const snapshotStatus = [
+    status,
+    cached || field?.cached ? "cached snapshot" : null,
+    field?.observed_at ? `newest input ${formatHarare(field.observed_at)}` : null,
+  ].filter(Boolean).join(" · ");
   return (
     <GradientHybridMap
       title={title}
@@ -40,6 +58,10 @@ function TecMap({
       lon0={field?.lon0 ?? 25}
       diverging={false}
       scaleMax={ready ? scaleMax : null}
+      measurementStart={field?.window_start}
+      measurementEnd={field?.window_end}
+      updatedAt={ready ? generatedAt : undefined}
+      dataStatus={ready ? snapshotStatus : undefined}
       emptyMessage={
         waiting
           ? "Loading the measured TEC map…"
@@ -54,21 +76,6 @@ function tecu(value: number | null | undefined): string | null {
   return value.toFixed(1);
 }
 
-function utcStamp(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(trimmed)) {
-    return `${trimmed.slice(0, 10)} ${trimmed.slice(11, 16)} UTC`;
-  }
-  const date = new Date(trimmed);
-  if (Number.isNaN(date.getTime())) return trimmed;
-  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const day = String(date.getUTCDate()).padStart(2, "0");
-  const hour = String(date.getUTCHours()).padStart(2, "0");
-  const minute = String(date.getUTCMinutes()).padStart(2, "0");
-  return `${date.getUTCFullYear()}-${month}-${day} ${hour}:${minute} UTC`;
-}
-
 function tecRangeComment(value: number): string {
   if (value < 10) return "below the platform's typical magnitude range (10 ≤ TEC < 40 TECU)";
   if (value < 40) return "within the platform's typical magnitude range (10 ≤ TEC < 40 TECU)";
@@ -80,13 +87,16 @@ function fieldSentence(name: string, field: IonoVtecField | undefined): string {
   const low = tecu(field.min_tecu);
   const high = tecu(field.max_tecu);
   const mean = tecu(field.mean_tecu);
+  const label = field.window_start && field.window_end
+    ? ` (${formatHarare(field.window_start)} – ${formatHarare(field.window_end)})`
+    : "";
   if (!field.available || low == null || high == null || mean == null) {
-    return `${name}${field.label ? ` (${field.label})` : ""}: ${field.message || "no measured grid in this 15-minute window."} Whether TEC was within or above the typical range cannot be assessed.`;
+    return `${name}${label}: ${field.message || "no measured grid in this 15-minute window."} Whether TEC was within or above the typical range cannot be assessed.`;
   }
   const peakComment = field.mean_tecu! < 40 && field.max_tecu! >= 40
     ? ` The mean was below 40 TECU, but the map maximum reached ${high} TECU, above the typical range.`
     : "";
-  return `${name} (${field.label}) runs from ${low} to ${high} TECU, mean ${mean} TECU, from ${field.pierce_points} pierce points. The window mean was ${tecRangeComment(field.mean_tecu!)}.${peakComment}`;
+  return `${name}${label} runs from ${low} to ${high} TECU, grid mean ${mean} TECU, from ${field.pierce_points} pierce points. The window mean was ${tecRangeComment(field.mean_tecu!)}.${peakComment}`;
 }
 
 export function zimbabweIonoMeasuredText(
@@ -95,7 +105,7 @@ export function zimbabweIonoMeasuredText(
   pair: IonoVtecPairResponse | null,
   failed: boolean,
 ): string {
-  const when = utcStamp(updatedUtc);
+  const when = updatedUtc ? formatHarare(updatedUtc) : null;
   const measured = vtec != null && Number.isFinite(vtec) ? vtec : null;
   const level = measured == null ? null : tecScaleFromVtec(measured);
   const head = measured == null || level == null
@@ -116,7 +126,10 @@ export default function ZimbabweIonoTecMaps({
 }: {
   onPair?: (pair: IonoVtecPairResponse | null, failed: boolean) => void;
 }) {
-  const [pair, setPair] = useState<IonoVtecPairResponse | null>(() => peekIonoVtecPair());
+  const [pair, setPair] = useState<IonoVtecPairResponse | null>(() => {
+    const cached = peekIonoVtecPair();
+    return cached ? { ...cached, cached: true } : null;
+  });
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
   const onPairRef = useRef(onPair);
@@ -134,8 +147,6 @@ export default function ZimbabweIonoTecMaps({
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const cached = peekIonoVtecPair();
-    if (cached) setPair(cached);
     setFailed(false);
     async function refresh(force: boolean) {
       try {
@@ -153,7 +164,7 @@ export default function ZimbabweIonoTecMaps({
         timer = setTimeout(() => void refresh(true), 30_000);
       }
     }
-    void refresh(retry > 0);
+    void refresh(true);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -167,14 +178,12 @@ export default function ZimbabweIonoTecMaps({
     <section className="tec-gradient-maps" aria-label="Yesterday night, morning, and noon TEC">
       <h2>Yesterday night, morning, and noon</h2>
       <p>
-        Times follow Matamba and Danskin (2022): the nighttime map ends at 01:45 UT
-        (03:30–03:45 CAT), morning is the middle of their 07:00–11:00 UT morning
-        (08:45–09:00 UT, 10:45–11:00 CAT), and the daytime map ends at 10:40 UT
-        (12:25–12:40 CAT). If that window has fewer than 8 pierce points, the
-        daytime map uses the next measured 15 minutes on the same day. Each map
+        Following Matamba and Danskin (2022), the reference windows are 03:30–03:45,
+        10:45–11:00, and 12:25–12:40 CAT. When there are too few observations,
+        a later measured window on the same day may be shown. Each map
         uses 15 minutes of code TEC. Filled
         colours are median vertical TEC in TECU on a 1° grid inside the red Zimbabwe
-        boundary. The three maps share one colour maximum. The current window is
+        boundary. The maps share one colour scale. The most recent window is
         shown under them. Elevation is at least 30°.
       </p>
       {failed && (
@@ -194,27 +203,32 @@ export default function ZimbabweIonoTecMaps({
           fallbackTitle="Yesterday night"
           scaleMax={scale}
           waiting={waiting}
+          cached={pair?.cached || failed}
         />
         <TecMap
           field={pair?.morning}
           fallbackTitle="Yesterday morning"
           scaleMax={scale}
           waiting={waiting}
+          cached={pair?.cached || failed}
         />
         <TecMap
           field={pair?.noon}
           fallbackTitle="Yesterday noon"
           scaleMax={scale}
           waiting={waiting}
+          cached={pair?.cached || failed}
         />
       </div>
       <div className="tec-gradient-map-row tec-gradient-map-row-single">
         <TecMap
           field={pair?.current}
-          fallbackTitle="Current TEC"
+          fallbackTitle="Latest TEC map"
           scaleMax={scale}
           waiting={waiting}
-          prefix
+          current
+          cached={pair?.cached || failed}
+          generatedAt={pair?.generated_at}
         />
       </div>
     </section>

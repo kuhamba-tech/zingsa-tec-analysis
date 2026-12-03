@@ -12,7 +12,6 @@ import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
-import RegionalTecBandMap from "./RegionalTecBandMap";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -51,13 +50,47 @@ const SERIES_META: Record<string, { label: string; unit: string; color: string; 
   bt: { label: "Magnetic field Bt", unit: "nT", color: "#f8fafc" },
   kp: { label: "Observed Kp", unit: "Kp", color: "#22c55e" },
   dst: { label: "Kyoto Dst", unit: "nT", color: "#34d399", low: true },
-  vtec: { label: "Zimbabwe mean VTEC", unit: "TECU", color: "#60a5fa" },
+  vtec: { label: "Recorded network TEC series", unit: "TECU", color: "#60a5fa" },
 };
 
 function formatNumber(value: number | null | undefined, digits = 2) {
   if (value == null || !Number.isFinite(value)) return "—";
   if (value !== 0 && (Math.abs(value) < 0.01 || Math.abs(value) >= 100_000)) return value.toExponential(2);
   return value.toLocaleString("en-GB", { maximumFractionDigits: digits });
+}
+
+const DEFAULT_NEWS_SLOTS_CAT = ["08:00", "13:00", "17:00"];
+
+function newsSlotsCat(data: HourlyScience) {
+  const slots = (data.publish_slots_cat ?? []).map(item => item.trim()).filter(Boolean);
+  return slots.length ? slots : DEFAULT_NEWS_SLOTS_CAT;
+}
+
+function nextEditionCat(periodEnd: string, slots: string[]) {
+  const endMs = Date.parse(periodEnd);
+  if (!Number.isFinite(endMs) || !slots.length) return null;
+  const local = new Date(endMs + 2 * 60 * 60 * 1000); // CAT = UTC+2
+  const minutesNow = local.getUTCHours() * 60 + local.getUTCMinutes();
+  const parsed = slots.flatMap(slot => {
+    const match = /^(\d{1,2}):(\d{2})$/.exec(slot);
+    if (!match) return [];
+    return [{ label: `${match[1].padStart(2, "0")}:${match[2]}`, minutes: Number(match[1]) * 60 + Number(match[2]) }];
+  }).sort((a, b) => a.minutes - b.minutes);
+  if (!parsed.length) return null;
+  const upcoming = parsed.find(slot => slot.minutes > minutesNow) ?? parsed[0];
+  const dayOffset = upcoming.minutes > minutesNow ? 0 : 1;
+  const stamp = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + dayOffset, 0, upcoming.minutes));
+  const day = stamp.getUTCDate().toString().padStart(2, "0");
+  const month = stamp.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
+  const year = stamp.getUTCFullYear();
+  return `${day} ${month} ${year}, ${upcoming.label} CAT`;
+}
+
+function sentenceCaseHeadline(text: string) {
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (!clean) return clean;
+  if (clean !== clean.toUpperCase()) return clean;
+  return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
 }
 
 function parseSeries(points: SeriesPoint[] | undefined) {
@@ -177,19 +210,32 @@ function Gallery({ images, failed, onFail }: {
   );
 }
 
+function gpsL1DelayMetres(vtec: number | null | undefined) {
+  if (vtec == null || !Number.isFinite(vtec)) return null;
+  return 40.3e16 * vtec / (1_575_420_000 ** 2);
+}
+
 export default function SpaceWeatherNewsArticle({
   data,
   outlookSlot,
   archived = false,
+  liveVtec = null,
 }: {
   data: HourlyScience;
   outlookSlot?: ReactNode;
   archived?: boolean;
+  /** Live Zimbabwe Ionosphere highlight value — keeps News VTEC in sync. */
+  liveVtec?: number | null;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState("");
   const article = resolvePublicArticle(data, { archived });
   const highlights = article.highlights;
+  const zimbabweVtec = liveVtec ?? data.station_tec?.mean ?? highlights.vtec_tecu ?? null;
+  const zimbabweDelay = gpsL1DelayMetres(zimbabweVtec) ?? highlights.gps_l1_delay_m ?? null;
+  const slotsCat = newsSlotsCat(data);
+  const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
+  const headline = sentenceCaseHeadline(article.headline);
   const gallery = data.solar_gallery?.length
     ? data.solar_gallery
     : data.solar.aia193
@@ -239,24 +285,22 @@ export default function SpaceWeatherNewsArticle({
     setFeedback("Archived figure freeze JSON downloaded.");
   };
 
-  const sectionCharts = (sectionId: string) => {
+  const sectionChartNodes = (sectionId: string) => {
     const keys = (data.figure_plan ?? [])
       .filter(item => item.section_id === sectionId && item.figure_type === "line_chart")
       .flatMap(item => item.series_keys);
     const unique = [...new Set(keys)];
-    if (!unique.length) return null;
-    return (
-      <div className={styles.charts}>
-        {unique.map(key => (
-          <SeriesChart
-            key={key}
-            seriesKey={key}
-            points={data.series?.[key]}
-            overlay={key === "bz" ? data.series?.bt : undefined}
-          />
-        ))}
-      </div>
-    );
+    return unique.flatMap(key => {
+      if (parseSeries(data.series?.[key]).length < 2) return [];
+      return [
+        <SeriesChart
+          key={key}
+          seriesKey={key}
+          points={data.series?.[key]}
+          overlay={key === "bz" ? data.series?.bt : undefined}
+        />,
+      ];
+    });
   };
 
   return (
@@ -266,17 +310,35 @@ export default function SpaceWeatherNewsArticle({
           <p className={styles.brand}>{article.brand}</p>
           <p className={styles.tagline}>{article.tagline}</p>
           <ul className={styles.metaRow} aria-label="Bulletin timing">
-            <li>{article.published_cat}</li>
-            <li>Observation window {article.window_cat}</li>
-            <li>Next update {article.next_update_cat}</li>
-            <li>About {article.reading_minutes} min read</li>
+            <li>
+              <span className={styles.metaLabel}>Issued</span>
+              <span>{article.published_cat}</span>
+            </li>
+            <li>
+              <span className={styles.metaLabel}>Observation window</span>
+              <span>{article.window_cat}</span>
+            </li>
+            <li>
+              <span className={styles.metaLabel}>Daily editions</span>
+              <span>{slotsCat.join(" · ")} CAT</span>
+            </li>
+            <li>
+              <span className={styles.metaLabel}>Next edition</span>
+              <span>{nextEdition}</span>
+            </li>
+            <li>
+              <span className={styles.metaLabel}>Reading time</span>
+              <span>About {article.reading_minutes} min</span>
+            </li>
           </ul>
         </header>
 
         <div className={styles.leadTop}>
           <div className={styles.heroCopy}>
-            <p className={styles.kicker}>{article.kicker}</p>
-            <h2 className={styles.headline}>{article.headline}</h2>
+            {article.kicker.trim().toLowerCase() !== article.brand.trim().toLowerCase() && (
+              <p className={styles.kicker}>{article.kicker}</p>
+            )}
+            <h2 className={styles.headline} data-news-headline>{headline}</h2>
             <p className={styles.lede}>{article.welcome}</p>
           </div>
           {heroSrc && (
@@ -296,8 +358,9 @@ export default function SpaceWeatherNewsArticle({
                 />
               )}
               <figcaption>
-                {hero?.caption_public || hero?.title}
-                {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
+                {(hero?.key ?? "aia193") === "aia193"
+                  ? `Annotated AIA 193 Å · ${hero?.image_time || "frame time on image"} · ${hero?.credit || "NASA SDO / GSFC"}`
+                  : `${hero?.caption_public || hero?.title}${hero?.image_time ? ` · ${hero.image_time}` : ""} · ${hero?.credit || "NASA SDO / GSFC"}`}
               </figcaption>
             </figure>
           )}
@@ -307,7 +370,9 @@ export default function SpaceWeatherNewsArticle({
               <strong className={styles.statValue} style={{ color: solarWindColor(highlights.solar_wind_speed_km_s ?? null) }}>
                 {formatNumber(highlights.solar_wind_speed_km_s)} km/s
               </strong>
-              <small>{highlights.solar_wind_speed_km_h != null ? `≈ ${formatNumber(highlights.solar_wind_speed_km_h, 0)} km/h` : "Hourly observation"}</small>
+              <small>{highlights.solar_wind_speed_km_h != null
+                ? `≈ ${highlights.solar_wind_speed_km_h.toLocaleString("en-GB", { maximumFractionDigits: 0 })} km/h`
+                : "Hourly observation"}</small>
             </article>
             <article className={styles.stat}>
               <span>Magnetic field Bz</span>
@@ -325,35 +390,126 @@ export default function SpaceWeatherNewsArticle({
             </article>
             <article className={styles.stat}>
               <span>Zimbabwe VTEC</span>
-              <strong className={styles.statValue} style={{ color: vtecColor(highlights.vtec_tecu ?? null) }}>
-                {formatNumber(highlights.vtec_tecu)} TECU
+              <strong className={styles.statValue} style={{ color: vtecColor(zimbabweVtec) }}>
+                {zimbabweVtec != null ? `${formatNumber(zimbabweVtec)} TECU` : "— TECU"}
               </strong>
               <small>
-                {highlights.gps_l1_delay_m != null
-                  ? `≈ ${formatNumber(highlights.gps_l1_delay_m)} m vertical L1 delay`
-                  : "Ionospheric electron content"}
+                {zimbabweDelay != null
+                  ? `≈ ${formatNumber(zimbabweDelay)} m vertical L1 delay`
+                  : data.station_tec?.stations
+                    ? `${data.station_tec.stations} reporting stations · newest sample ${formatNumber(data.station_tec.freshness_minutes)} min before bulletin`
+                    : liveVtec != null
+                      ? "Live ZINGSA CORS network mean"
+                      : "Ionospheric electron content"}
               </small>
             </article>
           </div>
         </div>
       </section>
 
-      {article.sections.filter(section => section.id !== "welcome").map(section => (
+      {article.sections.filter(section => section.id !== "welcome").map(section => {
+        const chartNodes =
+          section.id === "solar_wind" || section.id === "magnetic_shield" || section.id === "geomagnetic" || section.id === "zimbabwe"
+            ? sectionChartNodes(section.id)
+            : [];
+        const hasSideMedia = chartNodes.length > 0;
+        const outlookDay = data.forecast?.[0] ?? null;
+        const outlookPoints = section.id === "outlook"
+          ? section.paragraphs.filter((paragraph, index) =>
+              index === 0 || !/NOAA outlook|forecast peak Kp/i.test(paragraph))
+          : [];
+        return (
         <section className={styles.section} key={section.id} id={`news-${section.id}`}>
           <h3 className={styles.sectionTitle}>{section.title}</h3>
-          {section.id !== "impacts" && section.paragraphs.map((paragraph, index) =>
-            section.id === "monitoring" && index > 0
-              ? null
-              : <p key={`${section.id}-${index}`}>{paragraph}</p>)}
-          {section.id === "monitoring" && (
-            <ul>
-              {section.paragraphs.slice(1).map(item => <li key={item}>{item}</li>)}
-            </ul>
+          {section.id === "outlook" ? (
+            <div className={styles.outlookLayout}>
+              {outlookPoints[0] && <p className={styles.outlookLead}>{outlookPoints[0]}</p>}
+              {outlookDay && (
+                <div className={styles.outlookMetrics} aria-label="NOAA forecast highlights">
+                  <article className={styles.stat}>
+                    <span>Forecast peak Kp</span>
+                    <strong className={styles.statValue}>{formatNumber(outlookDay.max_kp)}</strong>
+                    <small>NOAA · {outlookDay.date}</small>
+                  </article>
+                  <article className={styles.stat}>
+                    <span>R1–R2 probability</span>
+                    <strong className={styles.statValue}>
+                      {outlookDay.r1_r2_percent != null ? `${formatNumber(outlookDay.r1_r2_percent, 0)}%` : "—"}
+                    </strong>
+                    <small>Radio blackout chance</small>
+                  </article>
+                  <article className={styles.stat}>
+                    <span>S1+ probability</span>
+                    <strong className={styles.statValue}>
+                      {outlookDay.s1_percent != null ? `${formatNumber(outlookDay.s1_percent, 0)}%` : "—"}
+                    </strong>
+                    <small>Solar radiation storm chance</small>
+                  </article>
+                </div>
+              )}
+              <div className={styles.outlookPoints}>
+                {outlookPoints.slice(1).map(point => (
+                  <article className={styles.outlookPoint} key={point}>
+                    <p>{point}</p>
+                  </article>
+                ))}
+              </div>
+              {outlookSlot && <div className={styles.outlookEmbed}>{outlookSlot}</div>}
+            </div>
+          ) : (
+            <div className={hasSideMedia ? `${styles.sectionBody} ${styles.sectionSplit}` : styles.sectionBody}>
+              <div className={styles.sectionCopy}>
+                {section.id !== "impacts" && section.paragraphs.map((paragraph, index) =>
+                  section.id === "monitoring" && index > 0
+                    ? null
+                    : <p key={`${section.id}-${index}`}>{paragraph}</p>)}
+                {section.id === "monitoring" && (
+                  <ul>
+                    {section.paragraphs.slice(1).map(item => <li key={item}>{item}</li>)}
+                  </ul>
+                )}
+                {section.id === "zimbabwe" && (
+                  <div className={styles.regional} aria-label="Regional reporting-station TEC averages">
+                    {data.regional_tec.map(region => (
+                      <article className={styles.stat} key={region.region}>
+                        <span>{region.region} Zimbabwe</span>
+                        <strong className={styles.statValue} style={{ color: vtecColor(region.mean ?? null) }}>
+                          {region.mean == null ? "No data" : `${formatNumber(region.mean)} TECU`}
+                        </strong>
+                        <small>
+                          {region.stations} station{region.stations === 1 ? "" : "s"}
+                        </small>
+                        {!!region.reference_stations && region.previous_day_mean != null && (
+                          <small>
+                            Same CAT hour yesterday · {region.reference_stations} matched stations<br />
+                            {formatNumber(region.matched_current_mean)} now · {formatNumber(region.previous_day_mean)} yesterday (TECU)
+                          </small>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+              {hasSideMedia && <div className={styles.charts}>{chartNodes}</div>}
+            </div>
           )}
           {section.id === "sun" && (
             <>
+              {heroSrc && (hero?.key ?? "aia193") === "aia193" && (
+                <figure className={styles.featuredSolar}>
+                  <AnnotatedSolarDisk
+                    src={heroSrc}
+                    alt={hero?.title || "Annotated Earth-facing Sun AIA 193 Å"}
+                    onError={() => markFailed(heroSrc)}
+                  />
+                  <figcaption>
+                    Annotated AIA 193 Å — blue outlines mark candidate coronal holes.
+                    {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
+                  </figcaption>
+                </figure>
+              )}
               <Gallery
-                images={gallery}
+                images={gallery.filter(image => image.key !== "aia193")}
                 failed={failed}
                 onFail={markFailed}
               />
@@ -368,37 +524,14 @@ export default function SpaceWeatherNewsArticle({
               </div>
             </>
           )}
-          {(section.id === "solar_wind" || section.id === "magnetic_shield" || section.id === "geomagnetic") && sectionCharts(section.id)}
-          {section.id === "zimbabwe" && (
-            <>
-              <div className={styles.regionalBlock}>
-                <RegionalTecBandMap />
-                <div className={styles.regional} aria-label="Regional TEC averages">
-                  {data.regional_tec.map(region => (
-                    <article className={styles.stat} key={region.region}>
-                      <span>{region.region} Zimbabwe</span>
-                      <strong className={styles.statValue} style={{ color: vtecColor(region.mean ?? null) }}>
-                        {formatNumber(region.mean)} TECU
-                      </strong>
-                      <small>
-                        {region.stations} station{region.stations === 1 ? "" : "s"}
-                        {region.previous_day_mean != null
-                          ? ` · yesterday ${formatNumber(region.previous_day_mean)} TECU`
-                          : ""}
-                      </small>
-                    </article>
-                  ))}
-                </div>
-              </div>
-              {sectionCharts("zimbabwe")}
-              <div className={styles.mapEmbed}>
-                <ZimbabweIonoTecMaps />
-                <p className={styles.chartNote}>
-                  Read the map using its colour bar. Warmer colours show more electrons above an area and cooler colours show fewer. The red line is Zimbabwe’s border. Check the measurement status before interpreting the colours as current conditions.{" "}
-                  <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
-                </p>
-              </div>
-            </>
+          {section.id === "zimbabwe" && !archived && (
+            <div className={styles.mapEmbed}>
+              <ZimbabweIonoTecMaps />
+              <p className={styles.chartNote}>
+                Warmer colours show higher electron content and cooler colours show lower values. The red line is Zimbabwe’s border. The maps use a grid, while the bulletin mean comes from reporting stations.{" "}
+                <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
+              </p>
+            </div>
           )}
           {section.id === "impacts" && section.cards && (
             <div className={styles.impactGrid}>
@@ -420,9 +553,9 @@ export default function SpaceWeatherNewsArticle({
               ))}
             </div>
           )}
-          {section.id === "outlook" && outlookSlot}
         </section>
-      ))}
+        );
+      })}
 
       <section className={styles.section} aria-label="Did you know">
         <h3 className={styles.sectionTitle}>Did you know?</h3>

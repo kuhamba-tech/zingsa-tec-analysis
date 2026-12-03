@@ -77,7 +77,7 @@ export default function AnnotatedSolarDisk({
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         bitmap.close();
         if (cancelled) return;
-        const detected = detectCandidateCoronalHoles(imageData, { maxRegions: 2 });
+        const detected = detectCandidateCoronalHoles(imageData, { maxRegions: 4 });
         setRegions(detected.regions);
         if (!detected.regions.length) setFailedDetect(true);
       } catch {
@@ -99,7 +99,7 @@ export default function AnnotatedSolarDisk({
           {regions.map(region => (
             <polygon
               key={region.id}
-              className={styles.hole}
+              className={region.nearDiskCentre ? `${styles.hole} ${styles.centralRegion}` : styles.hole}
               points={region.polygon.map(({ x, y }) => `${(x * VIEW).toFixed(2)},${(y * VIEW).toFixed(2)}`).join(" ")}
             />
           ))}
@@ -107,8 +107,9 @@ export default function AnnotatedSolarDisk({
       </div>
       {!failedDetect && regions.length > 0 && (
         <p className={styles.note}>
-          Blue outlines mark dark areas that may be coronal holes, where faster solar wind can escape.
-          A computer flagged these areas from image brightness. The outlines alone cannot tell us whether faster wind will reach Earth.
+          {regions.some(region => !region.nearDiskCentre) && "Blue outlines mark possible coronal holes, where faster solar wind can escape. "}
+          {regions.some(region => region.nearDiskCentre) && "The dashed white outline marks a dark patch near the centre for review. "}
+          The outlines are based on image brightness.
         </p>
       )}
     </div>
