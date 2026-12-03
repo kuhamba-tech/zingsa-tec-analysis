@@ -445,6 +445,11 @@ export function GradientHybridMap({
                 }
               }
             }
+            // Keep the street network visible through the TEC fill while drawing labels at full strength.
+            ctx.globalCompositeOperation = "destination-in";
+            ctx.fillStyle = "rgba(0, 0, 0, 0.62)";
+            ctx.fillRect(0, 0, width, height);
+            ctx.globalCompositeOperation = "source-over";
             // Labelled isolines, as in Matamba & Danskin Figure 3. Missing
             // corners never participate, so contours cannot bridge data gaps.
             for (const { level, segments } of contours) {
@@ -523,7 +528,7 @@ export function GradientHybridMap({
           },
         });
       sourceRef.current = imageSource;
-      const overlay = new ImageLayer({ opacity: 0.9, source: imageSource });
+      const overlay = new ImageLayer({ source: imageSource });
 
       const landLons = ZIMBABWE_LAND.map(([lon]) => lon);
       const landLats = ZIMBABWE_LAND.map(([, lat]) => lat);

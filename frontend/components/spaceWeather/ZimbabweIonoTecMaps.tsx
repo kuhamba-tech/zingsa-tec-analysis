@@ -182,8 +182,8 @@ export default function ZimbabweIonoTecMaps({
         10:45–11:00, and 12:25–12:40 CAT. When there are too few observations,
         a later measured window on the same day may be shown. Each map
         uses 15 minutes of code TEC. Filled
-        colours are median vertical TEC in TECU on a 1° grid inside the red Zimbabwe
-        boundary. The maps share one colour scale. The most recent window is
+        colours show median vertical TEC on a 1° grid over the street map, inside
+        Zimbabwe’s red border. The maps share one colour scale. The most recent window is
         shown under them. Elevation is at least 30°.
       </p>
       {failed && (
