@@ -808,6 +808,8 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
           outlookSlot={outlookBlock}
           archived={!!archiveReference}
           liveVtec={liveMeanVtec ?? current?.mean_vtec ?? null}
+          liveBz={latest("IMF Bz") ?? solar?.solar_wind?.bz ?? null}
+          liveDst={latest("Kyoto Dst") ?? current?.dst ?? null}
         />
       ) : (
         <section className={`card ${styles.pastHour}`}>

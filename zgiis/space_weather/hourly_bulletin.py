@@ -807,7 +807,14 @@ def build_hourly_bulletin(*, monitor: dict, brief: dict, timelines: dict, outloo
         records.append((key, "GOES protons " + channel.replace(">=", "≥"), "pfu", 1, True, "solar",
                         "Use the ≥10 MeV channel for NOAA's S scale. Higher-energy channels provide separate context."))
     for key, label, unit, threshold, percent, source, impact in records:
-        max_age = HOUR * 6 if key == "kp" else HOUR * 2 if key == "dst" else HOUR * 36 if key == "f107" else HOUR
+        # Bz/Bt share the RTSW magnetometer cadence; allow the same 2 h freshness as Dst
+        # so news highlights stay aligned with the live IMF Bz / Kyoto Dst cards.
+        max_age = (
+            HOUR * 6 if key == "kp"
+            else HOUR * 2 if key in {"dst", "symh", "bz", "bt", "bx", "by"}
+            else HOUR * 36 if key == "f107"
+            else HOUR
+        )
         metrics[key] = {**assess_metric(streams[key], now, threshold, percent, max_age),
                         "label": label, "unit": unit,
                         "source": "Recorded space-weather timeline (merged live and archive)" if key in timeline_sources else SOURCES[source],

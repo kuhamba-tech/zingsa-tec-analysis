@@ -224,11 +224,17 @@ export default function SpaceWeatherNewsArticle({
   outlookSlot,
   archived = false,
   liveVtec,
+  liveBz,
+  liveDst,
 }: {
   data: HourlyScience;
   outlookSlot?: ReactNode;
   archived?: boolean;
   liveVtec?: number | null;
+  /** Live NOAA RTSW IMF Bz — same source as the dashboard IMF Bz card. */
+  liveBz?: number | null;
+  /** Live Kyoto / NOAA Dst — same source as the dashboard Dst card. */
+  liveDst?: number | null;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const [feedback, setFeedback] = useState("");
@@ -236,6 +242,19 @@ export default function SpaceWeatherNewsArticle({
   const highlights = article.highlights;
   const stationTec = data.station_tec;
   const tec = archived ? stationTec?.mean ?? null : liveVtec ?? null;
+  const bzValue = archived
+    ? highlights.bz_nT ?? null
+    : liveBz ?? highlights.bz_nT ?? null;
+  const dstValue = archived
+    ? highlights.dst_nT ?? null
+    : liveDst ?? highlights.dst_nT ?? null;
+  const bzDirection = bzValue == null
+    ? null
+    : bzValue < 0
+      ? "southward"
+      : bzValue > 0
+        ? "northward"
+        : "near zero";
   const slotsCat = newsSlotsCat(data);
   const nextEdition = nextEditionCat(data.period_end, slotsCat) ?? article.next_update_cat;
   const headline = sentenceCaseHeadline(
@@ -361,17 +380,25 @@ export default function SpaceWeatherNewsArticle({
             </article>
             <article className={styles.stat}>
               <span>Magnetic field Bz</span>
-              <strong className={styles.statValue} style={{ color: imfBzColor(highlights.bz_nT ?? null) }}>
-                {highlights.bz_nT == null ? "Unavailable" : `${formatNumber(highlights.bz_nT)} nT`}
+              <strong className={styles.statValue} style={{ color: imfBzColor(bzValue) }}>
+                {bzValue == null ? "Unavailable" : `${formatNumber(bzValue)} nT`}
               </strong>
-              <small>{highlights.bz_nT == null ? "Direction unavailable" : highlights.bz_direction ?? "Direction unavailable"}</small>
+              <small>
+                {bzValue == null
+                  ? "Direction unavailable"
+                  : `${bzDirection}${!archived && liveBz != null ? " · Live NOAA SWPC RTSW" : ""}`}
+              </small>
             </article>
             <article className={styles.stat}>
               <span>Kyoto Dst</span>
-              <strong className={styles.statValue} style={{ color: dstColor(highlights.dst_nT ?? null) }}>
-                {highlights.dst_nT == null ? "Unavailable" : `${formatNumber(highlights.dst_nT)} nT`}
+              <strong className={styles.statValue} style={{ color: dstColor(dstValue) }}>
+                {dstValue == null ? "Unavailable" : `${formatNumber(dstValue)} nT`}
               </strong>
-              <small>Global magnetic disturbance</small>
+              <small>
+                {!archived && liveDst != null
+                  ? "Live NOAA / Kyoto Dst · global magnetic disturbance"
+                  : "Global magnetic disturbance"}
+              </small>
             </article>
             <article className={styles.stat}>
               <span>{archived ? "Reporting-station TEC" : "Zimbabwe ionosphere TEC"}</span>
