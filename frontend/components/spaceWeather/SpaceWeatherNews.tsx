@@ -129,6 +129,9 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
     {!currentDays.length && <p role="status">{loading ? "Loading the NOAA outlook…" : "Current NOAA forecast values are temporarily unavailable."}</p>}
     {topics.map(topic => <section key={topic.id} className={`${styles.forecastBand} ${styles[topic.id]}`}>
       <h4>{topic.label}</h4>
+      {topic.id === "radio" && (
+        <p>Each column gives the forecast for one day. The percentages show the chance of flares that could weaken long-distance shortwave (HF) radio where it is daylight. R1–R2 means minor to moderate effects. R3 means strong effects.</p>
+      )}
       <div className={styles.days} style={{ gridTemplateColumns: `repeat(${Math.max(displayDays.length, 1)}, minmax(0, 1fr))` }}>
         {displayDays.map(day => {
           const date = new Date(day.date);
@@ -139,7 +142,9 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
               <strong>{weekday.format(date)}</strong>
               <span>{dayLabel.format(date)}</span>
             </time>
-            <strong className={styles.condition} style={{ color: forecast.statusColor }}>{forecast.status}</strong>
+            {topic.id !== "radio" && (
+              <strong className={styles.condition} style={{ color: forecast.statusColor }}>{forecast.status}</strong>
+            )}
             <div
               className={[
                 styles.icon,

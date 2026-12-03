@@ -10,6 +10,7 @@ import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type New
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
 import { safeClipboardWrite } from "@/lib/safeClipboard";
 import { dstColor, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
+import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import RegionalTecBandMap from "./RegionalTecBandMap";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
@@ -30,6 +31,18 @@ function useNarrowViewport(query = "(max-width: 640px)") {
 const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
 const NEWS_PATH = "/space-weather/?tab=news";
 const NEWS_URL = `${PUBLIC_SITE_ORIGIN}${NEWS_PATH}`;
+
+const IMPACT_ARTWORK = [
+  "satellite", "farm", "grid", "radio", "mobile",
+] as const satisfies readonly ScienceArtworkKind[];
+
+const IMPACT_ARTWORK_BY_ICON = {
+  survey: "satellite",
+  agriculture: "farm",
+  power: "grid",
+  aviation: "radio",
+  mobile: "mobile",
+} as const satisfies Record<string, ScienceArtworkKind>;
 
 const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean }> = {
   speed: { label: "Solar wind speed", unit: "km/s", color: "#eab308" },
@@ -140,7 +153,6 @@ function Gallery({ images, failed, onFail }: {
               <AnnotatedSolarDisk
                 src={src}
                 alt={image.title}
-                imageTime={image.image_time}
                 onError={() => onFail(src)}
               />
             ) : (
@@ -152,6 +164,9 @@ function Gallery({ images, failed, onFail }: {
               />
             )}
             <figcaption>
+              {image.key === "aia171" && (
+                <span>Look for bright arcs over the Sun’s edge. These are loops of hot gas shaped by the Sun’s magnetic field. </span>
+              )}
               {image.caption_public || image.title}
               {image.image_time ? ` · ${image.image_time}` : ""} · {image.credit || "NASA SDO / GSFC"}
             </figcaption>
@@ -270,7 +285,6 @@ export default function SpaceWeatherNewsArticle({
                 <AnnotatedSolarDisk
                   src={heroSrc}
                   alt={hero?.title || "Earth-facing Sun"}
-                  imageTime={hero?.image_time}
                   onError={() => markFailed(heroSrc)}
                 />
               ) : (
@@ -380,7 +394,7 @@ export default function SpaceWeatherNewsArticle({
               <div className={styles.mapEmbed}>
                 <ZimbabweIonoTecMaps />
                 <p className={styles.chartNote}>
-                  Yesterday night, morning and noon windows from the same measured pierce-point grid.{" "}
+                  Read the map using its colour bar. Warmer colours show more electrons above an area and cooler colours show fewer. The red line is Zimbabwe’s border. Check the measurement status before interpreting the colours as current conditions.{" "}
                   <a href="/tec-heatmap/">Open the full TEC heatmap</a>.
                 </p>
               </div>
@@ -394,16 +408,14 @@ export default function SpaceWeatherNewsArticle({
                   key={card.title}
                   style={{ ["--impact-accent" as string]: card.accent || "#4dbbff" }}
                 >
-                  <header className={styles.impactHead}>
-                    <span className={styles.impactIndex} aria-hidden="true">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <div className={styles.impactTitles}>
-                      {card.kicker && <span className={styles.impactKicker}>{card.kicker}</span>}
-                      <strong>{card.title}</strong>
-                    </div>
-                  </header>
-                  <p>{card.body}</p>
+                  <div className={styles.impactArtwork}>
+                    <ScienceArtwork kind={(card.icon && IMPACT_ARTWORK_BY_ICON[card.icon]) ?? IMPACT_ARTWORK[index] ?? "satellite"} />
+                  </div>
+                  <div className={styles.impactCopy}>
+                    {card.kicker && <span className={styles.impactKicker}>{card.kicker}</span>}
+                    <h4>{card.title}</h4>
+                    <p>{card.body}</p>
+                  </div>
                 </article>
               ))}
             </div>

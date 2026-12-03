@@ -129,8 +129,8 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
   const bzDirection = bz == null ? "near zero" : bz < 0 ? "southward" : bz > 0 ? "northward" : "near zero";
   const welcome = (
     `${greetingForCat(options?.archived ? data.period_end : null)} and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, `
-    + "activity on its surface can influence navigation on mobile phones, satellites, agricultural machinery, "
-    + "aircraft and electricity networks here on Earth."
+    + "activity there can affect satellite navigation on phones and farm machinery, radio communications for aircraft "
+    + "and, during strong geomagnetic storms, electricity networks."
   );
   const publicHeadline = data.headline.toLowerCase().includes("storm")
     ? "ZINGSA is monitoring heightened geomagnetic activity as solar wind interacts with Earth’s magnetic shield"
@@ -141,30 +141,35 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       title: "Surveying and satellite navigation",
       kicker: "GNSS · Positioning",
       accent: "#4dbbff",
+      icon: "survey" as const,
       body: "Changes in the ionosphere can affect the accuracy and stability of satellite navigation signals. The available measurements alone do not establish significant positioning degradation.",
     },
     {
       title: "Agriculture",
       kicker: "Precision farming",
       accent: "#00ff88",
+      icon: "agriculture" as const,
       body: "Modern agricultural machinery increasingly depends on satellite navigation. ZINGSA does not recommend work hours from TEC alone.",
     },
     {
       title: "Electricity supply",
       kicker: "Power grid",
       accent: "#fde68a",
+      icon: "power" as const,
       body: "During strong geomagnetic storms, changing magnetic fields can generate unwanted currents in long transmission lines. Local measurements are needed to confirm any effect in Zimbabwe.",
     },
     {
       title: "Aviation and radio communications",
       kicker: "HF · Aviation",
       accent: "#ff8c00",
+      icon: "aviation" as const,
       body: `Powerful solar flares can interfere with high-frequency radio. Current GOES X-ray flux level: ${data.solar.flux_level ?? "unavailable"}; radio scale: ${data.solar.r_level ?? "unavailable"}.`,
     },
     {
       title: "Satellites, telecommunications and everyday mobile navigation",
       kicker: "Space · Mobile GNSS",
       accent: "#72dc84",
+      icon: "mobile" as const,
       body: "Strong space weather can affect satellites and the signals used by phones and vehicle navigation. The available observations do not establish widespread technological disruption.",
     },
   ];
@@ -176,6 +181,7 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       title: "What is happening on the Sun?",
       paragraphs: [
         "We begin by looking at the side of the Sun currently facing Earth.",
+        "ZINGSA monitors sunspots, dark regions where strong magnetic fields can drive eruptions. Flare radiation takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours, and Earth-directed clouds of solar material typically take one to three days.",
         `Earth-facing active regions in the latest available summary: ${data.solar.active_regions ?? "unavailable"}.`,
         data.sections[0]?.interpretation || "NOAA solar-region and flare catalogs provide context for current solar activity.",
         ...data.summary.slice(0, 1),
@@ -185,8 +191,10 @@ export function resolvePublicArticle(data: HourlyScience, options?: { archived?:
       id: "solar_wind",
       title: "Solar winds reaching Earth",
       paragraphs: [
-        "The Sun continuously releases a stream of electrically charged particles into space — the solar wind.",
-        `Latest observed solar wind speed: ${fmt(speed, "km/s")}${speed != null ? ` (about ${fmt(speed * 3600, "km/h")})` : ""}.`,
+        "Just as winds blow across Earth, the Sun continuously sends a stream of electrically charged particles into space. This is the solar wind.",
+        speed == null
+          ? "A recent solar wind speed reading is unavailable."
+          : `The latest reading was about ${Math.round(speed).toLocaleString("en-GB")} km/s, or ${(Math.round(speed * 0.36) * 10_000).toLocaleString("en-GB")} km/h.`,
         `Trend across the hour: ${data.metrics.speed?.trend ?? "unavailable"}. Proton density: ${fmt(density, "particles per cubic centimetre")}.`,
         "Speed alone does not decide whether a geomagnetic storm will occur. Scientists also examine the magnetic field carried by these particles.",
       ],

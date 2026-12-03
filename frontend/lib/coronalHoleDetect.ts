@@ -100,7 +100,8 @@ export function detectCandidateCoronalHoles(
 
   const sorted = [...intensities].sort((a, b) => a - b);
   const median = percentile(sorted, 0.5);
-  const darkCut = Math.min(percentile(sorted, 0.22), median * 0.58);
+  // Slightly inclusive dark cut so Earth-facing CH candidates still appear on bright AIA frames.
+  const darkCut = Math.min(percentile(sorted, 0.28), median * 0.72);
   const mask = new Uint8Array(width * height);
   for (let n = 0; n < diskIndex.length; n += 1) {
     if (intensities[n]! <= darkCut) mask[diskIndex[n]!] = 1;
@@ -136,7 +137,7 @@ export function detectCandidateCoronalHoles(
     }
     const area = pixels.length;
     const diskArea = Math.PI * radius * radius;
-    if (area < diskArea * 0.0035) continue;
+    if (area < diskArea * 0.0025) continue;
     blobs.push({ pixels, area, sumX, sumY, start: pixels[0]! });
   }
 

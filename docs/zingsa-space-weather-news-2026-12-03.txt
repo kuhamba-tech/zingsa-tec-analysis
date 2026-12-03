@@ -1,0 +1,153 @@
+ZINGSA SPACE WEATHER NEWS
+Thursday, 3 December 2026 · 10:09 CAT · Observation window 09:09–10:09 CAT
+Publication copy based on the supplied reporting snapshot
+
+FULL WEBSITE NEWS · 5–6 MINUTES WITH THE GRAPHICS
+
+Solar wind speeds up as Zimbabwe monitors shortwave radio and satellite navigation
+
+Good morning and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, activity there can affect satellite navigation on phones and farm machinery, radio communications for aircraft and, during strong geomagnetic storms, electricity networks.
+
+The latest reading was about 420 kilometres per second, up 29.8 kilometres per second over the hour. ZINGSA's radio outlook for 3–5 December shows a daily chance of solar flares that could interfere with shortwave radio on the sunlit side of Earth. The supplied observations did not establish widespread disruption to navigation or telecommunications in Zimbabwe.
+
+What the Sun images show
+
+ZINGSA scientists are monitoring sunspots, dark regions of strong magnetic activity where eruptions can occur. Radiation from a solar flare takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours. A cloud of solar material headed towards Earth typically takes one to three days.
+
+The orange image from NASA's Solar Dynamics Observatory shows the side of the Sun facing Earth. The blue outlines identify dark areas that a computer has flagged as possible coronal holes. A confirmed coronal hole is a region where faster solar wind can escape. Whether that wind reaches us depends in part on where the hole is and how the Sun rotates.
+
+The gold image shows the Sun's outer atmosphere in a different kind of ultraviolet light. Look around the edge for bright arches. These are loops of hot gas shaped by the Sun's magnetic field. Bright structures can persist without an eruption. The earlier supplied bulletin reported no flare peaks during its observation window.
+
+Why ZINGSA watches the solar wind
+
+Just as winds blow across Earth, the Sun continuously sends a stream of electrically charged particles into space. This is the solar wind. The stream was travelling at about 420 kilometres per second, or about 1.5 million kilometres per hour. Its speed rose by 29.8 kilometres per second over the reporting hour and remained below ZINGSA's 500 kilometres per second threshold for elevated speed.
+
+Speed is one part of the picture. Scientists also track the magnetic field carried by the wind. When that magnetic field points southward for a sustained period, the wind can transfer energy more readily into Earth's magnetic environment. A small change in speed by itself tells us little about the chance of a geomagnetic storm.
+
+Faster solar wind could reach Earth on 4–5 December
+
+NOAA's 02:30 CAT forecast expects a faster stream of solar wind from a coronal hole on 4–5 December. Earth's magnetic field is expected to stay mostly quiet on 3 December. It may become unsettled to active over the following two days, with isolated periods of G1, the minor geomagnetic storm level.
+
+NOAA reported seeing no Earth-directed coronal mass ejections in the available telescope images. A coronal mass ejection is a cloud of solar material thrown into space. The faster wind from the coronal hole is the main driver identified in NOAA's outlook. The effects will depend on the speed, density and magnetic field of the arriving wind.
+
+ZINGSA will monitor changes above Zimbabwe through its national network of continuously operating satellite reference stations (CORS). Those observations help assess conditions for satellite navigation, surveying and GPS-guided farming.
+
+How to read the shortwave outlook
+
+Read the dates across the top of the three-day graphic. The supplied chart shows the same numbers for Thursday 3, Friday 4 and Saturday 5 December. Each day has a 25% chance of an M-class flare and a 5% chance of an X-class flare, as displayed in the forecast. These are probabilities for each individual day.
+
+If a flare occurs, its radiation can weaken high-frequency radio, also called HF or shortwave, in places where it is daytime. HF is used for some long-distance communications, including in aviation. On the NOAA radio blackout scale, R1 and R2 describe minor and moderate effects. R3 describes strong effects. A forecast labelled “Radio Watch” signals a possibility. Whether a particular radio link is affected depends on the flare and which parts of Earth are sunlit at the time.
+
+What Zimbabwe is measuring
+
+The ionosphere is a region high above us that contains free electrons. Satellite signals travel through it on their way to phones, survey equipment and machinery guided by GPS. The total electron content, or TEC, tells us how many free electrons there are along a column or path through that region. The unit on the map is TECU.
+
+On the current TEC map, the red outline is Zimbabwe's border. Compare the colours inside the border with the scale to the right. Yellow and orange indicate more electrons. Blue indicates fewer. Always read the measurement status as well as the colours. The supplied screenshot still says it is awaiting measurements, so its colours and labels cannot verify a current reading. Sunlight naturally changes electron content over the course of the day. The time of day and the quality of the measurements matter when comparing one map with another.
+
+What this means for people using GPS or radio
+
+For most people, the snapshot gives no confirmed evidence of widespread navigation problems. Surveyors and engineers who need centimetre-level positioning can follow their normal field checks. Farmers using automated steering and operators of satellite-guided machinery can use their equipment's positioning-quality indicators before starting work that relies on precise guidance. People using HF radio can follow their normal communications procedures and watch for updated forecasts.
+
+Space weather works on several clocks. Light from a flare takes about eight minutes to travel from the Sun to Earth. A cloud of solar material, called a coronal mass ejection, can take days. That difference is one reason forecasters track flares, the solar wind and conditions above Zimbabwe separately.
+
+Live updates from ZINGSA
+https://zingsa-gnss-tec.vercel.app/space-weather/
+
+
+WHATSAPP NEWS WITH SUPPORTING IMAGES · 4–5 MINUTES WITH IMAGE READING
+
+☀️ *ZINGSA SPACE WEATHER NEWS*
+_Thursday, 3 December 2026 · Zimbabwe_
+
+*Solar wind speeds up. Shortwave radio outlook issued for 3–5 December.*
+
+Good morning and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, activity there can affect satellite navigation on phones and farm machinery, radio communications for aircraft and, during strong geomagnetic storms, electricity networks.
+
+The latest solar wind reading was about *420 kilometres per second*. The wind speed rose by *29.8 kilometres per second* over the hour and remained below ZINGSA's elevated-speed threshold of 500 kilometres per second. The earlier bulletin reported no flare peaks during its observation window.
+
+*Picture 1 — Why are there blue outlines on the Sun?*
+
+The blue outlines in the orange picture point out dark areas that may be coronal holes. Faster solar wind can escape from these regions. A computer flagged the patches from their brightness. Scientists look at where a confirmed hole lies and how the Sun rotates to assess whether faster wind might reach Earth.
+
+*Picture 2 — What are the bright arches?*
+
+Look near the edge of the Sun in the gold picture. The bright arches are loops of hot gas shaped by the Sun's magnetic field. NASA took the orange and gold views in different kinds of ultraviolet light. Each view brings out different features in the Sun's outer atmosphere.
+
+*Picture 3 — What do the colours over Zimbabwe mean?*
+
+The red line is Zimbabwe's border. The scale on the right tells you how to read the colours. Yellow and orange mean more electrons high in the atmosphere. Blue means fewer. Satellite navigation signals pass through this layer, called the ionosphere. Sunlight changes its electron content over the day. The screenshot says *awaiting measurements*, so use this image to learn how to read the map and check the live page for an updated measurement window.
+
+*Picture 4 — What does the radio outlook say?*
+
+For each day from Thursday to Saturday, the chart shows a *25% chance of an M-class flare* and a *5% chance of an X-class flare*. A flare can weaken shortwave (HF) radio where it is daylight. R1–R2 means minor to moderate radio effects and R3 means strong effects. The chances shown apply to each day.
+
+*Could Earth's magnetic field become more disturbed?*
+
+NOAA expects faster solar wind from a coronal hole on *4–5 December*, with isolated periods of *G1 (minor)* geomagnetic storm conditions possible. ZINGSA will use its national satellite reference stations to monitor changes above Zimbabwe.
+
+*What does it mean for you?*
+
+The available observations did not establish widespread space-weather disruption to navigation or telecommunications in Zimbabwe. If you use precise satellite positioning for surveying, farming or machinery, check the positioning-quality indicator as usual. If you rely on shortwave radio for long-distance communications, check the latest outlook as part of your normal operating routine.
+
+🌐 *Live updates*
+https://zingsa-gnss-tec.vercel.app/space-weather/
+
+_Zimbabwe National Geospatial and Space Agency (ZINGSA)_
+
+
+SHORT WHATSAPP NEWS FLASH · ABOUT 1 MINUTE
+
+☀️ *ZINGSA SPACE WEATHER FLASH | 3 DECEMBER 2026*
+
+Solar wind reached about *420 km/s* by 10:09 CAT, up *29.8 km/s* over the reporting hour.
+
+NOAA expects faster wind from a coronal hole on *4–5 December*. Brief periods of *G1 (minor)* geomagnetic storm conditions are possible.
+
+For each day from *3 to 5 December*, the radio outlook shows a *25% chance of an M-class flare* and a *5% chance of an X-class flare*. A flare can weaken shortwave radio in places where it is daylight.
+
+The available information did not establish widespread navigation or telecommunications disruption in Zimbabwe. The supplied electron-content map was awaiting measurements.
+
+🌐 Live updates: https://zingsa-gnss-tec.vercel.app/space-weather/
+
+
+VIDEO NEWS PRESENTATION · 5–7 MINUTES WITH GRAPHIC HOLDS
+
+[0:00–0:45 · Presenter. Show “Thursday, 3 December 2026” and “Solar wind speeds up”.]
+Good morning and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, activity there can affect satellite navigation on phones and farm machinery, radio communications for aircraft and, during strong geomagnetic storms, electricity networks. Today we're following three things. First, what the Sun looks like in ultraviolet light. Second, what the three-day outlook means for people who use shortwave radio. And third, how to read the map of electron content above Zimbabwe. During the reporting hour, the solar wind was travelling at about 420 kilometres per second.
+
+[0:45–1:55 · Orange solar image, then gold solar image. Pause on each marked feature.]
+Here is the side of the Sun facing Earth, seen by NASA's Solar Dynamics Observatory. Follow the blue outlines to the dark patches. The computer has marked them as possible coronal holes. If confirmed, they are places where faster solar wind can escape. Forecasters check where a hole is on the Sun and consider how the Sun moves before assessing whether faster wind might reach Earth.
+
+Now look at the gold image. The Sun's outer atmosphere looks different in this kind of ultraviolet light. Follow the bright arcs near the edge of the Sun. These are loops of hot gas shaped by the Sun's magnetic field. Different views bring different features into focus.
+
+[1:55–2:45 · Show “420 km/s observed” and “500 km/s ZINGSA monitoring threshold”.]
+The solar wind is the stream of charged particles that flows away from the Sun all the time. At the speed we saw in this report, it would cover about 1.5 million kilometres in an hour. Its speed rose by 29.8 kilometres per second during the reporting hour. It remained below ZINGSA's elevated-speed threshold. Scientists track which way its magnetic field points too. That direction helps determine how readily the wind can transfer energy into Earth's magnetic environment.
+
+[2:45–3:55 · Show “4–5 December · G1 (minor) possible”, then the shortwave outlook.]
+NOAA expects a faster stream of solar wind from a coronal hole on Friday and Saturday. There may be isolated periods of G-one, the minor geomagnetic storm level. ZINGSA will monitor satellite signals from its reference stations to see how conditions above Zimbabwe respond.
+
+Let's look at the outlook for Thursday, Friday and Saturday. Each column belongs to one day. The chart shows the same chances on all three days. There is a 25 percent chance of an M-class flare and a five percent chance of an X-class flare for each day. If a flare happens, its radiation can weaken shortwave radio on the part of Earth facing the Sun. R-one and R-two mean minor to moderate radio effects. R-three means strong effects. Use the forecast times and the latest observations to follow how the situation develops.
+
+[3:55–5:05 · Zimbabwe TEC map. Highlight the border, colour scale and measurement notice.]
+High above Zimbabwe, sunlight helps create a region with free electrons called the ionosphere. Satellite signals cross that region on their way to equipment on the ground. Starting with the red outline, you can see where the map shows Zimbabwe. Now look at the colour scale on the right. Yellow or orange indicates more electrons, while blue indicates fewer. Before reading any of the numbers, look for the measurement status. This example says it's awaiting measurements. You can use it as a guide to the map and check the live page for a confirmed measurement window.
+
+[5:05–5:55 · Presenter. Hold closing link for at least ten seconds.]
+The observations available for this bulletin did not establish widespread space-weather disruption to navigation or telecommunications in Zimbabwe. If your work depends on precise GPS, keep checking the quality indicators on your equipment. If you use HF radio for long-distance communications, follow the latest outlook along with your normal operating checks. ZINGSA scientists are monitoring sunspots, dark regions of strong magnetic activity where eruptions can occur. Radiation from a solar flare takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours. A cloud of solar material headed towards Earth typically takes one to three days. That's why ZINGSA tracks both the Sun and conditions closer to home. For updates, visit the ZINGSA space weather page shown on screen. Thank you for joining us.
+
+
+IMAGE CALLOUTS AND ACCESSIBLE DESCRIPTIONS
+
+1. Orange Sun (NASA SDO/AIA 193 Å). Point to either cyan outline with “Possible coronal hole — faster solar wind can escape here.” Match the second outline with “Another area flagged for review.” Place both labels clear of the disk edge. Captured at about 09:17 CAT on 3 December, as shown by the image stamp.
+2. Gold Sun (NASA SDO/AIA 171 Å). Point to a visibly bright arc near the outer edge with “Hot gas follows the Sun's magnetic field.” Use the image's own capture time if including a timestamp.
+3. Zimbabwe electron-content map. Point to the red border with “Zimbabwe”. Point to the scale with “Yellow/orange = more electrons. Blue = fewer.” Highlight the status line with “Awaiting measurements in this screenshot”.
+4. Radio outlook. Bracket the three date headings with “One forecast per day”. Point to the two probability lines with “25% M-class flare chance” and “5% X-class flare chance”. Point to “Radio Watch” with “Shortwave radio could weaken where it is daylight.”
+5. November reference graphic. Place “ARCHIVE · 26–30 NOVEMBER 2026” across the top if reused for education. Point to the upper panel with “Aurora outlook for places nearer the poles” and to the lower panel with “Shortwave radio forecast for those dates”. Keep it out of the December bulletin sequence.
+
+Editorial verification
+The draft's 42.45 and 27.81 TECU figures were left out because the supplied map was awaiting measurements and did not substantiate those readings. The 420 km/s latest reading and the 29.8 km/s rise come from the newer 10:09 CAT update. Flare observation statements are from the supplied bulletin. The dates and probabilities are from the supplied December forecast graphic. Recheck all time-sensitive values if publishing outside the snapshot period.
+
+Sources for background and scale definitions
+NOAA forecast discussion issued 3 December at 02:30 CAT — https://services.swpc.noaa.gov/text/discussion.txt
+NASA SDO AIA imaging channels — https://sdo.gsfc.nasa.gov/data/channels.php
+NASA coronal loops — https://www.nasa.gov/image-article/coronal-loops-over-sunspot-group/
+NOAA space weather scales — https://www.swpc.noaa.gov/noaa-scales-explanation

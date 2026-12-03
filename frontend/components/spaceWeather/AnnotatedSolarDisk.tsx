@@ -6,35 +6,53 @@ import { detectCandidateCoronalHoles, type CoronalHoleRegion } from "@/lib/coron
 import styles from "./AnnotatedSolarDisk.module.css";
 
 const API_KEY = process.env.NEXT_PUBLIC_API_KEY ?? "";
+const VIEW = 100;
 
-function proxyUrl(src: string) {
+function nextProxyUrl(src: string) {
+  return `/api/sdo-image-proxy?url=${encodeURIComponent(src)}`;
+}
+
+function fastapiProxyUrl(src: string) {
   return resolveClientApiUrl(`/space-weather/sdo-image-proxy?url=${encodeURIComponent(src)}`);
 }
 
-function labelAnchor(region: CoronalHoleRegion, index: number) {
-  // Match the sample card: CH1 top-right, CH2 bottom-left.
-  if (index === 0) {
-    return {
-      x: Math.min(0.92, region.centroid.x + 0.18),
-      y: Math.max(0.08, region.centroid.y - 0.16),
-    };
+async function fetchImageBlob(src: string) {
+  const attempts: Array<{ url: string; headers?: HeadersInit }> = [
+    { url: nextProxyUrl(src) },
+    {
+      url: fastapiProxyUrl(src),
+      headers: API_KEY ? { "X-API-Key": API_KEY } : {},
+    },
+  ];
+
+  let lastError: Error | null = null;
+  for (const attempt of attempts) {
+    try {
+      const response = await fetch(attempt.url, {
+        cache: "force-cache",
+        headers: attempt.headers,
+      });
+      if (!response.ok) throw new Error(`proxy ${response.status}`);
+      const blob = await response.blob();
+      if (!blob.type.startsWith("image/") && blob.size < 1024) {
+        throw new Error("proxy returned non-image");
+      }
+      return blob;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
   }
-  return {
-    x: Math.max(0.08, region.centroid.x - 0.22),
-    y: Math.min(0.9, region.centroid.y + 0.18),
-  };
+  throw lastError ?? new Error("SDO proxy unavailable");
 }
 
 export default function AnnotatedSolarDisk({
   src,
   alt,
-  imageTime,
   onError,
   className,
 }: {
   src: string;
   alt: string;
-  imageTime?: string | null;
   onError?: () => void;
   className?: string;
 }) {
@@ -48,12 +66,7 @@ export default function AnnotatedSolarDisk({
 
     async function run() {
       try {
-        const response = await fetch(proxyUrl(src), {
-          cache: "force-cache",
-          headers: API_KEY ? { "X-API-Key": API_KEY } : {},
-        });
-        if (!response.ok) throw new Error(`proxy ${response.status}`);
-        const blob = await response.blob();
+        const blob = await fetchImageBlob(src);
         const bitmap = await createImageBitmap(blob);
         const canvas = document.createElement("canvas");
         canvas.width = bitmap.width;
@@ -66,6 +79,7 @@ export default function AnnotatedSolarDisk({
         if (cancelled) return;
         const detected = detectCandidateCoronalHoles(imageData, { maxRegions: 2 });
         setRegions(detected.regions);
+        if (!detected.regions.length) setFailedDetect(true);
       } catch {
         if (!cancelled) setFailedDetect(true);
       }
@@ -82,53 +96,19 @@ export default function AnnotatedSolarDisk({
       <div className={styles.frame}>
         <img src={src} alt={alt} loading="lazy" onError={onError} />
         <svg className={styles.overlay} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <text className={styles.title} x="3.2" y="5.2">
-            SDO/AIA 193 Å — Candidate coronal holes
-          </text>
-          {regions.map((region, index) => {
-            const anchor = labelAnchor(region, index);
-            const points = region.polygon.map(point => `${point.x * 100},${point.y * 100}`).join(" ");
-            const textWidth = Math.min(46, Math.max(28, region.label.length * 1.55));
-            const boxX = anchor.x * 100 - (index === 0 ? 2 : textWidth - 2);
-            const boxY = anchor.y * 100 - 3.2;
-            const tipX = region.centroid.x * 100;
-            const tipY = region.centroid.y * 100;
-            const labelJoinX = index === 0 ? boxX : boxX + textWidth;
-            const labelJoinY = boxY + 3.2;
-            return (
-              <g key={region.id}>
-                <polygon className={styles.hole} points={points} />
-                <line
-                  className={styles.leader}
-                  x1={labelJoinX}
-                  y1={labelJoinY}
-                  x2={tipX}
-                  y2={tipY}
-                />
-                <rect
-                  className={styles.tag}
-                  x={boxX}
-                  y={boxY}
-                  width={textWidth}
-                  height={6.4}
-                  rx="1.2"
-                  ry="1.2"
-                />
-                <text className={styles.tagText} x={boxX + 1.6} y={boxY + 4.2}>
-                  {region.label}
-                </text>
-              </g>
-            );
-          })}
-          <text className={styles.stamp} x="3.2" y="97.4">
-            {imageTime ? `SDO/AIA 193 ${imageTime}` : "SDO/AIA 193"}
-          </text>
+          {regions.map(region => (
+            <polygon
+              key={region.id}
+              className={styles.hole}
+              points={region.polygon.map(({ x, y }) => `${(x * VIEW).toFixed(2)},${(y * VIEW).toFixed(2)}`).join(" ")}
+            />
+          ))}
         </svg>
       </div>
       {!failedDetect && regions.length > 0 && (
         <p className={styles.note}>
-          Cyan outlines mark the darkest Earth-facing patches on this AIA 193 Å frame as candidate coronal holes.
-          Labels are automatic intensity detections, not a NOAA CH catalogue entry.
+          Blue outlines mark dark areas that may be coronal holes, where faster solar wind can escape.
+          A computer flagged these areas from image brightness. The outlines alone cannot tell us whether faster wind will reach Earth.
         </p>
       )}
     </div>

@@ -14,6 +14,7 @@
   --text-muted: #ffffff;
   color: #fff;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -61,7 +62,7 @@
   letter-spacing: 0.04em;
   text-transform: uppercase;
   padding: 0.5rem 1rem !important;
-  min-height: 2.4rem;
+  min-height: 44px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -976,13 +977,14 @@
 @media (max-width: 520px) {
   .audienceToggle {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .audienceBtn {
     width: 100%;
     padding: 0.55rem 0.65rem !important;
     font-size: 0.72rem;
+    white-space: normal;
   }
 }
 

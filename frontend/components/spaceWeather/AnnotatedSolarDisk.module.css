@@ -27,52 +27,21 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-}
-
-.title {
-  fill: #fff;
-  font-size: 11px;
-  font-weight: 750;
-  font-family: system-ui, sans-serif;
-}
-
-.stamp {
-  fill: #fff;
-  font-size: 9px;
-  font-family: system-ui, sans-serif;
-  opacity: 0.92;
+  overflow: hidden;
 }
 
 .hole {
   fill: none;
   stroke: #67e8f9;
-  stroke-width: 1.6;
+  stroke-width: 2px;
   stroke-linejoin: round;
   stroke-linecap: round;
-}
-
-.leader {
-  fill: none;
-  stroke: #67e8f9;
-  stroke-width: 1.4;
-}
-
-.tag {
-  fill: #000;
-  stroke: #67e8f9;
-  stroke-width: 1.2;
-}
-
-.tagText {
-  fill: #fff;
-  font-size: 9.5px;
-  font-weight: 700;
-  font-family: system-ui, sans-serif;
+  vector-effect: non-scaling-stroke;
 }
 
 .note {
   margin: 0.35rem 0 0;
   color: #fff;
-  font-size: 0.7rem;
-  line-height: 1.35;
+  font-size: 0.85rem;
+  line-height: 1.5;
 }

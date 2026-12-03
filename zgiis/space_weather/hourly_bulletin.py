@@ -393,7 +393,7 @@ def public_headline(headline: str, metrics: dict, activity: dict) -> str:
     if activity.get("longest_strong_southward_minutes") and activity["longest_strong_southward_minutes"] >= 15 and bz is not None and bz < 0:
         return "Solar winds continue to reach Earth as Zimbabwe monitors changes in the upper atmosphere"
     if metrics["speed"]["trend"] == "Increasing" and speed is not None:
-        return "Faster solar wind is arriving at Earth while ZINGSA watches effects above Zimbabwe"
+        return "Solar wind speeds up as ZINGSA monitors conditions above Zimbabwe"
     if speed is not None:
         return "Solar winds continue to reach Earth as Zimbabwe monitors changes in the upper atmosphere"
     return "ZINGSA Space Weather News: monitoring the Sun, Earth and skies above Zimbabwe"
@@ -414,8 +414,8 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
     public_title = public_headline(headline, metrics, activity)
     welcome = (
         f"{greeting_for_cat(period_end)} and welcome to ZINGSA Space Weather News. Although the Sun is about 150 million kilometres away, "
-        "activity on its surface can influence navigation on mobile phones, satellites, agricultural machinery, "
-        "aircraft and electricity networks here on Earth."
+        "activity there can affect satellite navigation on phones and farm machinery, radio communications for aircraft "
+        "and, during strong geomagnetic storms, electricity networks."
     )
     sun_body = [
         "We begin by looking at the side of the Sun currently facing Earth.",
@@ -425,9 +425,8 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
             f"{'unavailable' if solar.get('active_regions') is None else solar['active_regions']}."
         ),
         (
-            "Solar flare radiation can reach Earth in about eight minutes; energetic particles may arrive in minutes to hours; "
-            "and Earth-directed eruptions of solar material typically take one to three days. Arrival times are educational "
-            "context, not a declaration that an eruption is en route."
+            "Radiation from a solar flare takes about eight minutes to reach Earth. Energetic particles can arrive in minutes to hours. "
+            "A cloud of solar material headed towards Earth typically takes one to three days."
         ),
     ]
     if solar.get("hour_flares") and solar["hour_flares"].get("largest"):
@@ -444,12 +443,23 @@ def build_public_article(*, headline: str, metrics: dict, activity: dict, solar:
     else:
         sun_body.append("An Earth-directed coronal mass ejection assessment is unavailable in the supplied observations.")
 
+    wind_summary = "A recent solar wind speed reading is unavailable."
+    if speed["latest"] is not None:
+        speed_kmh = round(speed["latest"] * 3_600, -4)
+        wind_summary = f"The latest reading was about {speed['latest']:,.0f} km/s, or {speed_kmh:,.0f} km/h."
+    wind_change = "There were too few readings to report how the speed changed over the hour."
+    if speed["change"] is not None:
+        change = speed["change"]
+        if change:
+            direction = "rose" if change > 0 else "fell"
+            amount = f"{abs(change):,.2f}".rstrip("0").rstrip(".")
+            wind_change = f"The speed {direction} by {amount} km/s over the reporting hour."
+        else:
+            wind_change = "The first and last speed readings for the hour were the same."
     wind_body = [
-        "Just as winds blow across Earth, the Sun continuously releases a stream of electrically charged particles into space — the solar wind.",
-        f"Latest observed solar wind speed: {format_value(speed['latest'], 'km/s')}"
-        + (f" (about {format_value(speed['latest'] * 3600, 'km/h', 0)})." if speed["latest"] is not None else "."),
-        f"Over the past hour the speed trend is described as {speed['trend'].lower()}"
-        + (f", with a net change of {format_value(speed['change'], 'km/s')}." if speed["change"] is not None else "."),
+        "Just as winds blow across Earth, the Sun continuously sends a stream of electrically charged particles into space. This is the solar wind.",
+        wind_summary,
+        wind_change,
         f"Proton density is {format_value(density['latest'], 'particles per cubic centimetre')}.",
         "Speed alone does not decide whether a geomagnetic storm will occur. Scientists also examine the magnetic field carried by these particles.",
     ]
@@ -638,6 +648,7 @@ def build_engineer_article(*, headline: str, summary: list, sections: list, metr
 
 def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict:
     highlights = public["highlights"]
+    wind_summary, wind_change = public["sections"][2]["paragraphs"][1:3]
     detailed = [
         f"*{public['brand']}*",
         public["tagline"],
@@ -647,7 +658,8 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
         "",
         public["welcome"],
         "",
-        f"Solar wind: {format_value(highlights.get('solar_wind_speed_km_s'), 'km/s')}",
+        wind_summary,
+        wind_change,
         f"Bz: {format_value(highlights.get('bz_nT'), 'nT')} ({highlights.get('bz_direction')})",
         f"Dst: {format_value(highlights.get('dst_nT'), 'nT')}",
         f"Zimbabwe VTEC: {format_value(highlights.get('vtec_tecu'), 'TECU')}",
@@ -661,16 +673,13 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
     short = [
         f"ZINGSA Space Weather News · {public['published_cat']}",
         public["headline"],
-        f"Wind {format_value(highlights.get('solar_wind_speed_km_s'), 'km/s')} · "
-        f"Bz {format_value(highlights.get('bz_nT'), 'nT')} · "
-        f"VTEC {format_value(highlights.get('vtec_tecu'), 'TECU')}",
+        wind_summary,
         "No widespread technological disruption established from available observations.",
         public["live_url"],
     ]
     flash = (
         f"ZINGSA flash: {public['headline']} "
-        f"Wind {format_value(highlights.get('solar_wind_speed_km_s'), 'km/s')}, "
-        f"Bz {format_value(highlights.get('bz_nT'), 'nT')}. Details: {public['live_url']}"
+        f"{wind_summary} Details: {public['live_url']}"
     )
     engineer_text = [
         f"ZINGSA hourly science · {engineer['window_cat']}",
@@ -683,9 +692,8 @@ def build_whatsapp_packages(public: dict, engineer: dict, metrics: dict) -> dict
         NEWS_URL,
     ]
     narration = [
-        f"Welcome to ZINGSA Space Weather News for {public['published_cat']}.",
-        public["headline"] + ".",
         public["welcome"],
+        public["headline"] + ".",
     ]
     for section in public["sections"][1:]:
         narration.append(section["title"] + ".")
