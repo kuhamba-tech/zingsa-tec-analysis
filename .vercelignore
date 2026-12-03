@@ -8,6 +8,9 @@
 .venv/
 .vercel/
 .vscode/
+.verification-ui/
+.verification-pytecgg/
+.verification-continuous-marker.png
 .whatsapp-alerts/
 scripts/whatsapp-group/
 .env

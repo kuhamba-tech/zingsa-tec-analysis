@@ -14,13 +14,10 @@ import {
 } from "@/lib/zimbabweBoundary";
 import { gradientContourSegments, sampleGradient } from "@/lib/tecGradientContours";
 
-/** Same Street basemap as the CORS map “Street” layer. */
-const STREET_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}";
-/** Place names drawn above the TEC overlay so cities stay readable. */
-const PLACE_LABELS_URL =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
-const STREET_ATTRIBUTION = "Esri Street Map";
+/** OpenStreetMap street tiles — city/area names readable at Zimbabwe country zoom. */
+const STREET_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const STREET_ATTRIBUTION =
+  '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
 
 const EMPTY_GRID: Array<Array<number | null>> = [];
 /** Shared XYZ sources so all TEC panels reuse one tile cache / in-flight loads. */
@@ -344,11 +341,11 @@ export function GradientHybridMap({
       const tileSource = (url: string, attributions: string) => {
         let source = sharedTileSources.get(url);
         if (!source) {
-          // Allow denser street tiles so town and area names remain readable.
           source = new XYZ({
             url,
             attributions,
-            maxZoom: 12,
+            maxZoom: 18,
+            crossOrigin: "anonymous",
           });
           sharedTileSources.set(url, source);
         }
@@ -539,9 +536,9 @@ export function GradientHybridMap({
           (Math.min(...landLons) + Math.max(...landLons)) / 2,
           (Math.min(...landLats) + Math.max(...landLats)) / 2,
         ),
-        zoom: 6.4,
-        maxZoom: 9,
-        minZoom: 5,
+        zoom: 7,
+        maxZoom: 11,
+        minZoom: 5.5,
       });
       const created = new Map({
         // Cap at 1 — four retina maps were downloading 4–9× the tile pixels needed.
@@ -552,11 +549,6 @@ export function GradientHybridMap({
             preload: 0,
           }),
           overlay,
-          // Labels above TEC so Harare / Bulawayo / provinces remain visible.
-          new TileLayer({
-            source: tileSource(PLACE_LABELS_URL, "Esri place names"),
-            preload: 0,
-          }),
         ],
         view,
       });
@@ -566,8 +558,8 @@ export function GradientHybridMap({
         const height = frame?.clientHeight || 420;
         if (created.getTarget()) created.updateSize();
         view.fit([southWest[0], southWest[1], northEast[0], northEast[1]], {
-          padding: [24, 112, 24, 24],
-          maxZoom: 8,
+          padding: [16, 96, 16, 16],
+          maxZoom: 8.5,
           size: [width, height],
         });
       };
@@ -635,7 +627,7 @@ export function GradientHybridMap({
             {emptyMessage || "No supported gradient cells in this window."}
           </div>
         )}
-        <div className="tec-gradient-map-key">Street basemap · Red outline: Zimbabwe · Clear: outside Zimbabwe</div>
+        <div className="tec-gradient-map-key">OpenStreetMap streets · Red outline: Zimbabwe · Clear: outside Zimbabwe</div>
       </div>
       <small className="tec-gradient-updated" aria-live="polite">
         {dataStatus}
