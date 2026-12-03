@@ -6,7 +6,7 @@ export const FLARE_SCALE = [
   { cls: "A", color: "#22c55e", label: "A-Class", desc: "Quiet", flux: "≥10⁻⁸ W/m²" },
   { cls: "B", color: "#eab308", label: "B-Class", desc: "Low", flux: "≥10⁻⁷ W/m²" },
   { cls: "C", color: "#f97316", label: "C-Class", desc: "Small", flux: "≥10⁻⁶ W/m²" },
-  { cls: "M", color: "#ef4444", label: "M-Class", desc: "Medium", flux: "≥10⁻⁵ W/m² · R1+" },
+  { cls: "M", color: "#ef4444", label: "M-Class", desc: "Medium · R1 radio blackout", flux: "≥10⁻⁵ W/m² · NOAA R1" },
   { cls: "X", color: "#a855f7", label: "X-Class", desc: "Extreme", flux: "≥10⁻⁴ W/m² · R3+" },
 ] as const;
 

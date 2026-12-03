@@ -44,12 +44,15 @@ const RANGE_HOURS: Record<GoesXrayRange, number> = {
 
 const UTC_DAY_MS = 24 * ONE_H_MS;
 
+// NOAA Space Weather Scales — Radio Blackouts (R) map to GOES 0.1–0.8 nm peak flux:
+// R1 = M1 (1e-5), R2 = M5 (5e-5), R3 = X1 (1e-4). Source: spaceweather.gov/noaa-scales-explanation
 const FLARE_THRESHOLDS = [
   { value: 1e-8, label: "A", color: "#94a3b8" },
   { value: 1e-7, label: "B", color: "#38bdf8" },
   { value: 1e-6, label: "C", color: "#f97316" },
-  { value: 1e-5, label: "M", color: "#ef4444" },
-  { value: 1e-4, label: "X", color: "#a855f7" },
+  { value: 1e-5, label: "R1 radio blackout threshold (M1)", color: "#ef4444" },
+  { value: 5e-5, label: "R2 (M5)", color: "#fb7185" },
+  { value: 1e-4, label: "R3 / X1", color: "#a855f7" },
 ];
 
 function fluxClass(flux: number | null | undefined): string {
@@ -456,10 +459,10 @@ export default function GoesSolarXrayCard({
             ))}
           </div>
           <p className="sw-supporting-text" style={{ margin: "0.55rem 0 0" }}>
-            NOAA SWPC GOES style: logarithmic flux with A–X class bands. Hover a point for UTC time,
-            flux, and GOES class. Long band (0.1–0.8 nm) defines the operational flare class; short
-            band (0.05–0.4 nm) is shown for comparison. M-class and X-class peaks are labelled on the
-            chart when they occur.
+            NOAA SWPC GOES style: logarithmic flux with A–X class bands. Long band (0.1–0.8 nm)
+            defines the operational flare class and the NOAA Radio Blackout (R) scale: R1 begins at
+            M1 (10⁻⁵ W/m²), R2 at M5, R3 at X1. The red line marks the R1 radio blackout threshold.
+            M-class and X-class peaks are labelled when they occur.
             {flareMarkers.length
               ? ` Marked flares: ${flareMarkers.map(marker => marker.label).join(", ")}.`
               : ""}

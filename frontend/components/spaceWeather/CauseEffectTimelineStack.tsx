@@ -51,10 +51,12 @@ const ZimbabweMeanDiurnalTec = dynamic(() => import("@/components/charts/Zimbabw
   ),
 });
 
+// NOAA R1 radio blackout = M1 = 1e-5 W/m² (0.1–0.8 nm)
 const FLARE_THRESHOLDS = [
   { value: 1e-6, label: "C", color: "#f97316" },
-  { value: 1e-5, label: "M", color: "#ef4444" },
-  { value: 1e-4, label: "X", color: "#a855f7" },
+  { value: 1e-5, label: "R1 radio blackout threshold (M1)", color: "#ef4444" },
+  { value: 5e-5, label: "R2 (M5)", color: "#fb7185" },
+  { value: 1e-4, label: "R3 / X1", color: "#a855f7" },
 ];
 
 const FAST_STREAM_KMS = 500;
