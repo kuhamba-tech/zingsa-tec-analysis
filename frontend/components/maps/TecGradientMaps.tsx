@@ -75,6 +75,83 @@ function formatNumber(value: number | null, digits = 3): string {
   return value.toFixed(digits);
 }
 
+type MapReadingLabel = { text: string; x: number; y: number };
+
+/** Always place ≥5 measured readings across the painted Zimbabwe cells. */
+function distributedGridReadings(
+  masked: ReadonlyArray<ReadonlyArray<number | null>>,
+  lat0: number,
+  lon0: number,
+  pixel: (lon: number, lat: number) => [number, number],
+  formatReading: (value: number) => string,
+  minCount = 5,
+): MapReadingLabel[] {
+  const samples: Array<{ value: number; x: number; y: number; i: number; j: number }> = [];
+  for (let i = 0; i < masked.length; i += 1) {
+    const row = masked[i];
+    if (!row) continue;
+    for (let j = 0; j < row.length; j += 1) {
+      const value = row[j];
+      if (value == null || !Number.isFinite(value)) continue;
+      const [x, y] = pixel(lon0 + j + 0.5, lat0 + i + 0.5);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      samples.push({ value, x, y, i, j });
+    }
+  }
+  if (!samples.length) return [];
+
+  const minLatIdx = Math.min(...samples.map(sample => sample.i));
+  const maxLatIdx = Math.max(...samples.map(sample => sample.i));
+  const minLonIdx = Math.min(...samples.map(sample => sample.j));
+  const maxLonIdx = Math.max(...samples.map(sample => sample.j));
+  const latSpan = Math.max(1, maxLatIdx - minLatIdx);
+  const lonSpan = Math.max(1, maxLonIdx - minLonIdx);
+  const anchors: Array<readonly [number, number]> = [
+    [0.15, 0.20], // north-west
+    [0.15, 0.80], // north-east
+    [0.50, 0.50], // centre
+    [0.85, 0.20], // south-west
+    [0.85, 0.80], // south-east
+    [0.35, 0.50],
+    [0.65, 0.50],
+    [0.50, 0.25],
+    [0.50, 0.75],
+  ];
+
+  const labels: MapReadingLabel[] = [];
+  const gapFor = (count: number) => (count < minCount ? 18 : 34);
+  const push = (sample: (typeof samples)[number], minGap: number) => {
+    if (labels.some(label => Math.hypot(label.x - sample.x, label.y - sample.y) < minGap)) return false;
+    labels.push({ text: formatReading(sample.value), x: sample.x, y: sample.y });
+    return true;
+  };
+
+  for (const [latFrac, lonFrac] of anchors) {
+    if (labels.length >= Math.max(minCount, 7)) break;
+    const targetI = minLatIdx + latFrac * latSpan;
+    const targetJ = minLonIdx + lonFrac * lonSpan;
+    let best: (typeof samples)[number] | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const sample of samples) {
+      const dist = Math.hypot(sample.i - targetI, sample.j - targetJ);
+      if (dist < bestDist) {
+        best = sample;
+        bestDist = dist;
+      }
+    }
+    if (best) push(best, gapFor(labels.length));
+  }
+
+  if (labels.length < minCount) {
+    const ordered = [...samples].sort((left, right) => (left.i - right.i) || (left.j - right.j));
+    for (const sample of ordered) {
+      if (labels.length >= minCount) break;
+      push(sample, 14);
+    }
+  }
+  return labels;
+}
+
 function colorScaleTicks(limit: number, diverging: boolean): { value: number; position: number; label: string }[] {
   const min = diverging ? -limit : 0;
   const max = limit;
@@ -211,7 +288,7 @@ export function GradientHybridMap({
   renderState.current = { masked, limit, lat0, lon0, nlat, nlon, contours };
   const sourceRef = useRef<{ changed: () => void } | null>(null);
   const [nearViewport, setNearViewport] = useState(false);
-  useEffect(() => { sourceRef.current?.changed(); }, [masked, limit, lat0, lon0]);
+  useEffect(() => { sourceRef.current?.changed(); }, [masked, limit, lat0, lon0, contours]);
 
   // Mount OpenLayers only when this panel is near the viewport — empty panels stay SVG-only.
   useEffect(() => {
@@ -293,10 +370,19 @@ export function GradientHybridMap({
               const [x, y] = project(lon, lat);
               return [((x - minX) / spanX) * width, ((maxY - y) / spanY) * height];
             };
-            const contourLabels: Array<{ text: string; x: number; y: number }> = [];
             const MIN_MAP_READINGS = 5;
-            const MIN_LABEL_GAP = Math.max(36, Math.min(width, height) * 0.12);
+            const MIN_LABEL_GAP = Math.max(32, Math.min(width, height) * 0.1);
             const formatReading = (value: number) => value.toFixed(limit < 0.1 ? 3 : 2);
+            // Seed NW / NE / centre / SW / SE measured values first so every panel
+            // (including Current TEC) keeps ≥5 readings even when isolines cluster.
+            const contourLabels: MapReadingLabel[] = distributedGridReadings(
+              masked,
+              lat0,
+              lon0,
+              pixel,
+              formatReading,
+              MIN_MAP_READINGS,
+            );
             const farEnough = (x: number, y: number) =>
               contourLabels.every(label => Math.hypot(label.x - x, label.y - y) >= MIN_LABEL_GAP);
             const tryPushLabel = (text: string, x: number, y: number) => {
@@ -352,7 +438,6 @@ export function GradientHybridMap({
             }
             // Labelled isolines, as in Matamba & Danskin Figure 3. Missing
             // corners never participate, so contours cannot bridge data gaps.
-            // Prefer several spaced labels per level instead of one longest segment.
             for (const { level, segments } of contours) {
               const candidates: Array<{ x: number; y: number; length: number }> = [];
               ctx.beginPath();
@@ -374,71 +459,6 @@ export function GradientHybridMap({
                 .forEach(candidate => {
                   tryPushLabel(formatReading(level), candidate.x, candidate.y);
                 });
-            }
-            // Guarantee ≥5 readings distributed across measured cells when
-            // isolines are sparse or clustered (quiet / near-uniform windows).
-            if (contourLabels.length < MIN_MAP_READINGS) {
-              const samples: Array<{ value: number; x: number; y: number; i: number; j: number }> = [];
-              for (let i = 0; i < nlat; i += 1) {
-                for (let j = 0; j < nlon; j += 1) {
-                  const value = masked[i]?.[j];
-                  if (value == null || !Number.isFinite(value)) continue;
-                  const [x, y] = pixel(lon0 + j + 0.5, lat0 + i + 0.5);
-                  samples.push({ value, x, y, i, j });
-                }
-              }
-              if (samples.length) {
-                const minLatIdx = Math.min(...samples.map(sample => sample.i));
-                const maxLatIdx = Math.max(...samples.map(sample => sample.i));
-                const minLonIdx = Math.min(...samples.map(sample => sample.j));
-                const maxLonIdx = Math.max(...samples.map(sample => sample.j));
-                const latSpan = Math.max(1, maxLatIdx - minLatIdx);
-                const lonSpan = Math.max(1, maxLonIdx - minLonIdx);
-                const anchors = [
-                  [0.18, 0.22], [0.18, 0.78],
-                  [0.50, 0.50],
-                  [0.82, 0.22], [0.82, 0.78],
-                  [0.35, 0.35], [0.35, 0.65],
-                  [0.65, 0.35], [0.65, 0.65],
-                ];
-                for (const [latFrac, lonFrac] of anchors) {
-                  if (contourLabels.length >= Math.max(MIN_MAP_READINGS, 7)) break;
-                  const targetI = minLatIdx + latFrac * latSpan;
-                  const targetJ = minLonIdx + lonFrac * lonSpan;
-                  let best: (typeof samples)[number] | null = null;
-                  let bestDist = Number.POSITIVE_INFINITY;
-                  for (const sample of samples) {
-                    const dist = Math.hypot(sample.i - targetI, sample.j - targetJ);
-                    if (dist < bestDist) {
-                      best = sample;
-                      bestDist = dist;
-                    }
-                  }
-                  if (best) tryPushLabel(formatReading(best.value), best.x, best.y);
-                }
-                if (contourLabels.length < MIN_MAP_READINGS) {
-                  const ordered = [...samples].sort((left, right) => {
-                    const leftScore = left.i * 31 + left.j * 17;
-                    const rightScore = right.i * 31 + right.j * 17;
-                    return leftScore - rightScore;
-                  });
-                  const softGap = Math.max(22, MIN_LABEL_GAP * 0.55);
-                  for (const sample of ordered) {
-                    if (contourLabels.length >= MIN_MAP_READINGS) break;
-                    if (contourLabels.every(label => Math.hypot(label.x - sample.x, label.y - sample.y) >= softGap)) {
-                      contourLabels.push({ text: formatReading(sample.value), x: sample.x, y: sample.y });
-                    }
-                  }
-                  // Last resort: still short of five measured cells — place nearest leftovers.
-                  if (contourLabels.length < MIN_MAP_READINGS) {
-                    for (const sample of ordered) {
-                      if (contourLabels.length >= MIN_MAP_READINGS) break;
-                      if (contourLabels.some(label => Math.hypot(label.x - sample.x, label.y - sample.y) < 14)) continue;
-                      contourLabels.push({ text: formatReading(sample.value), x: sample.x, y: sample.y });
-                    }
-                  }
-                }
-              }
             }
             ctx.restore();
             ctx.beginPath();
