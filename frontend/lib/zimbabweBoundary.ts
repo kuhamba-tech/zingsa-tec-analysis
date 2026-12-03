@@ -188,6 +188,26 @@ export function isInsideZimbabweLand(lon: number, lat: number): boolean {
   return Number.isFinite(lon) && Number.isFinite(lat) && landContains(lon, lat);
 }
 
+/**
+ * True when the point and a small neighbourhood stay inside the land outline.
+ * Stops map readings whose glyphs would spill across the red border.
+ */
+export function isInlandZimbabweReading(lon: number, lat: number, bufferDeg = 0.18): boolean {
+  if (!isInsideZimbabweLand(lon, lat)) return false;
+  const b = bufferDeg;
+  const d = bufferDeg * 0.7;
+  return [
+    [lon, lat + b],
+    [lon, lat - b],
+    [lon + b, lat],
+    [lon - b, lat],
+    [lon + d, lat + d],
+    [lon + d, lat - d],
+    [lon - d, lat + d],
+    [lon - d, lat - d],
+  ].every(([x, y]) => landContains(x, y));
+}
+
 function segmentsCross(
   a: readonly [number, number],
   b: readonly [number, number],

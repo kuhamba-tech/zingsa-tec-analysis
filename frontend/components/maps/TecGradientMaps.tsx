@@ -6,7 +6,12 @@ import { getTecGradients } from "@/lib/api";
 import { ELEVATION_MIN_DEG } from "@/lib/elevationMask";
 import { loadOpenLayers } from "@/lib/loadOpenLayers";
 import type { TecGradientMapsResponse } from "@/lib/types";
-import { cellIntersectsZimbabwe, isInsideZimbabweLand, ZIMBABWE_LAND } from "@/lib/zimbabweBoundary";
+import {
+  cellIntersectsZimbabwe,
+  isInlandZimbabweReading,
+  isInsideZimbabweLand,
+  ZIMBABWE_LAND,
+} from "@/lib/zimbabweBoundary";
 import { gradientContourSegments, sampleGradient } from "@/lib/tecGradientContours";
 
 const SATELLITE_URL =
@@ -95,8 +100,8 @@ function distributedGridReadings(
       if (value == null || !Number.isFinite(value)) continue;
       const lon = lon0 + j + 0.5;
       const lat = lat0 + i + 0.5;
-      // Border cells can intersect Zimbabwe while their centre sits outside the outline.
-      if (!isInsideZimbabweLand(lon, lat)) continue;
+      // Keep readings inland so text cannot spill across the red border.
+      if (!isInlandZimbabweReading(lon, lat)) continue;
       const [x, y] = pixel(lon, lat);
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       samples.push({ value, x, y, i, j });
@@ -457,7 +462,7 @@ export function GradientHybridMap({
                 const length = Math.hypot(bx - ax, by - ay);
                 const midLon = (lonA + lonB) / 2;
                 const midLat = (latA + latB) / 2;
-                if (length > 12 && isInsideZimbabweLand(midLon, midLat)) {
+                if (length > 12 && isInlandZimbabweReading(midLon, midLat)) {
                   candidates.push({ x: (ax + bx) / 2, y: (ay + by) / 2, length });
                 }
               }
@@ -471,36 +476,42 @@ export function GradientHybridMap({
                 });
             }
             ctx.restore();
-            ctx.beginPath();
-            ZIMBABWE_LAND.forEach(([lon, lat], index) => {
-              const [x, y] = pixel(lon, lat);
-              if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-            });
-            ctx.closePath();
+            const landPath = () => {
+              ctx.beginPath();
+              ZIMBABWE_LAND.forEach(([lon, lat], index) => {
+                const [x, y] = pixel(lon, lat);
+                if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+              });
+              ctx.closePath();
+            };
+            landPath();
             ctx.strokeStyle = "#ff6464";
             ctx.lineWidth = 2;
             ctx.stroke();
-            // Clip readings to the red outline so nothing paints on foreign terrain.
-            ctx.save();
-            ctx.beginPath();
-            ZIMBABWE_LAND.forEach(([lon, lat], index) => {
-              const [x, y] = pixel(lon, lat);
-              if (index === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-            });
-            ctx.closePath();
-            ctx.clip();
+            // Draw readings only when the whole text box stays inside the red outline.
             ctx.font = "bold 11px system-ui";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.lineJoin = "round";
+            const labelFitsInside = (x: number, y: number, text: string) => {
+              const halfWidth = ctx.measureText(text).width / 2 + 3;
+              const halfHeight = 8;
+              landPath();
+              return [
+                [x, y],
+                [x - halfWidth, y - halfHeight],
+                [x + halfWidth, y - halfHeight],
+                [x - halfWidth, y + halfHeight],
+                [x + halfWidth, y + halfHeight],
+              ].every(([px, py]) => ctx.isPointInPath(px, py));
+            };
+            ctx.save();
+            landPath();
+            ctx.clip();
             for (const label of contourLabels) {
-              const halfWidth = ctx.measureText(label.text).width / 2;
-              const labelMinX = 6 + halfWidth;
-              const labelMaxX = Math.max(labelMinX, width - 108 - halfWidth);
-              const x = Math.max(labelMinX, Math.min(labelMaxX, label.x));
-              const y = Math.max(8, Math.min(height - 8, label.y));
-              // Skip labels that canvas clamping would drag outside the country.
-              if (Math.hypot(x - label.x, y - label.y) > 10) continue;
+              const x = label.x;
+              const y = label.y;
+              if (!labelFitsInside(x, y, label.text)) continue;
               ctx.lineWidth = 4;
               ctx.strokeStyle = "rgba(0,0,0,0.9)";
               ctx.strokeText(label.text, x, y);
