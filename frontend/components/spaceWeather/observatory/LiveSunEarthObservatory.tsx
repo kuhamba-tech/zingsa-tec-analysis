@@ -148,6 +148,22 @@ export default function LiveSunEarthObservatory() {
     void node.requestFullscreen?.();
   };
 
+  const speedNow = data?.solar_wind?.speed?.value ?? null;
+  const bzNow = data?.imf?.bz?.value ?? null;
+  const standoffNow = data?.magnetopause?.standoff_re ?? null;
+  const earthShieldState = (() => {
+    if (speedNow == null || bzNow == null || standoffNow == null) {
+      return "Earth shield status: waiting for full live inputs.";
+    }
+    if (bzNow <= -5 || standoffNow < 9.5) {
+      return "Earth shield is open/compressed. More solar plasma can enter.";
+    }
+    if (bzNow < -1.5 || standoffNow < 10.5) {
+      return "Earth shield is opening a little. Some plasma is entering.";
+    }
+    return "Earth shield is mostly closed. No major plasma entry now.";
+  })();
+
   return (
     <section ref={rootRef} className={`card ${styles.shell}`} aria-label="Live Sun–Earth Observatory">
       <div className={styles.header}>
@@ -280,6 +296,13 @@ export default function LiveSunEarthObservatory() {
               {wave.label}
             </button>
           ))}
+        </div>
+        <div className={styles.sceneNarrative} role="status" aria-live="polite">
+          <strong>
+            Solar wind {speedNow == null ? "—" : `${Math.round(speedNow)} km/s`} · IMF Bz{" "}
+            {bzNow == null ? "—" : `${bzNow > 0 ? "+" : ""}${bzNow.toFixed(1)} nT`}
+          </strong>
+          <span>{earthShieldState}</span>
         </div>
         {!inView ? (
           <div className={styles.viewportPlaceholder}>Scroll to load the 3D observatory…</div>
