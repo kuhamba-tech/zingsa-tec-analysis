@@ -1,32 +1,34 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { getSolarArchiveDay, type SolarArchiveDay } from "@/lib/api";
+import {
+  getSolarArchiveDay,
+  getSolarBrief,
+  type SolarArchiveDay,
+  type SolarBriefResponse,
+  type SolarMonitorRegion,
+} from "@/lib/api";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./FlareAnnotatedSolarDisk.module.css";
 
 type ArchiveFrame = SolarArchiveDay["frames"][number];
-type FlareRegion = SolarArchiveDay["flare_regions"][number];
 
-type AnnotatedFlare = FlareRegion & {
+type AnnotatedFlare = {
+  time: string;
+  flare_class: string;
+  region: number | null;
   x: number;
   y: number;
   day: string;
 };
 
 const MAX_FLARES = 3;
-const MAX_FRAME_OFFSET_MS = 45 * 60_000;
+const MAX_FRAME_OFFSET_MS = 3 * 60 * 60_000;
+const LATEST_AIA131 = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0131.jpg";
 
-function utcDay(iso: string) {
-  return iso.slice(0, 10);
-}
-
-function dayOffsets(anchor: string): string[] {
-  const base = Date.parse(`${anchor}T12:00:00Z`);
-  if (!Number.isFinite(base)) return [anchor];
-  return [0, -1, -2].map((offset) =>
-    new Date(base + offset * 86_400_000).toISOString().slice(0, 10),
-  );
+function dayOffsetsFromNow(): string[] {
+  const now = Date.now();
+  return [0, -1, -2].map((offset) => new Date(now + offset * 86_400_000).toISOString().slice(0, 10));
 }
 
 function flareRank(cls: string): number {
@@ -68,42 +70,122 @@ function calloutSide(x: number, y: number, index: number): "tl" | "tr" | "bl" | 
   return y < 0.55 ? "br" : "bl";
 }
 
-function pickFlares(days: Array<{ day: string; data: SolarArchiveDay }>): AnnotatedFlare[] {
+function placeFromMonitor(
+  region: number | null,
+  peakIso: string,
+  monitors: SolarMonitorRegion[],
+): { x: number; y: number } | null {
+  if (region == null) return null;
+  const match = monitors.find((item) => item.number === region);
+  if (!match) return null;
+  if (match.draw_x != null && match.draw_y != null) {
+    return { x: match.draw_x, y: match.draw_y };
+  }
+  if (match.label_x != null && match.label_y != null) {
+    return { x: match.label_x, y: match.label_y };
+  }
+  // Approximate Earth-facing placement from heliographic CMD + latitude ("12 N").
+  const peak = Date.parse(peakIso);
+  if (!Number.isFinite(peak)) return null;
+  const hours = (peak - Date.parse(`${peakIso.slice(0, 10)}T00:00:00Z`)) / 3_600_000;
+  const latParts = /^(\d+(?:\.\d+)?)\s*([NS])$/i.exec(match.latitude.trim());
+  if (!latParts) return null;
+  const latDeg = latParts[2].toUpperCase() === "S" ? -Number(latParts[1]) : Number(latParts[1]);
+  if (!Number.isFinite(latDeg)) return null;
+  const cmd = match.central_meridian_deg + hours * (13.2 / 24);
+  if (Math.abs(cmd) >= 100) return null;
+  const latRad = (latDeg * Math.PI) / 180;
+  const cmdRad = (cmd * Math.PI) / 180;
+  if (Math.cos(latRad) * Math.cos(cmdRad) <= 0) return null;
+  return {
+    x: 0.5 + 0.465 * Math.cos(latRad) * Math.sin(cmdRad),
+    y: 0.5 - 0.465 * Math.sin(latRad),
+  };
+}
+
+function fromArchive(days: Array<{ day: string; data: SolarArchiveDay }>): AnnotatedFlare[] {
   const all: AnnotatedFlare[] = [];
   for (const { day, data } of days) {
     for (const flare of data.flare_regions ?? []) {
       if (flare.x == null || flare.y == null) continue;
       if (!Number.isFinite(flare.x) || !Number.isFinite(flare.y)) continue;
       if (!/^[CMX]/i.test(flare.flare_class)) continue;
-      all.push({ ...flare, x: flare.x, y: flare.y, day });
+      all.push({
+        time: flare.time,
+        flare_class: flare.flare_class,
+        region: flare.region,
+        x: flare.x,
+        y: flare.y,
+        day,
+      });
     }
   }
-  return all
-    .sort((a, b) => flareRank(b.flare_class) - flareRank(a.flare_class) || Date.parse(b.time) - Date.parse(a.time))
-    .slice(0, MAX_FLARES)
-    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  return all;
+}
+
+function fromBrief(brief: SolarBriefResponse | null): AnnotatedFlare[] {
+  if (!brief?.sun_events?.length) return [];
+  const monitors = brief.monitor_regions ?? [];
+  const out: AnnotatedFlare[] = [];
+  for (const event of brief.sun_events) {
+    if (!/^[CMX]/i.test(event.flare_class)) continue;
+    const peak = event.maximum;
+    if (!peak) continue;
+    const placed = placeFromMonitor(event.region, peak, monitors);
+    if (!placed) continue;
+    out.push({
+      time: peak,
+      flare_class: event.flare_class,
+      region: event.region,
+      x: placed.x,
+      y: placed.y,
+      day: event.date || peak.slice(0, 10),
+    });
+  }
+  return out;
+}
+
+/** Prefer the newest M/X flares, then newest C-class, up to MAX_FLARES. */
+function pickLatestFlares(candidates: AnnotatedFlare[]): AnnotatedFlare[] {
+  const dedup = new Map<string, AnnotatedFlare>();
+  for (const flare of candidates) {
+    const key = `${flare.flare_class}:${flare.time.slice(0, 16)}:${flare.region ?? ""}`;
+    const previous = dedup.get(key);
+    if (!previous || Date.parse(flare.time) >= Date.parse(previous.time)) dedup.set(key, flare);
+  }
+  const all = [...dedup.values()];
+  const mx = all
+    .filter((flare) => /^[MX]/i.test(flare.flare_class))
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time) || flareRank(b.flare_class) - flareRank(a.flare_class));
+  const c = all
+    .filter((flare) => /^C/i.test(flare.flare_class))
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time) || flareRank(b.flare_class) - flareRank(a.flare_class));
+  const picked = [...mx.slice(0, MAX_FLARES)];
+  for (const flare of c) {
+    if (picked.length >= MAX_FLARES) break;
+    picked.push(flare);
+  }
+  return picked.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }
 
 export default function FlareAnnotatedSolarDisk({
-  periodEnd,
+  periodEnd: _periodEnd,
 }: {
-  /** Bulletin end time — used to choose which UTC days to load. */
+  /** Kept for API compatibility; live disk always uses the current UTC day. */
   periodEnd?: string;
 }) {
-  const anchorDay = useMemo(() => {
-    const stamp = periodEnd ? Date.parse(periodEnd) : Date.now();
-    return new Date(Number.isFinite(stamp) ? stamp : Date.now()).toISOString().slice(0, 10);
-  }, [periodEnd]);
-  const days = useMemo(() => dayOffsets(anchorDay), [anchorDay]);
   const [archives, setArchives] = useState<Array<{ day: string; data: SolarArchiveDay }>>([]);
+  const [brief, setBrief] = useState<SolarBriefResponse | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [status, setStatus] = useState("Loading NASA SDO flare archive…");
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const results = await Promise.all(
-        days.map(async (day) => {
+      const days = dayOffsetsFromNow();
+      const [briefResult, ...archiveResults] = await Promise.all([
+        getSolarBrief().catch(() => null),
+        ...days.map(async (day) => {
           try {
             const data = await getSolarArchiveDay(day);
             return { day, data };
@@ -111,31 +193,48 @@ export default function FlareAnnotatedSolarDisk({
             return null;
           }
         }),
-      );
+      ]);
       if (!active) return;
-      const ok = results.filter((item): item is { day: string; data: SolarArchiveDay } => item != null);
+      const ok = archiveResults.filter(
+        (item): item is { day: string; data: SolarArchiveDay } => item != null,
+      );
+      setBrief(briefResult);
       setArchives(ok);
-      setStatus(ok.length ? "" : "NASA SDO flare archive unavailable.");
+      setStatus(ok.length || briefResult ? "" : "NASA SDO flare archive unavailable.");
     };
-    const stop = startVisiblePolling(load, 5 * 60_000);
+    const stop = startVisiblePolling(load, 3 * 60_000);
     return () => {
       active = false;
       stop();
     };
-  }, [days]);
+  }, []);
 
-  const flares = useMemo(() => pickFlares(archives), [archives]);
+  const flares = useMemo(
+    () => pickLatestFlares([...fromArchive(archives), ...fromBrief(brief)]),
+    [archives, brief],
+  );
+
   const focusTime = flares.length
-    ? Date.parse(flares[flares.length - 1].time)
-    : Date.parse(`${anchorDay}T12:00:00Z`);
+    ? Math.max(...flares.map((flare) => Date.parse(flare.time)))
+    : Date.now();
+
+  const liveFrame = useMemo(() => {
+    const image = brief?.monitor_images?.find((item) => item.key === "aia131")
+      ?? brief?.images?.find((item) => /131/.test(item.key) || /131/.test(item.title));
+    if (!image?.url) return null;
+    return {
+      time: image.image_time || new Date().toISOString(),
+      url: image.url || image.fallback_url,
+    } satisfies ArchiveFrame;
+  }, [brief]);
+
   const frame = useMemo(() => {
-    const preferred = archives.find((item) => item.day === utcDay(new Date(focusTime).toISOString()));
-    const pool = [
-      ...(preferred?.data.frames ?? []),
-      ...archives.flatMap((item) => item.data.frames ?? []),
-    ];
-    return nearestFrame(pool, focusTime) ?? pool.at(-1);
-  }, [archives, focusTime]);
+    const pool = archives.flatMap((item) => item.data.frames ?? []);
+    const nearPeak = nearestFrame(pool, focusTime);
+    // Prefer the live SDO 131 frame when annotating the latest events.
+    if (liveFrame?.url) return liveFrame;
+    return nearPeak ?? pool.at(-1) ?? { time: new Date().toISOString(), url: LATEST_AIA131 };
+  }, [archives, focusTime, liveFrame]);
 
   const showImage = Boolean(frame && failedUrl !== frame.url);
 
@@ -149,8 +248,8 @@ export default function FlareAnnotatedSolarDisk({
               key={frame.url}
               src={frame.url}
               alt={`NASA SDO AIA 131 Å solar disk recorded ${frame.time}`}
-              width={512}
-              height={512}
+              width={1024}
+              height={1024}
               decoding="async"
               onError={() => setFailedUrl(frame.url)}
               className={styles.image}
@@ -196,11 +295,11 @@ export default function FlareAnnotatedSolarDisk({
       </div>
       <figcaption className={styles.caption}>
         {showImage && frame
-          ? `NASA SDO AIA 131 Å · flare source regions annotated from NOAA event reports · ${frame.time.replace("T", " ").slice(0, 19)} UTC`
+          ? `NASA SDO AIA 131 Å · latest NOAA-located flares · ${String(frame.time).replace("T", " ").slice(0, 19)} UTC`
           : "NASA SDO AIA 131 Å · waiting for archive frames and NOAA flare locations."}
         {flares.length
           ? ` Marked: ${flares.map((flare) => flare.flare_class).join(", ")}.`
-          : " No located M/C/X flares with disk positions in the recent archive."}
+          : " No located C/M/X flares with disk positions in the latest NOAA reports."}
       </figcaption>
     </figure>
   );

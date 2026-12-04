@@ -111,14 +111,7 @@ def _flare_regions(day: date, event_report: str, region_summary: str) -> list[di
             end += timedelta(days=1)
         number = int(region_text) or None if region_text else None
         region = regions.get(number)
-        position = None
-        if region:
-            # SRS locations are for 00:00 UTC. Advance the central meridian
-            # distance by the approximate synodic rotation before projecting.
-            hours = peak.hour + peak.minute / 60
-            longitude = region["central_meridian_deg"] + hours * (13.2 / 24)
-            if abs(longitude) < 90:
-                position = _place(region["latitude_deg"], longitude)
+        position = _project_region_at_peak(region, peak) if region else None
         flares.append({
             "time": peak.isoformat(),
             "start": start.isoformat() if start else None,
@@ -129,6 +122,45 @@ def _flare_regions(day: date, event_report: str, region_summary: str) -> list[di
             "y": position[1] if position else None,
         })
     return flares
+
+
+def _project_region_at_peak(region: dict[str, Any], peak: datetime) -> tuple[float, float] | None:
+    """Project an SRS region onto the disk at a flare peak time."""
+    hours = peak.hour + peak.minute / 60 + peak.second / 3600
+    longitude = float(region["central_meridian_deg"]) + hours * (13.2 / 24)
+    if abs(longitude) > 100:
+        return None
+    placed = _place(float(region["latitude_deg"]), longitude)
+    if placed is None:
+        placed = _draw_near_limb(float(region["latitude_deg"]), longitude)
+    if placed is None:
+        return None
+    return placed[0], placed[1]
+
+
+def _project_flare_disk_positions(
+    flares: list[dict[str, Any]],
+    regions: list[dict[str, Any]],
+) -> None:
+    """Fill missing flare x/y from NOAA region summaries when AR is known."""
+    by_number = {int(row["number"]): row for row in regions if row.get("number") is not None}
+    for flare in flares:
+        if flare.get("x") is not None and flare.get("y") is not None:
+            continue
+        number = flare.get("region")
+        region = by_number.get(int(number)) if isinstance(number, int) or (isinstance(number, str) and number.isdigit()) else None
+        if region is None:
+            continue
+        try:
+            peak = datetime.fromisoformat(str(flare["time"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if peak.tzinfo is None:
+            peak = peak.replace(tzinfo=timezone.utc)
+        position = _project_region_at_peak(region, peak)
+        if position is None:
+            continue
+        flare["x"], flare["y"] = position
 
 
 def _recent_goes_flare_times(day: date, payload: str) -> list[dict[str, Any]]:
@@ -196,12 +228,14 @@ def _load_solar_archive(day: date, cache_slot: int) -> dict[str, Any]:
         if not report and recent and goes is not None and edited is not None:
             flares = _recent_goes_flare_times(day, goes.result())
             _add_live_edited_regions(flares, edited.result())
+        region_rows = parsed["regions"] + parsed["plages"]
+        _project_flare_disk_positions(flares, region_rows)
         payload = {
             "frames": frames["512_0131"],
             "frames_193": frames["1024_0193"],
             "regions": [
                 {key: row[key] for key in ("number", "latitude_deg", "central_meridian_deg")}
-                for row in parsed["regions"] + parsed["plages"]
+                for row in region_rows
             ],
             "flare_regions": flares,
             "edited_report_available": bool(report),
