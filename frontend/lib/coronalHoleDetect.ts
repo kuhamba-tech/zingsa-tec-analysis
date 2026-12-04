@@ -289,13 +289,14 @@ export function detectCandidateCoronalHoles(
   const sortedResidual = [...residual].sort((a, b) => a - b);
   const sortedAbsolute = [...intensities].sort((a, b) => a - b);
   const absMedian = percentile(sortedAbsolute, 0.5);
-  // Dual gate: dark relative to its ring AND not bright in absolute terms.
-  const residualCut = Math.min(percentile(sortedResidual, 0.16), 0.78);
-  const absoluteCut = Math.min(percentile(sortedAbsolute, 0.32), absMedian * 0.88);
+  // Residual-first gate so mid-disk coronal holes are not lost to brighter quiet corona.
+  // Absolute intensity only rejects clearly bright network / plage.
+  const residualCut = Math.min(percentile(sortedResidual, 0.20), 0.82);
+  const brightReject = Math.max(percentile(sortedAbsolute, 0.55), absMedian * 0.98);
 
   let mask = new Uint8Array(width * height);
   for (let n = 0; n < diskIndex.length; n += 1) {
-    if (residual[n]! <= residualCut && intensities[n]! <= absoluteCut) {
+    if (residual[n]! <= residualCut && intensities[n]! <= brightReject) {
       mask[diskIndex[n]!] = 1;
     }
   }
@@ -316,12 +317,15 @@ export function detectCandidateCoronalHoles(
     sumX: number;
     sumY: number;
     sumIntensity: number;
+    sumResidual: number;
     start: number;
     score: number;
   };
   const blobs: Blob[] = [];
   const diskArea = Math.PI * radius * radius;
-  const minArea = diskArea * 0.0035;
+  const minArea = diskArea * 0.0028;
+  const residualAt = new Float32Array(width * height);
+  for (let n = 0; n < diskIndex.length; n += 1) residualAt[diskIndex[n]!] = residual[n]!;
 
   for (const index of diskIndex) {
     if (!mask[index] || visited[index]) continue;
@@ -331,6 +335,7 @@ export function detectCandidateCoronalHoles(
     let sumX = 0;
     let sumY = 0;
     let sumIntensity = 0;
+    let sumResidual = 0;
     while (stack.length) {
       const current = stack.pop()!;
       pixels.push(current);
@@ -340,6 +345,7 @@ export function detectCandidateCoronalHoles(
       sumY += y;
       const px = (y * width + x) * 4;
       sumIntensity += luminance(data[px]!, data[px + 1]!, data[px + 2]!);
+      sumResidual += residualAt[current]!;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
         const nx = x + dx;
         const ny = y + dy;
@@ -353,15 +359,18 @@ export function detectCandidateCoronalHoles(
     const area = pixels.length;
     if (area < minArea) continue;
     const meanIntensity = sumIntensity / area;
-    // Prefer darker, larger patches; reject leftover filament shreds later via aspect.
+    const meanResidual = sumResidual / area;
+    // Prefer large + dark-relative patches (mid-disk CHs score via residual, not only absolute).
     const darkness = Math.max(0.05, 1 - meanIntensity / Math.max(absMedian, 1));
-    const score = area * darkness * darkness;
+    const contrast = Math.max(0.05, 1 - meanResidual);
+    const score = area * darkness * contrast * contrast;
     blobs.push({
       pixels,
       area,
       sumX,
       sumY,
       sumIntensity,
+      sumResidual,
       start: pixels[0]!,
       score,
     });
@@ -369,8 +378,9 @@ export function detectCandidateCoronalHoles(
 
   blobs.sort((a, b) => b.score - a.score);
 
+  // Prefer any strong dark patch in the inner disk (not only the exact centre).
   let centralBlob: Blob | undefined;
-  let nearestDistance = radius * 0.32;
+  let nearestDistance = radius * 0.55;
   for (const blob of blobs) {
     const distance = Math.hypot(blob.sumX / blob.area - cx, blob.sumY / blob.area - cy);
     if (distance < nearestDistance) {
@@ -382,19 +392,23 @@ export function detectCandidateCoronalHoles(
   type Ranked = Blob & { polygon: Array<{ x: number; y: number }> };
   const ranked: Ranked[] = [];
   for (const blob of blobs) {
-    if (ranked.length >= maxRegions + 2) break;
+    if (ranked.length >= maxRegions + 3) break;
     const polygon = traceBoundary(mask, width, height, blob.start);
     if (polygon.length < 4) continue;
     const aspect = boundingAspect(polygon);
     // Filaments are long, thin dark lanes — keep compact / moderately extended CHs.
-    if (aspect > 3.4 && blob.area < diskArea * 0.02) continue;
+    if (aspect > 3.6 && blob.area < diskArea * 0.015) continue;
     ranked.push({ ...blob, polygon });
   }
 
   let selected = ranked.slice(0, maxRegions);
-  if (centralBlob && selected.length && !selected.some(item => item.start === centralBlob.start)) {
-    const central = ranked.find(item => item.start === centralBlob.start);
-    if (central && boundingAspect(central.polygon) <= 3.4) {
+  if (centralBlob && !selected.some(item => item.start === centralBlob.start)) {
+    const central = ranked.find(item => item.start === centralBlob.start)
+      ?? (() => {
+        const polygon = traceBoundary(mask, width, height, centralBlob.start);
+        return polygon.length >= 4 ? { ...centralBlob, polygon } : undefined;
+      })();
+    if (central && boundingAspect(central.polygon) <= 3.6) {
       selected = [...selected.slice(0, Math.max(0, maxRegions - 1)), central];
     }
   }

@@ -63,7 +63,7 @@ async function detectRegions(src: string, bust?: number): Promise<CoronalHoleReg
     ctx.drawImage(bitmap, 0, 0);
     return detectCandidateCoronalHoles(
       ctx.getImageData(0, 0, canvas.width, canvas.height),
-      { maxRegions: 4 },
+      { maxRegions: 5 },
     ).regions;
   } finally {
     bitmap.close();
