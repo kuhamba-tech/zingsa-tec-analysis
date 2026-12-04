@@ -217,6 +217,33 @@ export interface SunEarthObservatoryResponse {
   source: string;
 }
 
+export interface RadioBlackoutResponse {
+  mode: string;
+  updated_utc: string | null;
+  product_valid_at: string | null;
+  xray_message: string | null;
+  proton_message: string | null;
+  estimated_recovery: string | null;
+  zimbabwe_haf_mhz: number | null;
+  zimbabwe_lat: number;
+  zimbabwe_lon: number;
+  goes_r_scale: {
+    r_level?: string | null;
+    flux_wm2?: number | null;
+    note?: string;
+    observed_at?: string | null;
+  };
+  images: {
+    global?: string;
+    north_pole?: string;
+    south_pole?: string;
+  };
+  source: string;
+  source_url: string;
+  disclaimer: string;
+  error: string | null;
+}
+
 export interface EquatorialElectricFieldPoint {
   time: string;
   prompt_penetration_mvm: number | null;

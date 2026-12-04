@@ -68,6 +68,7 @@ import type {
   SolarCycleIndicesResponse,
   EquatorialElectricFieldResponse,
   HeliosphericMonitorResponse,
+  RadioBlackoutResponse,
   SunEarthObservatoryResponse,
   SolarCycleRow,
   SpaceWeatherCurrent,
@@ -625,6 +626,18 @@ export const getSunEarthObservatory = (forceRefresh = false) =>
   dedupeGet(`space-weather/sun-earth-observatory${forceRefresh ? ":refresh" : ""}`, () =>
     get<SunEarthObservatoryResponse>(
       "/space-weather/sun-earth-observatory",
+      {
+        _ts: Date.now(),
+        ...(forceRefresh ? { force_refresh: "true" } : {}),
+      },
+      HELIO_TIMEOUT_MS,
+    ),
+  );
+
+export const getRadioBlackout = (forceRefresh = false) =>
+  dedupeGet(`space-weather/radio-blackout${forceRefresh ? ":refresh" : ""}`, () =>
+    get<RadioBlackoutResponse>(
+      "/space-weather/radio-blackout",
       {
         _ts: Date.now(),
         ...(forceRefresh ? { force_refresh: "true" } : {}),

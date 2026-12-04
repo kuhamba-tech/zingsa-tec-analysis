@@ -1150,6 +1150,20 @@ def sun_earth_observatory(
         raise HTTPException(status_code=502, detail=f"Sun–Earth observatory snapshot failed: {exc}") from exc
 
 
+@router.get("/radio-blackout", response_model=None)
+def radio_blackout(
+    force_refresh: bool = Query(False),
+    _=Depends(require_api_key),
+):
+    """Live NOAA D-RAP dayside radio-blackout / D-region absorption update."""
+    from zgiis.space_weather.radio_blackout import build_radio_blackout
+
+    try:
+        return build_radio_blackout(force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Radio blackout snapshot failed: {exc}") from exc
+
+
 @router.get("/sdo-image-proxy")
 def sdo_image_proxy(url: str = Query(..., min_length=12), _=Depends(require_api_key)):
     """Fetch a NASA SDO quick-look JPEG so the News page can annotate coronal holes."""

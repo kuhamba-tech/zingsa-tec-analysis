@@ -19,6 +19,7 @@ import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } fr
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import FlareAnnotatedSolarDisk from "./FlareAnnotatedSolarDisk";
+import LiveRadioBlackout from "./LiveRadioBlackout";
 import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
@@ -594,6 +595,7 @@ export default function SpaceWeatherNewsArticle({
                   </p>
                 </div>
               </div>
+              {!archived && <LiveRadioBlackout />}
               <Gallery
                 images={gallery.filter(image => image.key !== "aia193")}
                 failed={failed}

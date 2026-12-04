@@ -311,6 +311,24 @@ class SunEarthObservatoryResponse(BaseModel):
     source: str = ""
 
 
+class RadioBlackoutResponse(BaseModel):
+    mode: str = "unavailable"
+    updated_utc: str | None = None
+    product_valid_at: str | None = None
+    xray_message: str | None = None
+    proton_message: str | None = None
+    estimated_recovery: str | None = None
+    zimbabwe_haf_mhz: float | None = None
+    zimbabwe_lat: float = -19.0
+    zimbabwe_lon: float = 30.0
+    goes_r_scale: dict[str, Any] = {}
+    images: dict[str, str] = {}
+    source: str = "NOAA SWPC D-RAP"
+    source_url: str = ""
+    disclaimer: str = ""
+    error: str | None = None
+
+
 class EquatorialElectricFieldPoint(BaseModel):
     time: str
     prompt_penetration_mvm: float | None = None
