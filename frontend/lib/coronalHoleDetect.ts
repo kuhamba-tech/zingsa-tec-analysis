@@ -46,7 +46,10 @@ function distanceToSegment(
 }
 
 /** Douglas–Peucker simplification in normalized coordinates. */
-function simplifyRdp(points: Array<{ x: number; y: number }>, epsilon: number) {
+function simplifyRdp(
+  points: Array<{ x: number; y: number }>,
+  epsilon: number,
+): Array<{ x: number; y: number }> {
   if (points.length <= 3) return points;
   let maxDist = 0;
   let maxIndex = 0;
@@ -62,8 +65,8 @@ function simplifyRdp(points: Array<{ x: number; y: number }>, epsilon: number) {
     }
   }
   if (maxDist <= epsilon) return [first, last];
-  const left = simplifyRdp(points.slice(0, maxIndex + 1), epsilon);
-  const right = simplifyRdp(points.slice(maxIndex), epsilon);
+  const left: Array<{ x: number; y: number }> = simplifyRdp(points.slice(0, maxIndex + 1), epsilon);
+  const right: Array<{ x: number; y: number }> = simplifyRdp(points.slice(maxIndex), epsilon);
   return [...left.slice(0, -1), ...right];
 }
 
