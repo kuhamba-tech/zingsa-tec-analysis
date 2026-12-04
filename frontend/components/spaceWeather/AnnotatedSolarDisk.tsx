@@ -185,12 +185,12 @@ export default function AnnotatedSolarDisk({
       </div>
       {!failedDetect && regions.length > 0 && (
         <p className={styles.note}>
-          Blue outlines mark dark patches that may be coronal holes, where faster solar wind can escape.{" "}
-          {regions.some(region => region.nearDiskCentre) && "The dark patch near the centre also needs review. "}
+          Blue outlines mark the darkest Earth-facing patches that may be coronal holes, where faster solar wind can escape.{" "}
+          {regions.some(region => region.nearDiskCentre) && "A central dark patch is highlighted for review. "}
           {liveLatest && arLabels.length > 0
             ? "Blue numbers are the latest NOAA active regions on the Earth-facing disk. "
             : null}
-          The outlines are based on the latest image brightness.
+          Outlines are brightness-based candidates, not a confirmed CH catalogue.
         </p>
       )}
       {liveLatest && <p className={styles.meta}>AIA 193 Å · {frameNote} · NASA SDO</p>}

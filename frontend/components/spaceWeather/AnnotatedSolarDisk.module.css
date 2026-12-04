@@ -31,9 +31,9 @@
 }
 
 .hole {
-  fill: none;
+  fill: rgba(77, 163, 255, 0.14);
   stroke: #4da3ff;
-  stroke-width: 2.25px;
+  stroke-width: 1.65px;
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;

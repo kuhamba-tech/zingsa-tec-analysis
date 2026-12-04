@@ -25,47 +25,205 @@ function percentile(sorted: number[], p: number) {
   return sorted[index]!;
 }
 
-function simplifyPolygon(points: Array<{ x: number; y: number }>, maxPoints = 36) {
-  if (points.length <= maxPoints) return points;
-  const step = points.length / maxPoints;
-  const out: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i < maxPoints; i += 1) {
-    out.push(points[Math.min(points.length - 1, Math.floor(i * step))]!);
+function pointKey(x: number, y: number) {
+  return `${x},${y}`;
+}
+
+/** Radial distance of a point to a segment. */
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (dx === 0 && dy === 0) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/** Douglas–Peucker simplification in normalized coordinates. */
+function simplifyRdp(points: Array<{ x: number; y: number }>, epsilon: number) {
+  if (points.length <= 3) return points;
+  let maxDist = 0;
+  let maxIndex = 0;
+  const end = points.length - 1;
+  const first = points[0]!;
+  const last = points[end]!;
+  for (let i = 1; i < end; i += 1) {
+    const point = points[i]!;
+    const dist = distanceToSegment(point.x, point.y, first.x, first.y, last.x, last.y);
+    if (dist > maxDist) {
+      maxDist = dist;
+      maxIndex = i;
+    }
+  }
+  if (maxDist <= epsilon) return [first, last];
+  const left = simplifyRdp(points.slice(0, maxIndex + 1), epsilon);
+  const right = simplifyRdp(points.slice(maxIndex), epsilon);
+  return [...left.slice(0, -1), ...right];
+}
+
+function dilate(mask: Uint8Array, width: number, height: number) {
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!mask[index]) continue;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          out[ny * width + nx] = 1;
+        }
+      }
+    }
   }
   return out;
 }
 
-function traceBoundary(mask: Uint8Array, width: number, height: number, start: number) {
-  const points: Array<{ x: number; y: number }> = [];
-  const startX = start % width;
-  const startY = Math.floor(start / width);
-  let x = startX;
-  let y = startY;
-  // 8-connected contour walk (clockwise).
-  const dirs = [
-    [1, 0], [1, 1], [0, 1], [-1, 1],
-    [-1, 0], [-1, -1], [0, -1], [1, -1],
-  ] as const;
-  let dir = 0;
-  for (let step = 0; step < width * height; step += 1) {
-    points.push({ x: (x + 0.5) / width, y: (y + 0.5) / height });
-    let found = false;
-    for (let turn = 0; turn < 8; turn += 1) {
-      const nextDir = (dir + 6 + turn) % 8; // prefer left turns
-      const nx = x + dirs[nextDir]![0];
-      const ny = y + dirs[nextDir]![1];
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-      if (!mask[ny * width + nx]) continue;
-      x = nx;
-      y = ny;
-      dir = nextDir;
-      found = true;
-      break;
+function erode(mask: Uint8Array, width: number, height: number) {
+  const out = new Uint8Array(mask.length);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      if (!mask[index]) continue;
+      let keep = 1;
+      for (let dy = -1; dy <= 1 && keep; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height || !mask[ny * width + nx]) {
+            keep = 0;
+            break;
+          }
+        }
+      }
+      out[index] = keep;
     }
-    if (!found) break;
-    if (x === startX && y === startY && points.length > 8) break;
   }
-  return simplifyPolygon(points);
+  return out;
+}
+
+function openClose(mask: Uint8Array, width: number, height: number) {
+  // Opening removes thin filaments / pepper noise; closing fills small CH gaps.
+  const opened = dilate(erode(erode(mask, width, height), width, height), width, height);
+  const closed = erode(dilate(dilate(opened, width, height), width, height), width, height);
+  return closed;
+}
+
+function traceBoundary(mask: Uint8Array, width: number, height: number, seed: number) {
+  const component = new Uint8Array(width * height);
+  const stack = [seed];
+  component[seed] = 1;
+  while (stack.length) {
+    const current = stack.pop()!;
+    const x = current % width;
+    const y = Math.floor(current / width);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+      const next = ny * width + nx;
+      if (!mask[next] || component[next]) continue;
+      component[next] = 1;
+      stack.push(next);
+    }
+  }
+
+  type Vertex = { x: number; y: number };
+  type Edge = { from: Vertex; to: Vertex; used: boolean };
+  const edges: Edge[] = [];
+  for (let index = 0; index < component.length; index += 1) {
+    if (!component[index]) continue;
+    const x = index % width;
+    const y = Math.floor(index / width);
+    if (y === 0 || !component[index - width]) {
+      edges.push({ from: { x, y }, to: { x: x + 1, y }, used: false });
+    }
+    if (x === width - 1 || !component[index + 1]) {
+      edges.push({ from: { x: x + 1, y }, to: { x: x + 1, y: y + 1 }, used: false });
+    }
+    if (y === height - 1 || !component[index + width]) {
+      edges.push({ from: { x: x + 1, y: y + 1 }, to: { x, y: y + 1 }, used: false });
+    }
+    if (x === 0 || !component[index - 1]) {
+      edges.push({ from: { x, y: y + 1 }, to: { x, y }, used: false });
+    }
+  }
+
+  const byStart = new Map<string, Edge[]>();
+  for (const edge of edges) {
+    const key = pointKey(edge.from.x, edge.from.y);
+    const bucket = byStart.get(key);
+    if (bucket) bucket.push(edge);
+    else byStart.set(key, [edge]);
+  }
+
+  const loops: Array<Array<Vertex>> = [];
+  for (const first of edges) {
+    if (first.used) continue;
+    const loop: Vertex[] = [];
+    let edge: Edge | undefined = first;
+    while (edge && !edge.used) {
+      edge.used = true;
+      loop.push(edge.from);
+      const nextKey = pointKey(edge.to.x, edge.to.y);
+      edge = byStart.get(nextKey)?.find(candidate => !candidate.used);
+    }
+    if (loop.length >= 8) loops.push(loop);
+  }
+
+  const outer = loops.sort((a, b) => b.length - a.length)[0] ?? [];
+  if (!outer.length) return [];
+
+  // Drop consecutive duplicates from the edge walk, then simplify tightly.
+  const cleaned: Array<{ x: number; y: number }> = [];
+  for (const point of outer) {
+    const nx = point.x / width;
+    const ny = point.y / height;
+    const prev = cleaned[cleaned.length - 1];
+    if (prev && Math.hypot(prev.x - nx, prev.y - ny) < 1e-6) continue;
+    cleaned.push({ x: nx, y: ny });
+  }
+  if (cleaned.length > 2) {
+    const first = cleaned[0]!;
+    const last = cleaned[cleaned.length - 1]!;
+    if (Math.hypot(first.x - last.x, first.y - last.y) < 1e-6) cleaned.pop();
+  }
+
+  // Keep enough vertices that outlines hug the dark patch instead of cutting through bright corona.
+  const epsilon = 0.0045;
+  const simplified = simplifyRdp(cleaned, epsilon);
+  if (simplified.length >= 6) return simplified;
+  // Fallback: uniform downsample if RDP collapsed too far.
+  const maxPoints = Math.min(72, cleaned.length);
+  const step = cleaned.length / maxPoints;
+  const fallback: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < maxPoints; i += 1) {
+    fallback.push(cleaned[Math.min(cleaned.length - 1, Math.floor(i * step))]!);
+  }
+  return fallback;
+}
+
+function boundingAspect(points: Array<{ x: number; y: number }>) {
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  for (const point of points) {
+    minX = Math.min(minX, point.x);
+    maxX = Math.max(maxX, point.x);
+    minY = Math.min(minY, point.y);
+    maxY = Math.max(maxY, point.y);
+  }
+  const w = Math.max(1e-6, maxX - minX);
+  const h = Math.max(1e-6, maxY - minY);
+  return Math.max(w / h, h / w);
 }
 
 /** Detect the largest dark on-disk patches as candidate coronal holes. */
@@ -74,43 +232,93 @@ export function detectCandidateCoronalHoles(
   options?: { maxRegions?: number },
 ): CoronalHoleDetection {
   const { width, height, data } = imageData;
-  const maxRegions = options?.maxRegions ?? 4;
+  const maxRegions = options?.maxRegions ?? 5;
   const cx = (width - 1) / 2;
   const cy = (height - 1) / 2;
   // SDO 1024 quick-look disk ≈ 479 px radius on a 1024 canvas.
   const radius = Math.min(width, height) * 0.467;
+  const disk: CoronalHoleDetection["disk"] = {
+    cx: cx / width,
+    cy: cy / height,
+    radius: radius / Math.min(width, height),
+  };
+
   const intensities: number[] = [];
   const diskIndex: number[] = [];
+  const radialBin: number[] = [];
+  const RING_COUNT = 28;
 
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
       const dx = x - cx;
       const dy = y - cy;
       const r = Math.hypot(dx, dy);
-      if (r > radius * 0.92) continue; // ignore extreme limb
+      // Keep most of the disk; avoid extreme limb projection artefacts.
+      if (r > radius * 0.94) continue;
       const i = (y * width + x) * 4;
       const value = luminance(data[i]!, data[i + 1]!, data[i + 2]!);
       intensities.push(value);
       diskIndex.push(y * width + x);
+      radialBin.push(Math.min(RING_COUNT - 1, Math.floor((r / radius) * RING_COUNT)));
     }
   }
 
   if (intensities.length < 200) {
-    return { regions: [], disk: { cx: cx / width, cy: cy / height, radius: radius / Math.min(width, height) } };
+    return { regions: [], disk };
   }
 
-  const sorted = [...intensities].sort((a, b) => a - b);
-  const median = percentile(sorted, 0.5);
-  // Slightly inclusive dark cut so Earth-facing CH candidates still appear on bright AIA frames.
-  const darkCut = Math.min(percentile(sorted, 0.28), median * 0.72);
-  const mask = new Uint8Array(width * height);
+  // Flat-field by annular median so centre-disk holes are not lost to limb contrast.
+  const ringValues: number[][] = Array.from({ length: RING_COUNT }, () => []);
+  for (let n = 0; n < intensities.length; n += 1) {
+    ringValues[radialBin[n]!]!.push(intensities[n]!);
+  }
+  const ringMedian = ringValues.map((values) => {
+    if (!values.length) return 1;
+    const sorted = [...values].sort((a, b) => a - b);
+    return Math.max(1, percentile(sorted, 0.5));
+  });
+
+  const residual: number[] = new Array(intensities.length);
+  for (let n = 0; n < intensities.length; n += 1) {
+    residual[n] = intensities[n]! / ringMedian[radialBin[n]!]!;
+  }
+
+  const sortedResidual = [...residual].sort((a, b) => a - b);
+  const sortedAbsolute = [...intensities].sort((a, b) => a - b);
+  const absMedian = percentile(sortedAbsolute, 0.5);
+  // Dual gate: dark relative to its ring AND not bright in absolute terms.
+  const residualCut = Math.min(percentile(sortedResidual, 0.16), 0.78);
+  const absoluteCut = Math.min(percentile(sortedAbsolute, 0.32), absMedian * 0.88);
+
+  let mask = new Uint8Array(width * height);
   for (let n = 0; n < diskIndex.length; n += 1) {
-    if (intensities[n]! <= darkCut) mask[diskIndex[n]!] = 1;
+    if (residual[n]! <= residualCut && intensities[n]! <= absoluteCut) {
+      mask[diskIndex[n]!] = 1;
+    }
+  }
+  mask = openClose(mask, width, height);
+
+  // Keep mask on-disk only after morphology.
+  for (let index = 0; index < mask.length; index += 1) {
+    if (!mask[index]) continue;
+    const x = index % width;
+    const y = Math.floor(index / width);
+    if (Math.hypot(x - cx, y - cy) > radius * 0.94) mask[index] = 0;
   }
 
   const visited = new Uint8Array(width * height);
-  type Blob = { pixels: number[]; area: number; sumX: number; sumY: number; start: number };
+  type Blob = {
+    pixels: number[];
+    area: number;
+    sumX: number;
+    sumY: number;
+    sumIntensity: number;
+    start: number;
+    score: number;
+  };
   const blobs: Blob[] = [];
+  const diskArea = Math.PI * radius * radius;
+  const minArea = diskArea * 0.0035;
 
   for (const index of diskIndex) {
     if (!mask[index] || visited[index]) continue;
@@ -119,6 +327,7 @@ export function detectCandidateCoronalHoles(
     const pixels: number[] = [];
     let sumX = 0;
     let sumY = 0;
+    let sumIntensity = 0;
     while (stack.length) {
       const current = stack.pop()!;
       pixels.push(current);
@@ -126,6 +335,8 @@ export function detectCandidateCoronalHoles(
       const y = Math.floor(current / width);
       sumX += x;
       sumY += y;
+      const px = (y * width + x) * 4;
+      sumIntensity += luminance(data[px]!, data[px + 1]!, data[px + 2]!);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
         const nx = x + dx;
         const ny = y + dy;
@@ -137,15 +348,26 @@ export function detectCandidateCoronalHoles(
       }
     }
     const area = pixels.length;
-    const diskArea = Math.PI * radius * radius;
-    if (area < diskArea * 0.0025) continue;
-    blobs.push({ pixels, area, sumX, sumY, start: pixels[0]! });
+    if (area < minArea) continue;
+    const meanIntensity = sumIntensity / area;
+    // Prefer darker, larger patches; reject leftover filament shreds later via aspect.
+    const darkness = Math.max(0.05, 1 - meanIntensity / Math.max(absMedian, 1));
+    const score = area * darkness * darkness;
+    blobs.push({
+      pixels,
+      area,
+      sumX,
+      sumY,
+      sumIntensity,
+      start: pixels[0]!,
+      score,
+    });
   }
 
-  blobs.sort((a, b) => b.area - a.area);
-  const diskArea = Math.PI * radius * radius;
+  blobs.sort((a, b) => b.score - a.score);
+
   let centralBlob: Blob | undefined;
-  let nearestDistance = radius * 0.35;
+  let nearestDistance = radius * 0.32;
   for (const blob of blobs) {
     const distance = Math.hypot(blob.sumX / blob.area - cx, blob.sumY / blob.area - cy);
     if (distance < nearestDistance) {
@@ -153,54 +375,46 @@ export function detectCandidateCoronalHoles(
       nearestDistance = distance;
     }
   }
-  const selected = blobs.slice(0, maxRegions);
-  if (centralBlob && selected.length && !selected.includes(centralBlob)) {
-    selected[selected.length - 1] = centralBlob;
-  }
-  const regions: CoronalHoleRegion[] = selected.map((blob, index) => {
+
+  type Ranked = Blob & { polygon: Array<{ x: number; y: number }> };
+  const ranked: Ranked[] = [];
+  for (const blob of blobs) {
+    if (ranked.length >= maxRegions + 2) break;
     const polygon = traceBoundary(mask, width, height, blob.start);
+    if (polygon.length < 4) continue;
+    const aspect = boundingAspect(polygon);
+    // Filaments are long, thin dark lanes — keep compact / moderately extended CHs.
+    if (aspect > 3.4 && blob.area < diskArea * 0.02) continue;
+    ranked.push({ ...blob, polygon });
+  }
+
+  let selected = ranked.slice(0, maxRegions);
+  if (centralBlob && selected.length && !selected.some(item => item.start === centralBlob.start)) {
+    const central = ranked.find(item => item.start === centralBlob.start);
+    if (central && boundingAspect(central.polygon) <= 3.4) {
+      selected = [...selected.slice(0, Math.max(0, maxRegions - 1)), central];
+    }
+  }
+
+  const regions: CoronalHoleRegion[] = selected.map((blob, index) => {
     const centroid = {
       x: blob.sumX / blob.area / width,
       y: blob.sumY / blob.area / height,
     };
-    const aspect = (() => {
-      let minX = 1;
-      let maxX = 0;
-      let minY = 1;
-      let maxY = 0;
-      for (const point of polygon) {
-        minX = Math.min(minX, point.x);
-        maxX = Math.max(maxX, point.x);
-        minY = Math.min(minY, point.y);
-        maxY = Math.max(maxY, point.y);
-      }
-      const w = Math.max(1e-6, maxX - minX);
-      const h = Math.max(1e-6, maxY - minY);
-      return Math.max(w / h, h / w);
-    })();
+    const aspect = boundingAspect(blob.polygon);
     const id = `CH${index + 1}`;
-    const label = index === 0
-      ? `${id}: Candidate coronal hole`
-      : aspect >= 1.55
-        ? `${id}: Extended dark region`
-        : `${id}: Candidate coronal hole`;
+    const label = aspect >= 1.7
+      ? `${id}: Extended dark region`
+      : `${id}: Candidate coronal hole`;
     return {
       id,
       label,
-      polygon: polygon.length >= 4 ? polygon : [
-        { x: centroid.x - 0.03, y: centroid.y - 0.03 },
-        { x: centroid.x + 0.03, y: centroid.y - 0.03 },
-        { x: centroid.x + 0.03, y: centroid.y + 0.03 },
-        { x: centroid.x - 0.03, y: centroid.y + 0.03 },
-      ],
+      polygon: blob.polygon,
       centroid,
       areaFraction: blob.area / diskArea,
-      nearDiskCentre: blob === centralBlob,
+      nearDiskCentre: blob.start === centralBlob?.start,
     };
   });
 
-  return {
-    regions,
-    disk: { cx: cx / width, cy: cy / height, radius: radius / Math.min(width, height) },
-  };
+  return { regions, disk };
 }
