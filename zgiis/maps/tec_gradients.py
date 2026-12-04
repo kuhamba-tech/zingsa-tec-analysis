@@ -982,14 +982,26 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
         }
 
     placed = _place(rows) if rows else []
+    with _pair_lock:
+        previous_pair = _pair_cache[1] if _pair_cache is not None else None
     if placed is None and not saved:
         built = empty_fields()
-        note = "Waiting for GPS broadcast ephemeris before placing pierce points."
-        for field in built.values():
-            if isinstance(field, dict):
-                field["message"] = note
+        note = (
+            "GPS broadcast ephemeris is delayed, so new pierce points cannot be placed yet. "
+            "Showing the latest measured TEC maps while retrying automatically."
+        )
+        if isinstance(previous_pair, dict):
+            for key in ("night", "morning", "noon", "current"):
+                prior = previous_pair.get(key)
+                if isinstance(prior, dict) and prior.get("available"):
+                    built[key] = {**prior, "cached": True, "message": note}
+        available = any(isinstance(item, dict) and item.get("available") for item in built.values())
+        if not available:
+            for field in built.values():
+                if isinstance(field, dict):
+                    field["message"] = note
         return {
-            "available": False,
+            "available": available,
             "message": note,
             **built,
         }
@@ -1017,6 +1029,17 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
         earlier = _earlier_vtec_field("Latest measured", current_start)
         if earlier is not None:
             current = earlier
+        elif placed is None and isinstance(previous_pair, dict):
+            prior_current = previous_pair.get("current")
+            if isinstance(prior_current, dict) and prior_current.get("available"):
+                current = {
+                    **prior_current,
+                    "cached": True,
+                    "message": (
+                        "GPS broadcast ephemeris is delayed; showing the latest measured TEC map "
+                        "while automatic retries continue."
+                    ),
+                }
         else:
             current = {
                 **current,
@@ -1029,7 +1052,10 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
     _store_yesterday_fields(moment, periods, built)
     message = ""
     if placed is None:
-        message = "Waiting for GPS broadcast ephemeris before placing pierce points."
+        message = (
+            "GPS broadcast ephemeris is delayed; latest measured TEC maps are shown while "
+            "automatic retries continue."
+        )
     return {
         "available": any(item.get("available") for item in built.values()),
         "message": message,
