@@ -12,10 +12,6 @@ const NASA_PROXY = (url: string) =>
 const SDO_PROXY = (url: string) =>
   `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
 
-/** NASA Visible Earth Blue Marble mosaic (real satellite photo mosaic, 2k). */
-const BLUE_MARBLE =
-  "https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57752/land_ocean_ice_cloud_2048.jpg";
-
 type SceneProps = {
   data: SunEarthObservatoryResponse | null;
   wavelengthKey: string;
@@ -85,21 +81,6 @@ function EpicEarthDisc({ url }: { url: string }) {
   );
 }
 
-function BlueMarbleSphere({ spinning }: { spinning: boolean }) {
-  const texture = useLoader(THREE.TextureLoader, NASA_PROXY(BLUE_MARBLE));
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const earthRef = useRef<THREE.Mesh>(null);
-  useFrame((_, delta) => {
-    if (spinning && earthRef.current) earthRef.current.rotation.y += delta * 0.045;
-  });
-  return (
-    <mesh ref={earthRef} rotation={[0, Math.PI * 0.72, 0]}>
-      <sphereGeometry args={[1, 64, 64]} />
-      <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} />
-    </mesh>
-  );
-}
-
 function EarthSphere({
   zoomZimbabwe,
   epicUrl,
@@ -117,27 +98,17 @@ function EarthSphere({
     camera.lookAt(target);
   }, [zoomZimbabwe, camera, zimbabwe]);
 
+  const earthRef = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    if (!epicUrl && earthRef.current) earthRef.current.rotation.y += delta * 0.045;
+  });
+
   return (
     <group position={[6.2, 0, 0]}>
-      <Suspense
-        fallback={(
-          <mesh>
-            <sphereGeometry args={[1, 48, 48]} />
-            <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
-          </mesh>
-        )}
-      >
-        <TextureErrorBoundary
-          fallback={(
-            <mesh>
-              <sphereGeometry args={[1, 48, 48]} />
-              <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
-            </mesh>
-          )}
-        >
-          <BlueMarbleSphere spinning={!epicUrl} />
-        </TextureErrorBoundary>
-      </Suspense>
+      <mesh ref={earthRef} rotation={[0, Math.PI * 0.72, 0]}>
+        <sphereGeometry args={[1, 64, 64]} />
+        <meshStandardMaterial color="#1d4ed8" roughness={0.88} metalness={0.03} />
+      </mesh>
       <mesh>
         <sphereGeometry args={[1.03, 32, 32]} />
         <meshBasicMaterial color="#7dd3fc" transparent opacity={0.08} side={THREE.BackSide} />
