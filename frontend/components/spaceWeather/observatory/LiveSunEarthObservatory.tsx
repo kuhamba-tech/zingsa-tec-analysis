@@ -45,6 +45,14 @@ function qualityClass(quality: string | undefined): string {
   return styles.qualityUnavailable;
 }
 
+function nasaProxy(url: string) {
+  return `/api/nasa-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
+}
+
+function sdoProxy(url: string) {
+  return `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
+}
+
 function MetricCard({ label, metric, digits = 1 }: { label: string; metric?: ObservatoryMetric | null; digits?: number }) {
   const quality = metric?.quality || "Unavailable";
   return (
@@ -146,8 +154,8 @@ export default function LiveSunEarthObservatory() {
         <div className={styles.titleBlock}>
           <h2 className={styles.title}>Live Sun–Earth Observatory</h2>
           <p className={styles.subtitle}>
-            Real SDO disk textures and NOAA solar-wind / IMF drivers. Magnetopause standoff is
-            Shue (1998) modelled response — not a full MHD run.
+            Real NASA SDO Sun and real NASA DSCOVR EPIC Earth photographs, plus NOAA solar-wind / IMF
+            drivers. Magnetopause standoff is Shue (1998) modelled response — not a full MHD run.
           </p>
         </div>
         <div className={styles.modes} role="tablist" aria-label="Observatory modes">
@@ -189,6 +197,53 @@ export default function LiveSunEarthObservatory() {
           magnetopause / solar-wind response only — no synthetic values are written to the database.
         </p>
       )}
+
+      <div className={styles.realPair} aria-label="Real Sun and real Earth imagery">
+        <figure className={styles.realCard}>
+          <h3>Solar activity</h3>
+          <p>Actual NASA SDO imagery of the Earth-facing Sun.</p>
+          <div className={styles.realFrame}>
+            <img
+              src={sdoProxy(
+                data?.sdo_frames?.find((item) => item.key === wavelengthKey)?.url
+                  || data?.sdo_frames?.find((item) => item.key === "aia193")?.url
+                  || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg",
+              )}
+              alt="NASA SDO Earth-facing solar disk"
+              loading="lazy"
+            />
+          </div>
+          <figcaption className={styles.realCaption}>
+            NASA SDO · {wavelengthKey.toUpperCase()} · real solar image, not an illustration
+          </figcaption>
+        </figure>
+        <figure className={styles.realCard}>
+          <h3>Earth&apos;s response</h3>
+          <p>Actual NASA DSCOVR EPIC natural-colour photograph of Earth.</p>
+          <div className={styles.realFrame}>
+            {data?.earth_epic?.url ? (
+              <img
+                src={nasaProxy(data.earth_epic.url)}
+                alt="NASA DSCOVR EPIC real Earth full disk"
+                loading="lazy"
+              />
+            ) : (
+              <div className={styles.viewportPlaceholder} role="status">
+                Loading real Earth (DSCOVR EPIC)…
+              </div>
+            )}
+          </div>
+          <figcaption className={styles.realCaption}>
+            {data?.earth_epic?.date
+              ? `NASA DSCOVR EPIC · ${data.earth_epic.date}`
+              : "NASA DSCOVR EPIC · waiting for frame"}
+            {data?.earth_epic?.centroid_lon != null
+              ? ` · centred near ${Number(data.earth_epic.centroid_lat).toFixed(1)}°, ${Number(data.earth_epic.centroid_lon).toFixed(1)}°`
+              : ""}
+            {" · real Earth photo, not an illustration"}
+          </figcaption>
+        </figure>
+      </div>
 
       <div className={styles.metrics} aria-label="Live observatory metrics">
         <MetricCard label="Solar wind" metric={data?.solar_wind?.speed} digits={0} />
@@ -273,7 +328,7 @@ export default function LiveSunEarthObservatory() {
       </div>
       <p className={styles.disclaimer}>
         {data?.disclaimer
-          || "Distances, sizes and animation times are compressed for education. Earth texture: NASA Blue Marble via three-globe public sample (not live EPIC day-side imagery)."}
+          || "Distances, sizes and animation times are compressed for education. The Sun panel is real NASA SDO imagery; the Earth panel is a real NASA DSCOVR EPIC photograph."}
       </p>
     </section>
   );

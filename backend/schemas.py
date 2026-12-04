@@ -306,6 +306,7 @@ class SunEarthObservatoryResponse(BaseModel):
     xray: ObservatoryMetric = ObservatoryMetric()
     magnetopause: dict[str, Any] = {}
     sdo_frames: list[dict[str, Any]] = []
+    earth_epic: dict[str, Any] | None = None
     zimbabwe_vtec: ObservatoryMetric = ObservatoryMetric()
     errors: dict[str, str | None] = {}
     source: str = ""

@@ -186,6 +186,14 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
     except Exception as exc:  # noqa: BLE001
         log.warning("SDO monitor frames unavailable: %s", exc)
 
+    epic = None
+    try:
+        from zgiis.space_weather.epic_earth import latest_epic_earth
+
+        epic = latest_epic_earth(prefer_africa=True, force_refresh=force_refresh)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("EPIC Earth frame unavailable: %s", exc)
+
     vtec = _try_latest_vtec(now)
 
     return {
@@ -193,7 +201,9 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
         "updated_utc": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "disclaimer": (
             "Distances, sizes and animation times are compressed for education. "
-            "Magnetopause standoff uses the Shue (1998) empirical model — not a full MHD simulation."
+            "The Sun uses real NASA SDO imagery; Earth uses real NASA DSCOVR EPIC natural-colour "
+            "photography (not an illustration). Magnetopause standoff uses the Shue (1998) "
+            "empirical model — not a full MHD simulation."
         ),
         "solar_wind": {
             "speed": _metric(value=speed, unit="km/s", time_tag=speed_t, now=now, source="NOAA RTSW"),
@@ -224,9 +234,10 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
             ),
         },
         "sdo_frames": frames,
+        "earth_epic": epic,
         "zimbabwe_vtec": vtec,
         "errors": errors,
-        "source": monitor.get("source") or "NOAA SWPC · NASA SDO",
+        "source": monitor.get("source") or "NOAA SWPC · NASA SDO · NASA DSCOVR EPIC",
     }
 
 

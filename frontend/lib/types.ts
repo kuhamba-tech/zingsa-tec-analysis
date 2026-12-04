@@ -212,6 +212,18 @@ export interface SunEarthObservatoryResponse {
     image_time?: string | null;
     credit?: string;
   }>;
+  earth_epic?: {
+    image?: string;
+    date?: string;
+    caption?: string | null;
+    url?: string;
+    centroid_lat?: number | null;
+    centroid_lon?: number | null;
+    source?: string;
+    source_url?: string;
+    quality?: string;
+    note?: string;
+  } | null;
   zimbabwe_vtec: ObservatoryMetric;
   errors: Record<string, string | null>;
   source: string;

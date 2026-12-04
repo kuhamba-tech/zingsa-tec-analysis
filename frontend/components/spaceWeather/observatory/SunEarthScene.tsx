@@ -6,12 +6,15 @@ import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from 
 import * as THREE from "three";
 import type { SunEarthObservatoryResponse } from "@/lib/types";
 
+const NASA_PROXY = (url: string) =>
+  `/api/nasa-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
+
 const SDO_PROXY = (url: string) =>
   `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
 
-/** NASA Blue Marble–style public sample (not live EPIC day-side). */
-const EARTH_TEXTURE =
-  "https://unpkg.com/three-globe@2.31.1/example/img/earth-blue-marble.jpg";
+/** NASA Visible Earth Blue Marble mosaic (real satellite photo mosaic, 2k). */
+const BLUE_MARBLE =
+  "https://eoimages.gsfc.nasa.gov/images/imagerecords/57000/57752/land_ocean_ice_cloud_2048.jpg";
 
 type SceneProps = {
   data: SunEarthObservatoryResponse | null;
@@ -70,16 +73,42 @@ function SunFallback() {
   );
 }
 
-function EarthSphere({ zoomZimbabwe }: { zoomZimbabwe: boolean }) {
-  const texture = useLoader(THREE.TextureLoader, EARTH_TEXTURE);
+function EpicEarthDisc({ url }: { url: string }) {
+  const texture = useLoader(THREE.TextureLoader, NASA_PROXY(url));
+  texture.colorSpace = THREE.SRGBColorSpace;
+  // EPIC frames already show the sunlit Earth disk from L1 — face them toward the Sun (−X).
+  return (
+    <mesh position={[-1.05, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+      <circleGeometry args={[1.02, 64]} />
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function BlueMarbleSphere({ spinning }: { spinning: boolean }) {
+  const texture = useLoader(THREE.TextureLoader, NASA_PROXY(BLUE_MARBLE));
   texture.colorSpace = THREE.SRGBColorSpace;
   const earthRef = useRef<THREE.Mesh>(null);
+  useFrame((_, delta) => {
+    if (spinning && earthRef.current) earthRef.current.rotation.y += delta * 0.045;
+  });
+  return (
+    <mesh ref={earthRef} rotation={[0, Math.PI * 0.72, 0]}>
+      <sphereGeometry args={[1, 64, 64]} />
+      <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} />
+    </mesh>
+  );
+}
+
+function EarthSphere({
+  zoomZimbabwe,
+  epicUrl,
+}: {
+  zoomZimbabwe: boolean;
+  epicUrl?: string | null;
+}) {
   const { camera } = useThree();
   const zimbabwe = useMemo(() => latLonToVector3(-19.0, 29.5, 1.03), []);
-
-  useFrame((_, delta) => {
-    if (earthRef.current) earthRef.current.rotation.y += delta * 0.045;
-  });
 
   useEffect(() => {
     if (!zoomZimbabwe) return;
@@ -90,20 +119,41 @@ function EarthSphere({ zoomZimbabwe }: { zoomZimbabwe: boolean }) {
 
   return (
     <group position={[6.2, 0, 0]}>
-      <mesh ref={earthRef}>
-        <sphereGeometry args={[1, 64, 64]} />
-        <meshStandardMaterial map={texture} roughness={0.85} metalness={0.05} />
-      </mesh>
+      <Suspense
+        fallback={(
+          <mesh>
+            <sphereGeometry args={[1, 48, 48]} />
+            <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
+          </mesh>
+        )}
+      >
+        <TextureErrorBoundary
+          fallback={(
+            <mesh>
+              <sphereGeometry args={[1, 48, 48]} />
+              <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
+            </mesh>
+          )}
+        >
+          <BlueMarbleSphere spinning={!epicUrl} />
+        </TextureErrorBoundary>
+      </Suspense>
       <mesh>
         <sphereGeometry args={[1.03, 32, 32]} />
         <meshBasicMaterial color="#7dd3fc" transparent opacity={0.08} side={THREE.BackSide} />
       </mesh>
-      {/* Approximate night-side opposite the Sun (fixed at −X) */}
-      <mesh rotation={[0, Math.PI / 2, 0]} position={[0.12, 0, 0]}>
-        <sphereGeometry args={[1.01, 32, 32, 0, Math.PI]} />
-        <meshBasicMaterial color="#020617" transparent opacity={0.32} side={THREE.DoubleSide} />
-      </mesh>
-      {/* Zimbabwe highlight */}
+      {epicUrl ? (
+        <Suspense fallback={null}>
+          <TextureErrorBoundary fallback={null}>
+            <EpicEarthDisc url={epicUrl} />
+          </TextureErrorBoundary>
+        </Suspense>
+      ) : (
+        <mesh rotation={[0, Math.PI / 2, 0]} position={[0.12, 0, 0]}>
+          <sphereGeometry args={[1.01, 32, 32, 0, Math.PI]} />
+          <meshBasicMaterial color="#020617" transparent opacity={0.32} side={THREE.DoubleSide} />
+        </mesh>
+      )}
       <mesh position={zimbabwe}>
         <sphereGeometry args={[0.045, 16, 16]} />
         <meshBasicMaterial color="#fbbf24" />
@@ -227,6 +277,7 @@ function SceneBody(props: SceneProps) {
   const bz = props.data?.imf?.bz?.value ?? null;
   const standoff = props.data?.magnetopause?.standoff_re ?? null;
   const sdoUnavailable = !frame?.url;
+  const epicUrl = props.data?.earth_epic?.url ?? null;
 
   return (
     <>
@@ -242,8 +293,8 @@ function SceneBody(props: SceneProps) {
         )}
       </Suspense>
       <Suspense fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
-        <TextureErrorBoundary key="earth" fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
-          <EarthSphere zoomZimbabwe={props.zoomZimbabwe} />
+        <TextureErrorBoundary key={`earth-${epicUrl || "marble"}`} fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
+          <EarthSphere zoomZimbabwe={props.zoomZimbabwe} epicUrl={epicUrl} />
         </TextureErrorBoundary>
       </Suspense>
       {props.showSolarWind && (

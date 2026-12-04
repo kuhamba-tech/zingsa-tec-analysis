@@ -1,6 +1,8 @@
 # Observatory textures
 
-Phase 1 Earth globe uses the NASA Blue Marble–style public sample hosted with `three-globe`
-(`earth-blue-marble.jpg` via unpkg). It is **not** live DSCOVR/EPIC day-side imagery.
+- **Sun:** live NASA SDO quicklook frames via `/api/sdo-image-proxy`
+- **Earth (primary):** live NASA DSCOVR EPIC natural-colour full-disk photographs via `/api/nasa-image-proxy`
+- **Earth (3D underlay):** NASA Visible Earth Blue Marble mosaic
+  (`land_ocean_ice_cloud_2048.jpg` from eoimages.gsfc.nasa.gov)
 
-SDO disk textures are loaded live through `/api/sdo-image-proxy` from NASA SDO latest products.
+No stock illustrations or ScienceDaily artwork are used for the Sun or Earth panels.
