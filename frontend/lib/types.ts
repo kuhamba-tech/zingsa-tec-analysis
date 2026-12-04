@@ -168,6 +168,55 @@ export interface HeliosphericMonitorResponse {
   errors: Record<string, string | null>;
 }
 
+export interface ObservatoryMetric {
+  value: number | null;
+  unit: string;
+  observed_at: string | null;
+  age_seconds: number | null;
+  quality: string;
+  source: string;
+}
+
+export interface SunEarthObservatoryResponse {
+  mode: string;
+  updated_utc: string | null;
+  disclaimer: string;
+  solar_wind: {
+    speed?: ObservatoryMetric;
+    density?: ObservatoryMetric;
+    temperature?: ObservatoryMetric;
+    dynamic_pressure?: ObservatoryMetric;
+  };
+  imf: {
+    bt?: ObservatoryMetric;
+    bz?: ObservatoryMetric;
+    by?: ObservatoryMetric;
+  };
+  geomagnetic: {
+    kp?: ObservatoryMetric;
+    dst?: ObservatoryMetric;
+  };
+  xray: ObservatoryMetric;
+  magnetopause: {
+    standoff_re?: number | null;
+    flaring_alpha?: number | null;
+    model?: string;
+    quality?: string;
+    note?: string;
+  };
+  sdo_frames: Array<{
+    key: string;
+    title: string;
+    url: string;
+    fallback_url?: string;
+    image_time?: string | null;
+    credit?: string;
+  }>;
+  zimbabwe_vtec: ObservatoryMetric;
+  errors: Record<string, string | null>;
+  source: string;
+}
+
 export interface EquatorialElectricFieldPoint {
   time: string;
   prompt_penetration_mvm: number | null;

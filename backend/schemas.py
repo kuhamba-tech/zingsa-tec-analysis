@@ -287,6 +287,30 @@ class HeliosphericMonitorResponse(BaseModel):
     errors: dict[str, str | None] = {}
 
 
+class ObservatoryMetric(BaseModel):
+    value: float | None = None
+    unit: str = ""
+    observed_at: str | None = None
+    age_seconds: float | None = None
+    quality: str = "Unavailable"
+    source: str = ""
+
+
+class SunEarthObservatoryResponse(BaseModel):
+    mode: str = "unavailable"
+    updated_utc: str | None = None
+    disclaimer: str = ""
+    solar_wind: dict[str, ObservatoryMetric] = {}
+    imf: dict[str, ObservatoryMetric] = {}
+    geomagnetic: dict[str, ObservatoryMetric] = {}
+    xray: ObservatoryMetric = ObservatoryMetric()
+    magnetopause: dict[str, Any] = {}
+    sdo_frames: list[dict[str, Any]] = []
+    zimbabwe_vtec: ObservatoryMetric = ObservatoryMetric()
+    errors: dict[str, str | None] = {}
+    source: str = ""
+
+
 class EquatorialElectricFieldPoint(BaseModel):
     time: str
     prompt_penetration_mvm: float | None = None

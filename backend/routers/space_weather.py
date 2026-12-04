@@ -1136,6 +1136,20 @@ def heliospheric_monitor(
     return HeliosphericMonitorResponse(**payload)
 
 
+@router.get("/sun-earth-observatory", response_model=None)
+def sun_earth_observatory(
+    force_refresh: bool = Query(False),
+    _=Depends(require_api_key),
+):
+    """Live Sun–Earth Observatory snapshot for Space Weather News (Phase 1)."""
+    from zgiis.space_weather.sun_earth_observatory import build_sun_earth_observatory
+
+    try:
+        return build_sun_earth_observatory(force_refresh=force_refresh)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Sun–Earth observatory snapshot failed: {exc}") from exc
+
+
 @router.get("/sdo-image-proxy")
 def sdo_image_proxy(url: str = Query(..., min_length=12), _=Depends(require_api_key)):
     """Fetch a NASA SDO quick-look JPEG so the News page can annotate coronal holes."""
@@ -1149,11 +1163,16 @@ def sdo_image_proxy(url: str = Query(..., min_length=12), _=Depends(require_api_
         raise HTTPException(status_code=400, detail="Only NASA SDO image URLs are allowed.")
     if "/assets/img/" not in (parsed.path or ""):
         raise HTTPException(status_code=400, detail="Only SDO asset image paths are allowed.")
+    is_latest = "/latest/latest_" in (parsed.path or "")
     try:
         upstream = requests.get(
             url,
             timeout=(4, 20),
-            headers={"User-Agent": "ZGIIS/1.0 (Zimbabwe space-weather dashboard)", "Accept": "image/*"},
+            headers={
+                "User-Agent": "ZGIIS/1.0 (Zimbabwe space-weather dashboard)",
+                "Accept": "image/*",
+                **({"Cache-Control": "no-cache"} if is_latest else {}),
+            },
         )
         upstream.raise_for_status()
     except requests.RequestException as exc:
@@ -1164,7 +1183,9 @@ def sdo_image_proxy(url: str = Query(..., min_length=12), _=Depends(require_api_
     return Response(
         content=upstream.content,
         media_type=content_type,
-        headers={"Cache-Control": "public, max-age=300"},
+        headers={
+            "Cache-Control": "no-store, max-age=0, must-revalidate" if is_latest else "public, max-age=300",
+        },
     )
 
 

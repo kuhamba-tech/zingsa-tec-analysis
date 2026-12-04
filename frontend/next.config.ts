@@ -9,6 +9,9 @@ const useStaticExport =
 const localBackendUrl = (process.env.ZGIIS_BACKEND_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
+  // Keep development and production output separate. `next dev` can then
+  // reuse its compiled routes without racing `next build` for `.next`.
+  distDir: isDev ? ".next-dev" : ".next",
   // Keep a real Next server in `next dev` (and on Vercel) so we can proxy
   // /backend and /api/zgiis → FastAPI when the preview ingress forwards one port.
   ...(useStaticExport ? { output: "export" as const } : {}),

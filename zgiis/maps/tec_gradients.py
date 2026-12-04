@@ -1006,19 +1006,12 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
             built[key] = field
         else:
             pending.append((key, title, end, field))
-    if pending:
-        workers = min(3, len(pending))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            jobs = {
-                pool.submit(_later_vtec_field, title, after): (key, field)
-                for key, title, after, field in pending
-            }
-            for job, (key, field) in jobs.items():
-                try:
-                    built[key] = job.result() or field
-                except Exception:
-                    log.warning("Later TEC window failed for %s", key, exc_info=True)
-                    built[key] = field
+    for key, title, after, field in pending:
+        try:
+            built[key] = _later_vtec_field(title, after) or field
+        except Exception:
+            log.warning("Later TEC window failed for %s", key, exc_info=True)
+            built[key] = field
     current = _vtec_field(points, current_start, moment)
     if not current.get("available"):
         earlier = _earlier_vtec_field("Latest measured", current_start)
@@ -1052,11 +1045,34 @@ def _store_pair(payload: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def _refresh_pair(moment: datetime) -> None:
+def _empty_pair_for_refresh(moment: datetime) -> dict[str, Any]:
+    periods = {
+        key: _period_window(moment, hour, minute)
+        for key, _title, hour, minute in _YESTERDAY_PERIODS
+    }
+    saved = _cached_yesterday_fields(moment, periods)
+    fields = {
+        key: saved.get(key) or _vtec_field([], start, end, label=f"{title} · {label}")
+        for key, title, _hour, _minute in _YESTERDAY_PERIODS
+        for start, end, label in (periods[key],)
+    }
+    fields["current"] = _vtec_field([], moment - timedelta(minutes=WINDOW_MINUTES), moment)
+    return {
+        "available": bool(saved),
+        "message": "TEC maps are being calculated in the background. This panel refreshes automatically.",
+        "cached": bool(saved),
+        **fields,
+    }
+
+
+def _refresh_pair(moment: datetime) -> dict[str, Any]:
     try:
-        _store_pair(_compute_iono_vtec_pair(moment))
+        return _store_pair(_compute_iono_vtec_pair(moment))
     except Exception:
         log.warning("Zimbabwe TEC map refresh failed", exc_info=True)
+        payload = _empty_pair_for_refresh(moment)
+        payload["message"] = "The TEC database is temporarily unavailable. This panel retries automatically."
+        return _store_pair(payload)
 
 
 def build_iono_vtec_pair(*, now: datetime | None = None) -> dict[str, Any]:
@@ -1075,13 +1091,9 @@ def build_iono_vtec_pair(*, now: datetime | None = None) -> dict[str, Any]:
         ttl = _CACHE_S if cached[1].get("available") else _FAIL_CACHE_S
         if time.time() - cached[0] < ttl:
             return {**cached[1], "cached": True}
-        with _pair_job_lock:
-            if _pair_job is None or _pair_job.done():
-                _pair_job = _pair_pool.submit(_refresh_pair, moment)
+    with _pair_job_lock:
+        if _pair_job is None or _pair_job.done():
+            _pair_job = _pair_pool.submit(_refresh_pair, moment)
+    if cached is not None:
         return {**cached[1], "cached": True}
-    with _pair_compute_lock:
-        with _pair_lock:
-            cached = _pair_cache
-        if cached is not None and (time.time() - cached[0]) < _CACHE_S:
-            return {**cached[1], "cached": True}
-        return _store_pair(_compute_iono_vtec_pair(moment))
+    return _empty_pair_for_refresh(moment)

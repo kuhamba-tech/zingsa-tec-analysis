@@ -453,25 +453,26 @@ export default function SpaceWeatherNewsArticle({
               </small>
             </article>
           </div>
-          {heroSrc && (
+          {(heroSrc || !archived) && (
             <figure className={styles.heroMedia}>
-              {(hero?.key ?? "aia193") === "aia193" ? (
+              {(hero?.key ?? "aia193") === "aia193" || !archived ? (
                 <AnnotatedSolarDisk
-                  src={heroSrc}
+                  src={heroSrc || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"}
                   alt={hero?.title || "Earth-facing Sun"}
-                  onError={() => markFailed(heroSrc)}
+                  liveLatest={!archived}
+                  onError={() => heroSrc && markFailed(heroSrc)}
                 />
               ) : (
                 <img
-                  src={heroSrc}
+                  src={heroSrc!}
                   alt={hero?.title || "Earth-facing Sun"}
                   loading="lazy"
-                  onError={() => markFailed(heroSrc)}
+                  onError={() => heroSrc && markFailed(heroSrc)}
                 />
               )}
               <figcaption>
-                {(hero?.key ?? "aia193") === "aia193"
-                  ? `Annotated AIA 193 Å · ${hero?.image_time || "frame time on image"} · ${hero?.credit || "NASA SDO / GSFC"}`
+                {(hero?.key ?? "aia193") === "aia193" || !archived
+                  ? `Annotated AIA 193 Å · ${archived ? (hero?.image_time || "frame time on image") : "latest NASA SDO quicklook"} · ${hero?.credit || "NASA SDO / GSFC"}`
                   : `${hero?.caption_public || hero?.title}${hero?.image_time ? ` · ${hero.image_time}` : ""} · ${hero?.credit || "NASA SDO / GSFC"}`}
               </figcaption>
             </figure>
@@ -569,16 +570,19 @@ export default function SpaceWeatherNewsArticle({
           {section.id === "sun" && (
             <>
               <div className={styles.sunVisuals}>
-                {heroSrc && (hero?.key ?? "aia193") === "aia193" && (
+                {(!archived || (heroSrc && (hero?.key ?? "aia193") === "aia193")) && (
                   <figure className={styles.featuredSolar}>
                     <AnnotatedSolarDisk
-                      src={heroSrc}
+                      src={heroSrc || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"}
                       alt={hero?.title || "Annotated Earth-facing Sun AIA 193 Å"}
-                      onError={() => markFailed(heroSrc)}
+                      liveLatest={!archived}
+                      onError={() => heroSrc && markFailed(heroSrc)}
                     />
                     <figcaption>
-                      Annotated AIA 193 Å — blue outlines mark candidate coronal holes.
-                      {hero?.image_time ? ` · ${hero.image_time}` : ""} · {hero?.credit || "NASA SDO / GSFC"}
+                      Annotated AIA 193 Å — blue outlines mark candidate coronal holes
+                      {!archived ? "; blue numbers are current NOAA active regions" : ""}.
+                      {archived && hero?.image_time ? ` · ${hero.image_time}` : " · latest NASA SDO quicklook"}
+                      {" · "}{hero?.credit || "NASA SDO / GSFC"}
                     </figcaption>
                   </figure>
                 )}

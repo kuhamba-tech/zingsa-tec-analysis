@@ -68,6 +68,7 @@ import type {
   SolarCycleIndicesResponse,
   EquatorialElectricFieldResponse,
   HeliosphericMonitorResponse,
+  SunEarthObservatoryResponse,
   SolarCycleRow,
   SpaceWeatherCurrent,
   SpaceWeatherCorrelationResponse,
@@ -619,6 +620,18 @@ function heliosphericObservationStale(data: HeliosphericMonitorResponse | null |
   if (!stamps.length) return false;
   return Date.now() - Math.max(...stamps) > maxAgeMs;
 }
+
+export const getSunEarthObservatory = (forceRefresh = false) =>
+  dedupeGet(`space-weather/sun-earth-observatory${forceRefresh ? ":refresh" : ""}`, () =>
+    get<SunEarthObservatoryResponse>(
+      "/space-weather/sun-earth-observatory",
+      {
+        _ts: Date.now(),
+        ...(forceRefresh ? { force_refresh: "true" } : {}),
+      },
+      HELIO_TIMEOUT_MS,
+    ),
+  );
 
 export const getHeliosphericMonitor = (forceRefresh = false, requireNetwork = false) => {
   const cached = peekHeliosphericMonitor();
@@ -1497,11 +1510,8 @@ export function getIonoVtecPair(force = false): Promise<IonoVtecPairResponse> {
   if (!force) {
     const cached = peekIonoVtecPair();
     if (cached) return Promise.resolve(cached);
-  } else {
-    ionoPairMemory = null;
   }
-  const key = force ? `tec/vtec-compare:${Date.now()}` : "tec/vtec-compare";
-  return dedupeGet(key, () =>
+  return dedupeGet("tec/vtec-compare", () =>
     get<IonoVtecPairResponse>("/tec/vtec-compare", { _ts: Date.now() }, 20_000).then((data) => {
       ionoPairMemory = { at: Date.now(), data };
       return data;

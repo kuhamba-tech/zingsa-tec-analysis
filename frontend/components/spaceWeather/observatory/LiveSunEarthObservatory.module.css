@@ -1,0 +1,235 @@
+.shell {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid #244d73;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.94);
+  color: #fff;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.titleBlock {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.82);
+  line-height: 1.35;
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.modeBtn {
+  appearance: none;
+  margin: 0;
+  border: 1px solid #244d73;
+  border-radius: 0;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.45rem 0.7rem;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.modeActive {
+  border-color: #4dbbff;
+  background: rgba(36, 77, 115, 0.95);
+  box-shadow: inset 0 0 0 1px rgba(77, 187, 255, 0.35);
+}
+
+.modeDisabled {
+  opacity: 0.55;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.55rem;
+}
+
+.metric {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid rgba(36, 77, 115, 0.85);
+  background: rgba(2, 12, 27, 0.85);
+  min-width: 0;
+}
+
+.metricLabel {
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.metricValue {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #4dbbff;
+}
+
+.metricMeta {
+  font-size: 0.68rem;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.quality {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.08rem 0.35rem;
+  border: 1px solid rgba(77, 187, 255, 0.35);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.qualityCurrent { border-color: #00ff88; color: #00ff88; }
+.qualityDelayed { border-color: #ff8c00; color: #ff8c00; }
+.qualityStale,
+.qualityUnavailable { border-color: #ff4444; color: #ff4444; }
+.qualityModelled { border-color: #a78bfa; color: #c4b5fd; }
+.qualityEducational { border-color: #94a3b8; color: #cbd5e1; }
+
+.viewport {
+  position: relative;
+  width: 100%;
+  min-height: 320px;
+  height: clamp(320px, 48vw, 520px);
+  border: 1px solid #244d73;
+  background: #020617;
+  overflow: hidden;
+}
+
+.viewportFullscreen {
+  min-height: min(70vh, 720px);
+  height: min(70vh, 720px);
+}
+
+.viewportPlaceholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 1.25rem;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 0.9rem;
+}
+
+.wavelengths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  position: absolute;
+  top: 0.55rem;
+  left: 0.55rem;
+  z-index: 2;
+}
+
+.waveBtn {
+  appearance: none;
+  margin: 0;
+  border: 1px solid rgba(36, 77, 115, 0.95);
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 0.28rem 0.45rem;
+  cursor: pointer;
+}
+
+.waveActive {
+  border-color: #4dbbff;
+  color: #4dbbff;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.controlBtn {
+  appearance: none;
+  margin: 0;
+  border: 1px solid #244d73;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 650;
+  padding: 0.4rem 0.65rem;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.controlActive {
+  border-color: #4dbbff;
+  color: #4dbbff;
+}
+
+.notice {
+  margin: 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid rgba(77, 187, 255, 0.35);
+  background: rgba(36, 77, 115, 0.35);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.disclaimer {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.statusRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem 1rem;
+  font-size: 0.75rem;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+@media (max-width: 640px) {
+  .shell {
+    padding: 0.75rem;
+  }
+
+  .viewport {
+    min-height: 260px;
+    height: 300px;
+  }
+}

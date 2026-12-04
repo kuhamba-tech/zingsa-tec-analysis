@@ -1,0 +1,114 @@
+"""Shue magnetopause and observatory pressure helpers."""
+from __future__ import annotations
+
+import math
+from unittest.mock import patch
+
+from zgiis.space_weather.sun_earth_observatory import (
+    build_sun_earth_observatory,
+    proton_dynamic_pressure_npa,
+    shue_flaring_parameter,
+    shue_magnetopause_standoff_re,
+)
+
+
+def test_proton_dynamic_pressure_matches_nominal_formula():
+    # n=5 cm⁻³, V=400 km/s → ≈ 1.34 nPa
+    assert proton_dynamic_pressure_npa(5.0, 400.0) == round(1.6726e-6 * 5.0 * 400.0**2, 3)
+    assert proton_dynamic_pressure_npa(None, 400.0) is None
+    assert proton_dynamic_pressure_npa(5.0, 0.0) is None
+
+
+def test_shue_standoff_quiet_conditions_near_ten_re():
+    # Quiet-ish: Pdyn=2 nPa, Bz=0 → r0 roughly ~9–11 Re
+    r0 = shue_magnetopause_standoff_re(2.0, 0.0)
+    assert r0 is not None
+    assert 8.5 <= r0 <= 11.5
+
+
+def test_shue_standoff_compresses_under_high_pressure():
+    quiet = shue_magnetopause_standoff_re(1.5, 0.0)
+    compressed = shue_magnetopause_standoff_re(8.0, 0.0)
+    assert quiet is not None and compressed is not None
+    assert compressed < quiet
+
+
+def test_shue_standoff_moves_inward_for_strong_southward_bz():
+    north = shue_magnetopause_standoff_re(2.0, 5.0)
+    south = shue_magnetopause_standoff_re(2.0, -10.0)
+    assert north is not None and south is not None
+    assert south < north
+
+
+def test_shue_flaring_parameter_finite():
+    alpha = shue_flaring_parameter(2.0, -5.0)
+    assert alpha is not None
+    assert math.isfinite(alpha)
+    assert alpha > 0
+
+
+def test_observatory_snapshot_disables_magnetopause_when_wind_missing():
+    empty = {
+        "mode": "unavailable",
+        "source": "test",
+        "updated_utc": None,
+        "solar_wind": {"times": [], "speed": [], "density": [], "temperature": [], "pressure": []},
+        "imf": {"times": [], "bt": [], "bz": [], "by": []},
+        "kp": {"times": [], "observed": [], "predicted": []},
+        "dst": {"times": [], "dst": []},
+        "xray": {"times": [], "flux": []},
+        "errors": {"solar_wind": "stale"},
+    }
+    with (
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.build_heliospheric_monitor",
+            return_value=empty,
+        ),
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.stable_monitor_frames",
+            return_value=[],
+        ),
+    ):
+        payload = build_sun_earth_observatory()
+    assert payload["magnetopause"]["standoff_re"] is None
+    assert payload["magnetopause"]["quality"] == "Unavailable"
+    assert payload["solar_wind"]["speed"]["quality"] == "Unavailable"
+    assert payload["sdo_frames"] == []
+
+
+def test_observatory_snapshot_computes_proton_pdyn_and_shue_from_live_inputs():
+    live = {
+        "mode": "live",
+        "source": "NOAA",
+        "updated_utc": "2026-12-04T20:00:00Z",
+        "solar_wind": {
+            "times": ["2026-12-04T20:00:00Z"],
+            "speed": [420.0],
+            "density": [4.0],
+            "temperature": [1e5],
+            "pressure": [None],
+        },
+        "imf": {"times": ["2026-12-04T20:00:00Z"], "bt": [6.0], "bz": [-4.0], "by": [1.0]},
+        "kp": {"times": ["2026-12-04T18:00:00Z"], "observed": [3.0], "predicted": []},
+        "dst": {"times": ["2026-12-04T19:00:00Z"], "dst": [-18.0]},
+        "xray": {"times": ["2026-12-04T20:00:00Z"], "flux": [1e-6]},
+        "errors": {},
+    }
+    frames = [{"key": "aia193", "title": "AIA 193", "url": "https://example.test/193.jpg"}]
+    with (
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.build_heliospheric_monitor",
+            return_value=live,
+        ),
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.stable_monitor_frames",
+            return_value=frames,
+        ),
+    ):
+        payload = build_sun_earth_observatory()
+    assert payload["mode"] == "live"
+    assert payload["solar_wind"]["dynamic_pressure"]["value"] is not None
+    assert payload["solar_wind"]["dynamic_pressure"]["quality"] == "Modelled"
+    assert payload["magnetopause"]["standoff_re"] is not None
+    assert payload["magnetopause"]["quality"] == "Modelled"
+    assert len(payload["sdo_frames"]) == 1

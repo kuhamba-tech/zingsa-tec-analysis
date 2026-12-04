@@ -165,7 +165,7 @@ export default function ZimbabweIonoTecMaps({
         timer = setTimeout(() => void refresh(true), 30_000);
       }
     }
-    void refresh(true);
+    void refresh(false);
     return () => {
       cancelled = true;
       clearTimeout(timer);

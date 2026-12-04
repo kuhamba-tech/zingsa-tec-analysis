@@ -16,6 +16,7 @@ import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
+import LiveSunEarthObservatory from "./observatory/LiveSunEarthObservatory";
 import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
@@ -852,21 +853,24 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
     </div>
 
     {audience === "public" ? (
-      bulletin ? (
-        <SpaceWeatherNewsArticle
-          data={bulletin}
-          outlookSlot={outlookBlock}
-          archived={!!archiveReference}
-          liveVtec={liveMeanVtec ?? current?.mean_vtec ?? null}
-          liveBz={latest("IMF Bz") ?? solar?.solar_wind?.bz ?? null}
-          liveDst={latest("Kyoto Dst") ?? current?.dst ?? null}
-        />
-      ) : (
-        <section className={`card ${styles.pastHour}`}>
-          <SwSectionBanner title="ZINGSA Space Weather News" tone="off" meta={<span>Loading</span>} />
-          <p role="status">{bulletinStatus || "Loading space weather news…"}</p>
-        </section>
-      )
+      <>
+        <LiveSunEarthObservatory />
+        {bulletin ? (
+          <SpaceWeatherNewsArticle
+            data={bulletin}
+            outlookSlot={outlookBlock}
+            archived={!!archiveReference}
+            liveVtec={liveMeanVtec ?? current?.mean_vtec ?? null}
+            liveBz={latest("IMF Bz") ?? solar?.solar_wind?.bz ?? null}
+            liveDst={latest("Kyoto Dst") ?? current?.dst ?? null}
+          />
+        ) : (
+          <section className={`card ${styles.pastHour}`}>
+            <SwSectionBanner title="ZINGSA Space Weather News" tone="off" meta={<span>Loading</span>} />
+            <p role="status">{bulletinStatus || "Loading space weather news…"}</p>
+          </section>
+        )}
+      </>
     ) : (
       <>
         <HourlyScienceBulletin
@@ -874,6 +878,9 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
           status={bulletinStatus}
           hideArchivePicker
         />
+        <p className={styles.lead} role="note">
+          The Live Sun–Earth Observatory (SDO textures, Shue magnetopause, solar-wind response) is on the Public News view.
+        </p>
     <section className={`card ${styles.pastHour}`}>
       <SwSectionBanner
         title="Past hour"

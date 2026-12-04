@@ -39,9 +39,31 @@
   vector-effect: non-scaling-stroke;
 }
 
+.grid {
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 0.28;
+  vector-effect: non-scaling-stroke;
+}
+
+.arLabel {
+  fill: #e0f2fe;
+  stroke: #082f49;
+  stroke-width: 0.55;
+  paint-order: stroke;
+  font-size: 3.1px;
+  font-weight: 700;
+}
+
 .note {
   margin: 0.35rem 0 0;
   color: #fff;
   font-size: 0.85rem;
   line-height: 1.5;
+}
+
+.meta {
+  margin: 0.25rem 0 0;
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  line-height: 1.4;
 }

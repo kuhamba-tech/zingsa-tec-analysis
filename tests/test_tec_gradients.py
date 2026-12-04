@@ -203,6 +203,31 @@ def test_gradient_requests_share_one_nonblocking_build(monkeypatch):
     assert gradients.build_tec_gradient_maps() is ready
 
 
+def test_iono_requests_share_one_nonblocking_cold_build(monkeypatch):
+    from concurrent.futures import Future
+    import zgiis.maps.tec_gradients as gradients
+
+    future = Future()
+    submissions = []
+
+    class Pool:
+        def submit(self, fn, moment):
+            submissions.append((fn, moment))
+            return future
+
+    monkeypatch.setattr(gradients, "_pair_pool", Pool())
+    monkeypatch.setattr(gradients, "_pair_job", None)
+    monkeypatch.setattr(gradients, "_pair_cache", None)
+    monkeypatch.setattr(gradients, "_cached_yesterday_fields", lambda *_args: {})
+
+    first = gradients.build_iono_vtec_pair()
+    again = gradients.build_iono_vtec_pair()
+
+    assert not first["available"] and not again["available"]
+    assert "background" in first["message"]
+    assert len(submissions) == 1
+
+
 def test_empty_noon_window_uses_the_next_dense_quarter_hour():
     from zgiis.maps.tec_gradients import _first_dense_windows
 

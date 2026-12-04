@@ -28,13 +28,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ detail: "Only SDO asset image paths are allowed." }, { status: 400 });
   }
 
+  const isLatestQuicklook = parsed.pathname.includes("/latest/latest_");
   try {
     const upstream = await fetch(parsed.toString(), {
       headers: {
         "User-Agent": "ZGIIS/1.0 (Zimbabwe space-weather dashboard)",
         Accept: "image/*",
+        ...(isLatestQuicklook ? { "Cache-Control": "no-cache" } : {}),
       },
-      next: { revalidate: 300 },
+      cache: isLatestQuicklook ? "no-store" : "force-cache",
+      next: isLatestQuicklook ? { revalidate: 0 } : { revalidate: 300 },
     });
     if (!upstream.ok) {
       return NextResponse.json(
@@ -51,7 +54,9 @@ export async function GET(req: NextRequest) {
       status: 200,
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=300",
+        "Cache-Control": isLatestQuicklook
+          ? "no-store, max-age=0, must-revalidate"
+          : "public, max-age=300",
       },
     });
   } catch (err) {
