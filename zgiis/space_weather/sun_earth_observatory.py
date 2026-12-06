@@ -242,27 +242,87 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
 
 
 def _try_latest_vtec(now: datetime) -> dict[str, Any]:
-    """Best-effort live Zimbabwe mean VTEC without failing the observatory."""
-    empty = _metric(value=None, unit="TECU", time_tag=None, now=now, source="ZINGSA CORS TEC")
+    """Best-effort live Zimbabwe mean VTEC — same sources as the dashboard ionosphere card."""
+    empty = _metric(value=None, unit="TECU", time_tag=None, now=now, source="ZINGSA CORS live VTEC")
+    now_tag = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+    # 1) Live per-station CORS means (in-memory NTRIP + short DB window) — same as /current.
+    try:
+        from backend.routers.cors_network import _safe_station_live_vtec
+
+        vals = [
+            float(v)
+            for v in _safe_station_live_vtec(0.25, allow_db=True).values()
+            if v is not None and float(v) > 1.0
+        ]
+        if vals:
+            return _metric(
+                value=round(sum(vals) / len(vals), 2),
+                unit="TECU",
+                time_tag=now_tag,
+                now=now,
+                source="ZINGSA CORS live VTEC",
+            )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Observatory live CORS VTEC skipped: %s", exc)
+
+    # 2) Latest space-weather snapshot written by the logger.
+    try:
+        from backend.space_weather_logger import get_db as get_sw_db
+
+        latest = get_sw_db().latest_snapshot()
+        raw = latest.get("mean_vtec") if latest is not None and hasattr(latest, "get") else None
+        stamp = None
+        if latest is not None and hasattr(latest, "get"):
+            stamp = latest.get("time") or latest.get("observed_at") or latest.get("updated_utc")
+        if raw is not None and float(raw) > 1.0:
+            return _metric(
+                value=round(float(raw), 2),
+                unit="TECU",
+                time_tag=str(stamp) if stamp else now_tag,
+                now=now,
+                source="ZINGSA CORS live VTEC",
+            )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Observatory snapshot VTEC skipped: %s", exc)
+
+    # 3) Short mean_vtec timeseries tail from TecDB.
     try:
         from zgiis.db.config import pooled_database_dsn
+
         if not pooled_database_dsn():
             return empty
     except Exception:
         return empty
+
+    db = None
     try:
-        # Prefer a lightweight timeline read used elsewhere on the dashboard.
-        from zgiis.space_weather import timelines as timelines_mod
-        if hasattr(timelines_mod, "latest_mean_vtec"):
-            row = timelines_mod.latest_mean_vtec()
-            if isinstance(row, dict):
+        from zgiis.db.timescale import TecDB
+
+        db = TecDB()
+        series = db.mean_vtec_timeseries(hours=2.0, resample="15min")
+        if series is not None and not series.empty:
+            value = float(series.iloc[-1])
+            if math.isfinite(value) and value > 1.0:
+                stamp = None
+                try:
+                    idx = series.index[-1]
+                    stamp = idx.isoformat().replace("+00:00", "Z") if hasattr(idx, "isoformat") else str(idx)
+                except Exception:
+                    stamp = now_tag
                 return _metric(
-                    value=row.get("value"),
+                    value=round(value, 2),
                     unit="TECU",
-                    time_tag=row.get("time"),
+                    time_tag=stamp or now_tag,
                     now=now,
-                    source="ZINGSA CORS TEC",
+                    source="ZINGSA CORS live VTEC",
                 )
     except Exception as exc:  # noqa: BLE001
-        log.debug("Observatory VTEC lookup skipped: %s", exc)
+        log.debug("Observatory timeseries VTEC skipped: %s", exc)
+    finally:
+        if db is not None:
+            try:
+                db.close()
+            except Exception:
+                pass
     return empty

@@ -2,7 +2,15 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
+import { getSpaceWeather } from "@/lib/api";
+import {
+  TEC_VTEC_SCALE,
+  formatVtecDisplay,
+  tecScaleFromVtec,
+  vtecColor,
+} from "@/lib/spaceWeatherMetrics";
 import type { ObservatoryMetric } from "@/lib/types";
+import { startVisiblePolling } from "@/lib/visiblePolling";
 import ObservatoryControls from "./ObservatoryControls";
 import { useObservatorySnapshot } from "./useObservatorySnapshot";
 import styles from "./LiveSunEarthObservatory.module.css";
@@ -77,6 +85,60 @@ function MetricCard({ label, metric, digits = 1 }: { label: string; metric?: Obs
   );
 }
 
+function ZimbabweIonoMetric({
+  metric,
+  fallbackVtec,
+}: {
+  metric?: ObservatoryMetric | null;
+  fallbackVtec?: number | null;
+}) {
+  const value = metric?.value != null && Number.isFinite(metric.value)
+    ? metric.value
+    : (fallbackVtec != null && Number.isFinite(fallbackVtec) ? fallbackVtec : null);
+  const level = tecScaleFromVtec(value);
+  const quality = value == null
+    ? "Unavailable"
+    : (metric?.quality && metric.value != null ? metric.quality : "Current");
+  const note = value == null
+    ? "No recent VTEC measurements · check Live Pipeline"
+    : "ΔTEC / ROTI: reference baseline under development";
+  return (
+    <div className={`${styles.metric} ${styles.ionoMetric}`} aria-label="Zimbabwe Ionosphere">
+      <span className={styles.metricLabel}>Zimbabwe Ionosphere</span>
+      <span className={styles.metricValue} style={{ color: vtecColor(value) }}>
+        {value == null ? "No recent TEC" : formatVtecDisplay(value)}
+      </span>
+      <div
+        className={styles.tecScale}
+        aria-label="VTEC magnitude scale (not time of day)"
+      >
+        {TEC_VTEC_SCALE.map((band) => {
+          const active = level.code === band.code;
+          return (
+            <div
+              key={band.code}
+              className={`${styles.tecScaleItem}${active ? ` ${styles.tecScaleActive}` : ""}`}
+              title={`${band.desc}: ${band.range} TECU`}
+            >
+              <i style={{ background: band.color, opacity: active || value == null ? 1 : 0.45 }} />
+              <strong style={{ color: band.color }}>{band.range}</strong>
+              <span>{band.desc}</span>
+            </div>
+          );
+        })}
+      </div>
+      <span className={`${styles.quality} ${qualityClass(quality)}`}>{quality}</span>
+      <span className={styles.metricMeta}>{note}</span>
+      <span className={styles.metricMeta}>
+        {(metric?.source || "ZINGSA CORS live VTEC")}
+        {metric?.observed_at
+          ? ` · Obs ${metric.observed_at.replace("T", " ").replace("Z", " UTC")}`
+          : ""}
+      </span>
+    </div>
+  );
+}
+
 export default function LiveSunEarthObservatory() {
   const { data, error, loading } = useObservatorySnapshot();
   const rootRef = useRef<HTMLElement | null>(null);
@@ -94,6 +156,7 @@ export default function LiveSunEarthObservatory() {
   const [isMobile, setIsMobile] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
+  const [fallbackVtec, setFallbackVtec] = useState<number | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -144,6 +207,26 @@ export default function LiveSunEarthObservatory() {
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
+
+  // Same live network mean as the home Zimbabwe Ionosphere card when observatory VTEC is empty.
+  useEffect(() => {
+    const observatoryHasVtec = data?.zimbabwe_vtec?.value != null
+      && Number.isFinite(data.zimbabwe_vtec.value);
+    if (observatoryHasVtec) {
+      setFallbackVtec(null);
+      return;
+    }
+    const stop = startVisiblePolling(async () => {
+      try {
+        const current = await getSpaceWeather(true);
+        const next = current?.mean_vtec;
+        setFallbackVtec(next != null && Number.isFinite(next) ? next : null);
+      } catch {
+        setFallbackVtec(null);
+      }
+    }, 60_000);
+    return stop;
+  }, [data?.zimbabwe_vtec?.value]);
 
   const windOk = data?.solar_wind?.speed?.value != null;
   const modelledDisabled = !windOk || data?.magnetopause?.standoff_re == null;
@@ -292,7 +375,6 @@ export default function LiveSunEarthObservatory() {
         <MetricCard label="IMF Bz" metric={data?.imf?.bz} />
         <MetricCard label="Pdyn" metric={data?.solar_wind?.dynamic_pressure} digits={2} />
         <MetricCard label="Dst" metric={data?.geomagnetic?.dst} digits={0} />
-        <MetricCard label="Zimbabwe VTEC" metric={data?.zimbabwe_vtec} digits={1} />
         <div className={styles.metric}>
           <span className={styles.metricLabel}>Magnetopause R₀</span>
           <span className={styles.metricValue}>
@@ -305,6 +387,7 @@ export default function LiveSunEarthObservatory() {
           </span>
           <span className={styles.metricMeta}>{data?.magnetopause?.model || "Shue (1998)"}</span>
         </div>
+        <ZimbabweIonoMetric metric={data?.zimbabwe_vtec} fallbackVtec={fallbackVtec} />
       </div>
 
       <div

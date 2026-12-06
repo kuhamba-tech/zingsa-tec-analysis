@@ -164,6 +164,54 @@
   color: rgba(255, 255, 255, 0.65);
 }
 
+.ionoMetric {
+  grid-column: 1 / -1;
+  gap: 0.35rem;
+}
+
+.tecScale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.25rem;
+  width: 100%;
+  margin: 0.15rem 0 0.1rem;
+}
+
+.tecScaleItem {
+  display: grid;
+  gap: 0.12rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.tecScaleItem i {
+  display: block;
+  height: 2px;
+  width: 100%;
+  border-radius: 999px;
+}
+
+.tecScaleActive i {
+  height: 4px;
+}
+
+.tecScaleItem strong {
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.tecScaleItem span {
+  font-size: 0.56rem;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.15;
+}
+
+.tecScaleActive strong {
+  font-weight: 900;
+}
+
 .quality {
   display: inline-flex;
   align-items: center;
@@ -420,6 +468,10 @@
 
   .controls {
     grid-template-columns: 1fr;
+  }
+
+  .tecScaleItem span {
+    display: none;
   }
 }
 

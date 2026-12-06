@@ -76,6 +76,39 @@ def test_observatory_snapshot_disables_magnetopause_when_wind_missing():
     assert payload["sdo_frames"] == []
 
 
+def test_observatory_zimbabwe_vtec_uses_live_cors_mean():
+    empty = {
+        "mode": "unavailable",
+        "source": "test",
+        "updated_utc": None,
+        "solar_wind": {"times": [], "speed": [], "density": [], "temperature": [], "pressure": []},
+        "imf": {"times": [], "bt": [], "bz": [], "by": []},
+        "kp": {"times": [], "observed": [], "predicted": []},
+        "dst": {"times": [], "dst": []},
+        "xray": {"times": [], "flux": []},
+        "errors": {},
+    }
+    with (
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.build_heliospheric_monitor",
+            return_value=empty,
+        ),
+        patch(
+            "zgiis.space_weather.sun_earth_observatory.stable_monitor_frames",
+            return_value=[],
+        ),
+        patch(
+            "backend.routers.cors_network._safe_station_live_vtec",
+            return_value={"harv": 28.8, "bulw": 27.2},
+        ),
+    ):
+        payload = build_sun_earth_observatory()
+    assert payload["zimbabwe_vtec"]["value"] == 28.0
+    assert payload["zimbabwe_vtec"]["unit"] == "TECU"
+    assert payload["zimbabwe_vtec"]["quality"] == "Current"
+    assert "CORS" in payload["zimbabwe_vtec"]["source"]
+
+
 def test_observatory_snapshot_computes_proton_pdyn_and_shue_from_live_inputs():
     live = {
         "mode": "live",
