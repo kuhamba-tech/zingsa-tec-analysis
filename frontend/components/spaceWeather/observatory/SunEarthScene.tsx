@@ -279,188 +279,140 @@ function SolarWindParticles({
   );
 }
 
-function SolarWindArrows({
-  playing,
-  reducedMotion,
+/** Scene units per Earth radius for the magnetosphere drawing. */
+const RE = 0.2;
+
+function shuePoint(theta: number, phi: number, r0: number, alpha: number) {
+  const r = shueRadiusRe(theta, r0, alpha) * RE;
+  return new THREE.Vector3(
+    EARTH_X - r * Math.cos(theta),
+    r * Math.sin(theta) * Math.cos(phi),
+    r * Math.sin(theta) * Math.sin(phi),
+  );
+}
+
+/**
+ * Light magnetopause silhouette (image-1 shield kept as a mask only).
+ * A few Shue outline curves — not a dense triangulated wireframe dome.
+ */
+function MagnetopauseShieldMask({
   standoffRe,
+  alpha,
+  southward,
 }: {
-  playing: boolean;
-  reducedMotion: boolean;
-  standoffRe: number | null;
+  standoffRe: number;
+  alpha: number;
+  southward: boolean;
 }) {
-  const group = useRef<THREE.Group>(null);
-  const nose = EARTH_X - Math.max(1.6, Math.min(4.2, (standoffRe ?? 10) * 0.22));
-  const seeds = useMemo(() => {
-    const rows: Array<[number, number, number]> = [];
-    for (let i = 0; i < 10; i++) {
-      const y = -1.5 + i * 0.33;
-      rows.push([nose - 2.4, y, 0.55]);
-      rows.push([nose - 2.4, y, -0.55]);
+  const outlines = useMemo(() => {
+    const curves: THREE.Vector3[][] = [];
+    // Noon–midnight meridian outline (main shield silhouette).
+    const meridian: THREE.Vector3[] = [];
+    for (let i = 0; i <= 48; i++) {
+      const theta = (i / 48) * Math.PI * 0.95;
+      meridian.push(shuePoint(theta, 0, standoffRe, alpha));
     }
-    return rows;
-  }, [nose]);
-
-  useFrame((_, delta) => {
-    if (!group.current || !playing || reducedMotion) return;
-    group.current.children.forEach((child, index) => {
-      child.position.x += delta * 1.5;
-      if (child.position.x > EARTH_X + 3.5) {
-        const seed = seeds[index % seeds.length];
-        child.position.set(seed[0], seed[1], seed[2]);
+    for (let i = 48; i >= 0; i--) {
+      const theta = (i / 48) * Math.PI * 0.95;
+      meridian.push(shuePoint(theta, Math.PI, standoffRe, alpha));
+    }
+    curves.push(meridian);
+    // Two soft latitude belts to suggest a 3D boundary without a grid fill.
+    for (const phi of [Math.PI * 0.35, -Math.PI * 0.35]) {
+      const belt: THREE.Vector3[] = [];
+      for (let i = 0; i <= 36; i++) {
+        const theta = (i / 36) * Math.PI * 0.88;
+        belt.push(shuePoint(theta, phi, standoffRe, alpha));
       }
-    });
-  });
+      curves.push(belt);
+    }
+    return curves;
+  }, [standoffRe, alpha]);
 
+  const color = southward ? "#fb7185" : "#7dd3fc";
   return (
-    <group ref={group}>
-      {seeds.map((seed, index) => (
-        <mesh key={index} position={seed} rotation={[0, 0, -Math.PI / 2]}>
-          <coneGeometry args={[0.045, 0.16, 6]} />
-          <meshBasicMaterial color="#e2e8f0" transparent opacity={0.7} />
-        </mesh>
+    <group>
+      {outlines.map((pts, index) => (
+        <Line
+          key={index}
+          points={pts}
+          color={color}
+          transparent
+          opacity={index === 0 ? 0.55 : 0.28}
+          lineWidth={index === 0 ? 1.5 : 1}
+        />
       ))}
     </group>
   );
 }
 
-function MagnetopauseSurface({
-  standoffRe,
-  alpha,
-  southward,
-  detail,
-}: {
-  standoffRe: number;
-  alpha: number;
-  southward: boolean;
-  detail: number;
-}) {
-  const geometry = useMemo(() => {
-    const thetaSteps = Math.max(18, Math.round(detail * 0.55));
-    const phiSteps = Math.max(24, Math.round(detail * 0.7));
-    const positions: number[] = [];
-    const indices: number[] = [];
-    const scale = 0.22; // R_E → scene units around Earth
-    for (let i = 0; i <= thetaSteps; i++) {
-      const theta = (i / thetaSteps) * Math.PI * 0.92; // stop before deep wake singularity
-      const rRe = shueRadiusRe(theta, standoffRe, alpha);
-      for (let j = 0; j <= phiSteps; j++) {
-        const phi = (j / phiSteps) * Math.PI * 2;
-        const r = rRe * scale;
-        // Sun is −X; θ=0 points toward the Sun.
-        const x = EARTH_X - r * Math.cos(theta);
-        const y = r * Math.sin(theta) * Math.cos(phi);
-        const z = r * Math.sin(theta) * Math.sin(phi);
-        positions.push(x, y, z);
-      }
-    }
-    for (let i = 0; i < thetaSteps; i++) {
-      for (let j = 0; j < phiSteps; j++) {
-        const a = i * (phiSteps + 1) + j;
-        const b = a + phiSteps + 1;
-        indices.push(a, b, a + 1, b, b + 1, a + 1);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geo.setIndex(indices);
-    geo.computeVertexNormals();
-    return geo;
-  }, [standoffRe, alpha, detail]);
-
-  const color = southward ? "#fb7185" : "#38bdf8";
-  return (
-    <group>
-      <mesh geometry={geometry}>
-        <meshBasicMaterial
-          color={color}
-          wireframe
-          transparent
-          opacity={0.28}
-          depthWrite={false}
-        />
-      </mesh>
-      <mesh geometry={geometry}>
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={0.07}
-          side={THREE.DoubleSide}
-          depthWrite={false}
-        />
-      </mesh>
-    </group>
-  );
-}
-
+/**
+ * Image-2 / video-style magnetosphere: nested noon-midnight field lines that
+ * form a compressed dayside shield and a long magnetotail (Shue-shaped).
+ */
 function MagneticFieldLines({
   standoffRe,
+  alpha,
   southward,
   lineCount,
   tailStretch = 1,
 }: {
   standoffRe: number;
+  alpha: number;
   southward: boolean;
   lineCount: number;
   tailStretch?: number;
 }) {
   const lines = useMemo(() => {
     const out: THREE.Vector3[][] = [];
-    const Lshells = Array.from({ length: lineCount }, (_, i) => 1.35 + i * 0.55);
-    for (const L of Lshells) {
-      // Northern and southern closed/open educational traces in the noon–midnight plane.
-      for (const hemisphere of [1, -1] as const) {
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 48; i++) {
-          const t = i / 48;
-          // Dayside compressed dipole-like arc, nightside stretched into the tail.
-          const stretch = (1 + Math.max(0, (t - 0.45) * (southward ? 4.2 : 2.6))) * tailStretch;
-          const open = southward && L > Math.max(2.2, standoffRe * 0.22);
-          const theta = hemisphere > 0 ? t * Math.PI * 0.92 : Math.PI - t * Math.PI * 0.92;
-          const r0 = EARTH_R * L * (0.85 + 0.2 * Math.sin(theta));
-          const dayside = Math.cos(theta);
-          const r = r0 * (dayside > 0 ? 0.72 + 0.28 * dayside : 1 + stretch * Math.abs(dayside));
-          const x = EARTH_X + (open && dayside < 0 ? -r * dayside * 0.35 + stretch * 1.1 : -r * dayside * 0.55);
-          const y = r * Math.sin(theta) * hemisphere * (open && dayside < 0 ? 0.55 : 1);
-          const z = open && dayside < 0 ? (hemisphere * 0.08) : 0;
-          pts.push(new THREE.Vector3(x, y, z));
+    const n = Math.max(5, lineCount);
+    const fractions = Array.from({ length: n }, (_, i) => 0.28 + (i / Math.max(1, n - 1)) * 0.68);
+    const yawSet = n >= 5 ? [0, 0.24, -0.24] : [0, 0.18];
+    const thetaMax = Math.PI * (0.9 + Math.min(0.08, (tailStretch - 1) * 0.06));
+
+    for (const yaw of yawSet) {
+      for (const frac of fractions) {
+        const curve: THREE.Vector3[] = [];
+        for (let i = 0; i <= 56; i++) {
+          const theta = (i / 56) * thetaMax;
+          const r = shueRadiusRe(theta, standoffRe, alpha) * RE * frac;
+          const stretch = theta > Math.PI * 0.45
+            ? 1 + (theta - Math.PI * 0.45) * 1.1 * tailStretch * (southward ? 1.25 : 1)
+            : 1;
+          const rr = r * stretch;
+          const x = -rr * Math.cos(theta);
+          const y = rr * Math.sin(theta);
+          curve.push(new THREE.Vector3(EARTH_X + x * Math.cos(yaw), y, x * Math.sin(yaw)));
         }
-        out.push(pts);
-      }
-      // Slightly rotated copies for depth (reference video shows a bundle of lines).
-      if (L > 2) {
-        const pts: THREE.Vector3[] = [];
-        for (let i = 0; i <= 40; i++) {
-          const t = i / 40;
-          const theta = t * Math.PI;
-          const stretch = (1 + Math.max(0, (0.5 - Math.cos(theta)) * (southward ? 2.4 : 1.3))) * tailStretch;
-          const r = EARTH_R * L * stretch;
-          pts.push(new THREE.Vector3(
-            EARTH_X - r * Math.cos(theta) * 0.55,
-            r * Math.sin(theta) * 0.35,
-            r * Math.sin(theta) * 0.75,
-          ));
+        for (let i = 56; i >= 0; i--) {
+          const theta = (i / 56) * thetaMax;
+          const r = shueRadiusRe(theta, standoffRe, alpha) * RE * frac;
+          const stretch = theta > Math.PI * 0.45
+            ? 1 + (theta - Math.PI * 0.45) * 1.1 * tailStretch * (southward ? 1.25 : 1)
+            : 1;
+          const rr = r * stretch;
+          const x = -rr * Math.cos(theta);
+          const y = -rr * Math.sin(theta);
+          curve.push(new THREE.Vector3(EARTH_X + x * Math.cos(yaw), y, x * Math.sin(yaw)));
         }
-        out.push(pts);
+        out.push(curve);
       }
     }
     return out;
-  }, [lineCount, southward, standoffRe, tailStretch]);
+  }, [lineCount, southward, standoffRe, alpha, tailStretch]);
 
   return (
     <group>
-      {lines.map((pts, index) => {
-        const curve = new THREE.CatmullRomCurve3(pts);
-        return (
-          <Line
-            key={index}
-            points={curve.getPoints(64)}
-            color={southward ? "#fda4af" : "#e2e8f0"}
-            transparent
-            opacity={0.55}
-            lineWidth={1}
-          />
-        );
-      })}
+      {lines.map((pts, index) => (
+        <Line
+          key={index}
+          points={pts}
+          color="#f8fafc"
+          transparent
+          opacity={0.8}
+          lineWidth={1.15}
+        />
+      ))}
     </group>
   );
 }
@@ -480,27 +432,33 @@ function AuroralOvals({
   const southOval = useRef<THREE.Mesh>(null);
   useFrame(() => {
     if (!playing || reducedMotion) return;
-    const pulse = (0.4 + Math.sin(performance.now() * 0.004) * (southward ? 0.35 : 0.12)) * boost;
+    const pulse = (0.45 + Math.sin(performance.now() * 0.004) * (southward ? 0.35 : 0.12)) * boost;
     if (north.current) {
-      const mat = north.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.min(1, pulse);
+      (north.current.material as THREE.MeshBasicMaterial).opacity = Math.min(1, pulse);
     }
     if (southOval.current) {
-      const mat = southOval.current.material as THREE.MeshBasicMaterial;
-      mat.opacity = Math.min(1, pulse * 0.9);
+      (southOval.current.material as THREE.MeshBasicMaterial).opacity = Math.min(1, pulse * 0.9);
     }
   });
-  const radius = EARTH_R * 0.78;
-  const tube = Math.min(0.07, (southward ? 0.045 : 0.028) * Math.max(0.8, boost));
+  const tube = Math.min(0.055, (southward ? 0.04 : 0.025) * Math.max(0.85, boost));
   return (
     <group position={[EARTH_X, 0, 0]}>
-      <mesh ref={north} rotation={[Math.PI / 2.35, 0, 0]} position={[0, EARTH_R * 0.55, 0]}>
-        <torusGeometry args={[radius * 0.42, tube, 10, 48]} />
-        <meshBasicMaterial color="#4ade80" transparent opacity={0.7} depthWrite={false} />
+      {/* Rainbow-ish polar rings like the reference “out in space” panel. */}
+      <mesh ref={north} rotation={[Math.PI / 2.2, 0, 0]} position={[0, EARTH_R * 0.62, 0]}>
+        <torusGeometry args={[EARTH_R * 0.28, tube, 8, 40]} />
+        <meshBasicMaterial color="#4ade80" transparent opacity={0.75} depthWrite={false} />
       </mesh>
-      <mesh ref={southOval} rotation={[Math.PI / 1.7, 0, 0]} position={[0, -EARTH_R * 0.55, 0]}>
-        <torusGeometry args={[radius * 0.4, tube, 10, 48]} />
-        <meshBasicMaterial color="#f87171" transparent opacity={0.65} depthWrite={false} />
+      <mesh rotation={[Math.PI / 2.2, 0, 0]} position={[0, EARTH_R * 0.58, 0]}>
+        <torusGeometry args={[EARTH_R * 0.22, tube * 0.7, 8, 32]} />
+        <meshBasicMaterial color="#fbbf24" transparent opacity={0.45} depthWrite={false} />
+      </mesh>
+      <mesh ref={southOval} rotation={[Math.PI / 1.85, 0, 0]} position={[0, -EARTH_R * 0.62, 0]}>
+        <torusGeometry args={[EARTH_R * 0.27, tube, 8, 40]} />
+        <meshBasicMaterial color="#f87171" transparent opacity={0.7} depthWrite={false} />
+      </mesh>
+      <mesh rotation={[Math.PI / 1.85, 0, 0]} position={[0, -EARTH_R * 0.58, 0]}>
+        <torusGeometry args={[EARTH_R * 0.2, tube * 0.7, 8, 32]} />
+        <meshBasicMaterial color="#c084fc" transparent opacity={0.4} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -510,22 +468,35 @@ function PlasmaSheet({
   active,
   playing,
   reducedMotion,
+  stretch = 1,
 }: {
   active: boolean;
   playing: boolean;
   reducedMotion: boolean;
+  stretch?: number;
 }) {
   const ref = useRef<THREE.Mesh>(null);
   useFrame(() => {
     if (!ref.current || !playing || reducedMotion || !active) return;
-    const mat = ref.current.material as THREE.MeshBasicMaterial;
-    mat.opacity = 0.18 + Math.sin(performance.now() * 0.0035) * 0.08;
+    (ref.current.material as THREE.MeshBasicMaterial).opacity =
+      0.16 + Math.sin(performance.now() * 0.0035) * 0.07;
   });
   if (!active) return null;
+  const length = 3.6 * stretch;
   return (
-    <mesh ref={ref} position={[EARTH_X + 2.8, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-      <cylinderGeometry args={[0.12, 0.55, 4.2, 24, 1, true]} />
-      <meshBasicMaterial color="#c084fc" transparent opacity={0.22} side={THREE.DoubleSide} depthWrite={false} />
+    <mesh
+      ref={ref}
+      position={[EARTH_X + 0.55 + length * 0.45, 0, 0]}
+      scale={[length, 1, 1]}
+    >
+      <planeGeometry args={[1, 0.55]} />
+      <meshBasicMaterial
+        color="#a855f7"
+        transparent
+        opacity={0.2}
+        side={THREE.DoubleSide}
+        depthWrite={false}
+      />
     </mesh>
   );
 }
@@ -534,7 +505,6 @@ function Magnetosphere({
   standoffRe,
   alpha,
   bz,
-  detail,
   playing,
   reducedMotion,
   isMobile,
@@ -543,7 +513,6 @@ function Magnetosphere({
   standoffRe: number | null;
   alpha: number | null;
   bz: number | null;
-  detail: number;
   playing: boolean;
   reducedMotion: boolean;
   isMobile: boolean;
@@ -555,19 +524,18 @@ function Magnetosphere({
   const flaring = illustrated?.alpha
     ?? (alpha != null && Number.isFinite(alpha) ? alpha : 0.6);
   const open = illustrated ? illustrated.plasmaSheet : (southward || r0 < 9.8);
+  const stretch = illustrated?.tailStretch ?? 1;
   return (
     <group>
-      <MagnetopauseSurface
+      {/* Image-1 shield kept only as a light outline mask. */}
+      <MagnetopauseShieldMask standoffRe={r0} alpha={flaring} southward={southward} />
+      {/* Image-2 / video primary representation: field lines. */}
+      <MagneticFieldLines
         standoffRe={r0}
         alpha={flaring}
         southward={southward}
-        detail={detail}
-      />
-      <MagneticFieldLines
-        standoffRe={r0}
-        southward={southward}
-        lineCount={isMobile ? 3 : 5}
-        tailStretch={illustrated?.tailStretch ?? 1}
+        lineCount={isMobile ? 4 : 6}
+        tailStretch={stretch}
       />
       <AuroralOvals
         southward={open}
@@ -575,7 +543,12 @@ function Magnetosphere({
         reducedMotion={reducedMotion}
         boost={illustrated?.auroraBoost ?? 1}
       />
-      <PlasmaSheet active={open} playing={playing} reducedMotion={reducedMotion} />
+      <PlasmaSheet
+        active={open}
+        playing={playing}
+        reducedMotion={reducedMotion}
+        stretch={stretch}
+      />
     </group>
   );
 }
@@ -620,30 +593,20 @@ function SceneBody(props: SceneProps) {
         </TextureErrorBoundary>
       </Suspense>
       {props.showSolarWind && (
-        <>
-          <SolarWindParticles
-            speed={speed}
-            density={density}
-            playing={props.playing}
-            reducedMotion={props.reducedMotion}
-            budget={props.particleBudget}
-            standoffRe={standoff}
-          />
-          {!mobile && (
-            <SolarWindArrows
-              playing={props.playing}
-              reducedMotion={props.reducedMotion}
-              standoffRe={standoff}
-            />
-          )}
-        </>
+        <SolarWindParticles
+          speed={speed}
+          density={density}
+          playing={props.playing}
+          reducedMotion={props.reducedMotion}
+          budget={props.particleBudget}
+          standoffRe={standoff}
+        />
       )}
       {props.showMagnetosphere && (
         <Magnetosphere
           standoffRe={standoff}
           alpha={alpha}
           bz={bz}
-          detail={detail}
           playing={props.playing}
           reducedMotion={props.reducedMotion}
           isMobile={mobile}
@@ -656,7 +619,7 @@ function SceneBody(props: SceneProps) {
         maxDistance={22}
         enableDamping={!mobile}
         rotateSpeed={mobile ? 0.7 : 1}
-        target={[2.2, 0, 0]}
+        target={[3.4, 0, 0]}
       />
     </>
   );
@@ -668,7 +631,7 @@ export default function SunEarthScene(props: SceneProps) {
   const animate = props.playing && !props.reducedMotion && active;
   return (
     <Canvas
-      camera={{ position: [0.6, 1.8, 11], fov: mobile ? 50 : 42 }}
+      camera={{ position: [1.2, 1.35, 9.5], fov: mobile ? 48 : 40 }}
       dpr={mobile ? 1 : [1, 1.5]}
       frameloop={!active ? "never" : animate ? "always" : "demand"}
       gl={{
