@@ -108,6 +108,8 @@ export default function LiveRadioBlackout() {
             src={mapSrc}
             alt="NOAA SWPC global D-region absorption prediction map"
             loading="lazy"
+            decoding="async"
+            sizes="(max-width: 720px) 100vw, min(100vw, 56rem)"
             onError={() => setImgFailed(true)}
           />
         ) : (

@@ -53,6 +53,14 @@ function sdoProxy(url: string) {
   return `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
 }
 
+/** Prefer 512px SDO quicklooks on narrow viewports to cut image bytes. */
+function sdoUrlForViewport(url: string | undefined | null, compact: boolean): string {
+  const fallback = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg";
+  const base = url || fallback;
+  if (!compact) return base;
+  return base.replace(/latest_1024_/g, "latest_512_").replace(/latest_2048_/g, "latest_512_");
+}
+
 function MetricCard({ label, metric, digits = 1 }: { label: string; metric?: ObservatoryMetric | null; digits?: number }) {
   const quality = metric?.quality || "Unavailable";
   return (
@@ -74,6 +82,7 @@ export default function LiveSunEarthObservatory() {
   const rootRef = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(false);
+  const [sceneMounted, setSceneMounted] = useState(false);
   const [mode, setMode] = useState<Mode>("live");
   const [wavelengthKey, setWavelengthKey] = useState("aia193");
   const [playing, setPlaying] = useState(true);
@@ -83,6 +92,7 @@ export default function LiveSunEarthObservatory() {
   const [zoomZimbabwe, setZoomZimbabwe] = useState(false);
   const [eduNotice, setEduNotice] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
@@ -96,11 +106,19 @@ export default function LiveSunEarthObservatory() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 640px)");
+    const mq = window.matchMedia("(max-width: 720px)");
     const apply = () => setIsMobile(mq.matches);
     apply();
     mq.addEventListener?.("change", apply);
     return () => mq.removeEventListener?.("change", apply);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const onVis = () => setPageVisible(document.visibilityState === "visible");
+    onVis();
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
   useEffect(() => {
@@ -111,9 +129,11 @@ export default function LiveSunEarthObservatory() {
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) setInView(true);
+        const visible = entries.some((entry) => entry.isIntersecting);
+        setInView(visible);
+        if (visible) setSceneMounted(true);
       },
-      { rootMargin: "120px", threshold: 0.08 },
+      { rootMargin: "160px", threshold: 0.05 },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -127,7 +147,13 @@ export default function LiveSunEarthObservatory() {
 
   const windOk = data?.solar_wind?.speed?.value != null;
   const modelledDisabled = !windOk || data?.magnetopause?.standoff_re == null;
-  const particleBudget = isMobile ? 80 : 220;
+  const particleBudget = isMobile ? 48 : 220;
+  const sceneActive = inView && pageVisible;
+  const sdoLiveUrl = sdoUrlForViewport(
+    data?.sdo_frames?.find((item) => item.key === wavelengthKey)?.url
+      || data?.sdo_frames?.find((item) => item.key === "aia193")?.url,
+    isMobile,
+  );
 
   const onMode = (next: Mode) => {
     if (next === "educational") {
@@ -220,13 +246,11 @@ export default function LiveSunEarthObservatory() {
           <p>Actual NASA SDO imagery of the Earth-facing Sun.</p>
           <div className={styles.realFrame}>
             <img
-              src={sdoProxy(
-                data?.sdo_frames?.find((item) => item.key === wavelengthKey)?.url
-                  || data?.sdo_frames?.find((item) => item.key === "aia193")?.url
-                  || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg",
-              )}
+              src={sdoProxy(sdoLiveUrl)}
               alt="NASA SDO Earth-facing solar disk"
               loading="lazy"
+              decoding="async"
+              sizes="(max-width: 900px) 100vw, 50vw"
             />
           </div>
           <figcaption className={styles.realCaption}>
@@ -242,6 +266,8 @@ export default function LiveSunEarthObservatory() {
                 src={nasaProxy(data.earth_epic.url)}
                 alt="NASA DSCOVR EPIC real Earth full disk"
                 loading="lazy"
+                decoding="async"
+                sizes="(max-width: 900px) 100vw, 50vw"
               />
             ) : (
               <div className={styles.viewportPlaceholder} role="status">
@@ -304,7 +330,7 @@ export default function LiveSunEarthObservatory() {
           </strong>
           <span>{earthShieldState}</span>
         </div>
-        {!inView ? (
+        {!sceneMounted ? (
           <div className={styles.viewportPlaceholder}>Scroll to load the 3D observatory…</div>
         ) : loading && !data ? (
           <div className={styles.viewportPlaceholder} role="status">Loading observatory feeds…</div>
@@ -314,12 +340,15 @@ export default function LiveSunEarthObservatory() {
           <SunEarthScene
             data={data}
             wavelengthKey={wavelengthKey}
-            playing={playing && mode !== "educational"}
+            playing={playing && mode !== "educational" && sceneActive}
             reducedMotion={reducedMotion}
             showMagnetosphere={showMagnetosphere && (mode === "modelled" || mode === "live")}
             showSolarWind={showSolarWind && windOk && (mode === "modelled" || mode === "live")}
             zoomZimbabwe={zoomZimbabwe}
             particleBudget={particleBudget}
+            isMobile={isMobile}
+            sceneActive={sceneActive}
+            compactTextures={isMobile}
           />
         )}
       </div>

@@ -173,8 +173,8 @@
 .galleryItem img {
   display: block;
   width: 100%;
-  max-width: 13.5rem;
-  max-height: 13.5rem;
+  max-width: none;
+  max-height: none;
   height: auto;
   aspect-ratio: 1;
   object-fit: cover;
@@ -194,7 +194,7 @@
 .galleryItem {
   margin: 0;
   min-width: 0;
-  max-width: 13.5rem;
+  max-width: none;
 }
 
 .sunVisuals {
@@ -249,6 +249,11 @@
   width: 100%;
   max-width: none;
   grid-column: auto;
+  padding: 0.85rem 0.9rem 1rem;
+}
+
+.mapEmbed :global(.tec-gradient-maps h2) {
+  font-size: 0.8rem;
 }
 
 .mapEmbed :global(.tec-gradient-maps p) {
@@ -440,8 +445,9 @@
 
 .gallery {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 13.5rem));
-  justify-content: start;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  justify-content: stretch;
+  width: 100%;
   gap: 0.75rem;
 }
 
@@ -781,6 +787,24 @@
   .mapEmbed :global(.tec-gradient-hybrid) {
     height: min(18rem, 72vw);
     min-height: 12rem;
+  }
+
+  .mapEmbed :global(.tec-gradient-maps) {
+    padding: 0.7rem 0.65rem 0.8rem;
+  }
+
+  .mapEmbed :global(.tec-gradient-maps p) {
+    max-width: none;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+
+  .featuredSolar {
+    max-width: min(22rem, 100%);
+  }
+
+  .sunFlareChart :global(.card) {
+    padding: 0.65rem 0.7rem;
   }
 
   .actions {

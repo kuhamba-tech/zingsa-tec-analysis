@@ -16,13 +16,23 @@ import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
-import LiveSunEarthObservatory from "./observatory/LiveSunEarthObservatory";
 import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
 const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
+const LiveSunEarthObservatory = dynamic(
+  () => import("./observatory/LiveSunEarthObservatory"),
+  {
+    ssr: false,
+    loading: () => (
+      <section className={`card ${styles.pastHour}`} aria-busy="true">
+        <p role="status">Loading Live Sun–Earth Observatory…</p>
+      </section>
+    ),
+  },
+);
 const FORECAST = "https://www.swpc.noaa.gov/products/3-day-forecast";
 const AURORA = "https://www.swpc.noaa.gov/products/aurora-30-minute-forecast";
 const utc = (time: number) => new Date(time).toISOString().slice(0, 16).replace("T", " ");

@@ -127,6 +127,8 @@ export default function ZimbabweIonoTecMaps({
 }: {
   onPair?: (pair: IonoVtecPairResponse | null, failed: boolean) => void;
 }) {
+  const rootRef = useRef<HTMLElement | null>(null);
+  const [inView, setInView] = useState(false);
   const [pair, setPair] = useState<IonoVtecPairResponse | null>(() => {
     const cached = peekIonoVtecPair();
     return cached ? { ...cached, cached: true } : null;
@@ -140,12 +142,33 @@ export default function ZimbabweIonoTecMaps({
     onPairRef.current?.(pair, failed);
   }, [pair, failed]);
 
-  // Warm the OpenLayers chunk early so the first painted window mounts quickly.
   useEffect(() => {
-    void loadOpenLayers().catch(() => {});
+    const node = rootRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "240px", threshold: 0.01 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
 
+  // Warm OpenLayers only once the maps are near the viewport.
   useEffect(() => {
+    if (!inView) return;
+    void loadOpenLayers().catch(() => {});
+  }, [inView]);
+
+  useEffect(() => {
+    if (!inView) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setFailed(false);
@@ -170,13 +193,13 @@ export default function ZimbabweIonoTecMaps({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [retry]);
+  }, [retry, inView]);
 
-  const waiting = !failed && pair == null;
+  const waiting = inView && !failed && pair == null;
   const scale = scaleOf(pair);
 
   return (
-    <section className="tec-gradient-maps" aria-label="Yesterday night, morning, and noon TEC">
+    <section ref={rootRef} className="tec-gradient-maps" aria-label="Yesterday night, morning, and noon TEC">
       <h2>Yesterday night, morning, and noon</h2>
       <p>
         Following Matamba and Danskin (2022), the reference windows are 03:30–03:45,
@@ -188,6 +211,9 @@ export default function ZimbabweIonoTecMaps({
         street map, inside Zimbabwe’s red border. The maps share one colour scale.
         Elevation is at least 30°.
       </p>
+      {!inView && (
+        <p role="status">Scroll to load measured TEC maps…</p>
+      )}
       {failed && (
         <p role="status">
           The TEC maps could not be loaded. The TEC database may be temporarily unavailable.
@@ -199,40 +225,44 @@ export default function ZimbabweIonoTecMaps({
       )}
       {waiting && <p>Placing pierce points for yesterday night, morning, and noon.</p>}
       {pair && !pair.available && pair.message && <p role="status">{pair.message}</p>}
-      <div className="tec-gradient-map-row tec-gradient-map-row-wide">
-        <TecMap
-          field={pair?.night}
-          fallbackTitle="Yesterday night"
-          scaleMax={scale}
-          waiting={waiting}
-          cached={pair?.cached || failed}
-        />
-        <TecMap
-          field={pair?.morning}
-          fallbackTitle="Yesterday morning"
-          scaleMax={scale}
-          waiting={waiting}
-          cached={pair?.cached || failed}
-        />
-        <TecMap
-          field={pair?.noon}
-          fallbackTitle="Yesterday noon"
-          scaleMax={scale}
-          waiting={waiting}
-          cached={pair?.cached || failed}
-        />
-      </div>
-      <div className="tec-gradient-map-row tec-gradient-map-row-single">
-        <TecMap
-          field={pair?.current}
-          fallbackTitle="Latest TEC map"
-          scaleMax={scale}
-          waiting={waiting}
-          current
-          cached={pair?.cached || failed}
-          generatedAt={pair?.generated_at}
-        />
-      </div>
+      {inView && (
+        <>
+          <div className="tec-gradient-map-row tec-gradient-map-row-wide">
+            <TecMap
+              field={pair?.night}
+              fallbackTitle="Yesterday night"
+              scaleMax={scale}
+              waiting={waiting}
+              cached={pair?.cached || failed}
+            />
+            <TecMap
+              field={pair?.morning}
+              fallbackTitle="Yesterday morning"
+              scaleMax={scale}
+              waiting={waiting}
+              cached={pair?.cached || failed}
+            />
+            <TecMap
+              field={pair?.noon}
+              fallbackTitle="Yesterday noon"
+              scaleMax={scale}
+              waiting={waiting}
+              cached={pair?.cached || failed}
+            />
+          </div>
+          <div className="tec-gradient-map-row tec-gradient-map-row-single">
+            <TecMap
+              field={pair?.current}
+              fallbackTitle="Latest TEC map"
+              scaleMax={scale}
+              waiting={waiting}
+              current
+              cached={pair?.cached || failed}
+              generatedAt={pair?.generated_at}
+            />
+          </div>
+        </>
+      )}
     </section>
   );
 }

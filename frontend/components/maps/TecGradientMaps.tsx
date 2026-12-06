@@ -624,7 +624,9 @@ export function GradientHybridMap({
         )}
         {!hasPaint && (
           <div className="tec-gradient-map-empty" role="status">
-            {emptyMessage || "No supported gradient cells in this window."}
+            <strong>Awaiting measured TEC</strong>
+            <span>{emptyMessage || "No supported gradient cells in this window."}</span>
+            <small>Automatic retry is active. Unavailable observations are never replaced with synthetic values.</small>
           </div>
         )}
         <div className="tec-gradient-map-key">OpenStreetMap streets · Red outline: Zimbabwe · Clear: outside Zimbabwe</div>

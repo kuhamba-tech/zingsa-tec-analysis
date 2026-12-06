@@ -21,7 +21,15 @@ type SceneProps = {
   showSolarWind: boolean;
   zoomZimbabwe: boolean;
   particleBudget: number;
+  isMobile?: boolean;
+  sceneActive?: boolean;
+  compactTextures?: boolean;
 };
+
+function compactSdoUrl(url: string, compact: boolean) {
+  if (!compact) return url;
+  return url.replace(/latest_1024_/g, "latest_512_").replace(/latest_2048_/g, "latest_512_");
+}
 
 function latLonToVector3(lat: number, lon: number, radius: number) {
   const phi = ((90 - lat) * Math.PI) / 180;
@@ -49,33 +57,33 @@ class TextureErrorBoundary extends Component<
   }
 }
 
-function SunSphere({ url }: { url: string }) {
+function SunSphere({ url, detail }: { url: string; detail: number }) {
   const texture = useLoader(THREE.TextureLoader, SDO_PROXY(url));
   texture.colorSpace = THREE.SRGBColorSpace;
   return (
     <mesh position={[-6.2, 0, 0]}>
-      <sphereGeometry args={[1.65, 64, 64]} />
+      <sphereGeometry args={[1.65, detail, detail]} />
       <meshBasicMaterial map={texture} />
     </mesh>
   );
 }
 
-function SunFallback() {
+function SunFallback({ detail = 48 }: { detail?: number }) {
   return (
     <mesh position={[-6.2, 0, 0]}>
-      <sphereGeometry args={[1.65, 48, 48]} />
+      <sphereGeometry args={[1.65, detail, detail]} />
       <meshBasicMaterial color="#f59e0b" />
     </mesh>
   );
 }
 
-function EpicEarthDisc({ url }: { url: string }) {
+function EpicEarthDisc({ url, detail }: { url: string; detail: number }) {
   const texture = useLoader(THREE.TextureLoader, NASA_PROXY(url));
   texture.colorSpace = THREE.SRGBColorSpace;
   // EPIC frames already show the sunlit Earth disk from L1 — face them toward the Sun (−X).
   return (
     <mesh position={[-1.05, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-      <circleGeometry args={[1.02, 64]} />
+      <circleGeometry args={[1.02, detail]} />
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
@@ -84,9 +92,11 @@ function EpicEarthDisc({ url }: { url: string }) {
 function EarthSphere({
   zoomZimbabwe,
   epicUrl,
+  detail,
 }: {
   zoomZimbabwe: boolean;
   epicUrl?: string | null;
+  detail: number;
 }) {
   const { camera } = useThree();
   const zimbabwe = useMemo(() => latLonToVector3(-19.0, 29.5, 1.03), []);
@@ -103,30 +113,31 @@ function EarthSphere({
     if (!epicUrl && earthRef.current) earthRef.current.rotation.y += delta * 0.045;
   });
 
+  const shell = Math.max(16, Math.round(detail / 2));
   return (
     <group position={[6.2, 0, 0]}>
       <mesh ref={earthRef} rotation={[0, Math.PI * 0.72, 0]}>
-        <sphereGeometry args={[1, 64, 64]} />
+        <sphereGeometry args={[1, detail, detail]} />
         <meshStandardMaterial color="#1d4ed8" roughness={0.88} metalness={0.03} />
       </mesh>
       <mesh>
-        <sphereGeometry args={[1.03, 32, 32]} />
+        <sphereGeometry args={[1.03, shell, shell]} />
         <meshBasicMaterial color="#7dd3fc" transparent opacity={0.08} side={THREE.BackSide} />
       </mesh>
       {epicUrl ? (
         <Suspense fallback={null}>
           <TextureErrorBoundary fallback={null}>
-            <EpicEarthDisc url={epicUrl} />
+            <EpicEarthDisc url={epicUrl} detail={detail} />
           </TextureErrorBoundary>
         </Suspense>
       ) : (
         <mesh rotation={[0, Math.PI / 2, 0]} position={[0.12, 0, 0]}>
-          <sphereGeometry args={[1.01, 32, 32, 0, Math.PI]} />
+          <sphereGeometry args={[1.01, shell, shell, 0, Math.PI]} />
           <meshBasicMaterial color="#020617" transparent opacity={0.32} side={THREE.DoubleSide} />
         </mesh>
       )}
       <mesh position={zimbabwe}>
-        <sphereGeometry args={[0.045, 16, 16]} />
+        <sphereGeometry args={[0.045, 12, 12]} />
         <meshBasicMaterial color="#fbbf24" />
       </mesh>
     </group>
@@ -238,34 +249,39 @@ function Magnetopause({
 }
 
 function SceneBody(props: SceneProps) {
+  const mobile = Boolean(props.isMobile);
+  const detail = mobile ? 32 : 64;
   const frame = props.data?.sdo_frames?.find((item) => item.key === props.wavelengthKey)
     ?? props.data?.sdo_frames?.find((item) => item.key === "aia193")
     ?? props.data?.sdo_frames?.[0];
-  const sunUrl = frame?.url
-    ?? "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg";
+  const sunUrl = compactSdoUrl(
+    frame?.url ?? "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg",
+    Boolean(props.compactTextures),
+  );
   const speed = props.data?.solar_wind?.speed?.value ?? null;
   const density = props.data?.solar_wind?.density?.value ?? null;
   const bz = props.data?.imf?.bz?.value ?? null;
   const standoff = props.data?.magnetopause?.standoff_re ?? null;
   const sdoUnavailable = !frame?.url;
   const epicUrl = props.data?.earth_epic?.url ?? null;
+  const starCount = mobile ? 280 : 1200;
 
   return (
     <>
       <color attach="background" args={["#020617"]} />
       <ambientLight intensity={0.35} />
       <pointLight position={[-6.2, 0, 0]} intensity={2.4} color="#fff7ed" distance={20} />
-      <Stars radius={80} depth={40} count={1200} factor={3} saturation={0} fade speed={0.4} />
-      <Suspense fallback={<SunFallback />}>
-        {sdoUnavailable ? <SunFallback /> : (
-          <TextureErrorBoundary key={sunUrl} fallback={<SunFallback />}>
-            <SunSphere url={sunUrl} />
+      <Stars radius={80} depth={40} count={starCount} factor={mobile ? 2.2 : 3} saturation={0} fade speed={0.4} />
+      <Suspense fallback={<SunFallback detail={detail} />}>
+        {sdoUnavailable ? <SunFallback detail={detail} /> : (
+          <TextureErrorBoundary key={sunUrl} fallback={<SunFallback detail={detail} />}>
+            <SunSphere url={sunUrl} detail={detail} />
           </TextureErrorBoundary>
         )}
       </Suspense>
       <Suspense fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
         <TextureErrorBoundary key={`earth-${epicUrl || "marble"}`} fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
-          <EarthSphere zoomZimbabwe={props.zoomZimbabwe} epicUrl={epicUrl} />
+          <EarthSphere zoomZimbabwe={props.zoomZimbabwe} epicUrl={epicUrl} detail={detail} />
         </TextureErrorBoundary>
       </Suspense>
       {props.showSolarWind && (
@@ -280,18 +296,34 @@ function SceneBody(props: SceneProps) {
       {props.showMagnetosphere && standoff != null && (
         <Magnetopause standoffRe={standoff} southward={bz != null && bz < 0} />
       )}
-      <OrbitControls enablePan={false} minDistance={6} maxDistance={22} />
+      <OrbitControls
+        enablePan={false}
+        minDistance={6}
+        maxDistance={22}
+        enableDamping={!mobile}
+        rotateSpeed={mobile ? 0.7 : 1}
+      />
     </>
   );
 }
 
 export default function SunEarthScene(props: SceneProps) {
+  const mobile = Boolean(props.isMobile);
+  const active = props.sceneActive !== false;
+  const animate = props.playing && !props.reducedMotion && active;
   return (
     <Canvas
-      camera={{ position: [0, 2.2, 12], fov: 45 }}
-      dpr={[1, 1.75]}
-      gl={{ antialias: true, alpha: false, powerPreference: "high-performance" }}
-      style={{ width: "100%", height: "100%", background: "#020617" }}
+      camera={{ position: [0, 2.2, 12], fov: mobile ? 50 : 45 }}
+      dpr={mobile ? 1 : [1, 1.5]}
+      frameloop={!active ? "never" : animate ? "always" : "demand"}
+      gl={{
+        antialias: !mobile,
+        alpha: false,
+        powerPreference: mobile ? "default" : "high-performance",
+        stencil: false,
+        depth: true,
+      }}
+      style={{ width: "100%", height: "100%", background: "#020617", touchAction: "none" }}
     >
       <SceneBody {...props} />
     </Canvas>

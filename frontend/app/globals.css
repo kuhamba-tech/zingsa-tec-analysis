@@ -5028,17 +5028,24 @@ a.home-map-layer-btn {
 }
 .tec-gradient-map-empty {
   position: absolute;
-  top: 40%;
-  left: 1rem;
-  right: 1rem;
-  padding: 0.75rem;
+  top: 50%;
+  left: 50%;
+  width: min(88%, 34rem);
+  padding: 0.85rem 1rem;
+  transform: translate(-50%, -50%);
+  display: grid;
+  gap: 0.35rem;
+  text-align: center;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: rgba(3, 10, 23, 0.93);
   color: #fff;
   font-size: 0.8rem;
+  line-height: 1.45;
   pointer-events: none;
 }
+.tec-gradient-map-empty strong { color: #93c5fd; font-size: 0.9rem; }
+.tec-gradient-map-empty small { color: #cbd5e1; font-size: 0.7rem; }
 .tec-gradient-map-key {
   position: absolute;
   left: 0.4rem;
@@ -5144,10 +5151,29 @@ a.home-map-layer-btn {
     font-size: 1.25rem;
   }
   .tec-gradient-map-empty {
-    top: 28%;
-    left: 0.55rem;
-    right: 4.2rem;
+    top: 50%;
+    left: 50%;
+    right: auto;
+    width: min(92%, 22rem);
+    transform: translate(-50%, -50%);
     font-size: 0.75rem;
+    padding: 0.7rem 0.75rem;
+  }
+  .tec-gradient-inset-scale {
+    width: 72px;
+    top: 0.45rem;
+    right: 0.3rem;
+    bottom: 2rem;
+    padding: 0.3rem 0.25rem;
+  }
+  .tec-gradient-map-key {
+    left: 0.3rem;
+    bottom: 1.2rem;
+    max-width: calc(100% - 4rem);
+    font-size: 0.58rem;
+  }
+  .tec-map-recommendations {
+    grid-template-columns: 1fr;
   }
 }
 .tec-map-recommendations {
