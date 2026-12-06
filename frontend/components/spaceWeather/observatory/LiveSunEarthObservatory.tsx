@@ -26,6 +26,29 @@ const SunEarthScene = dynamic(() => import("./SunEarthScene"), {
 
 type Mode = "live" | "modelled" | "educational";
 
+const SUBSTORM_PHASES = [
+  {
+    name: "Growth",
+    duration: "30–60 min",
+    description: "Solar-wind energy stretches the magnetotail. A thin auroral arc slowly brightens.",
+  },
+  {
+    name: "Onset",
+    duration: "1–3 min",
+    description: "A localized arc brightens into beads, then breaks up as the tail begins to reconfigure.",
+  },
+  {
+    name: "Expansion",
+    duration: "15–30 min",
+    description: "Aurora surges poleward while the plasma sheet and field lines reconfigure strongly.",
+  },
+  {
+    name: "Recovery",
+    duration: "1–2 hours",
+    description: "The display fades to patchy pulsating aurora as the magnetosphere relaxes.",
+  },
+] as const;
+
 const WAVE_OPTIONS = [
   { key: "aia193", label: "193" },
   { key: "aia171", label: "171" },
@@ -152,7 +175,7 @@ export default function LiveSunEarthObservatory() {
   const [showMagnetosphere, setShowMagnetosphere] = useState(true);
   const [showSolarWind, setShowSolarWind] = useState(true);
   const [zoomZimbabwe, setZoomZimbabwe] = useState(false);
-  const [eduNotice, setEduNotice] = useState(false);
+  const [substormPhase, setSubstormPhase] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
@@ -230,22 +253,24 @@ export default function LiveSunEarthObservatory() {
 
   const windOk = data?.solar_wind?.speed?.value != null;
   const modelledDisabled = !windOk || data?.magnetopause?.standoff_re == null;
-  const particleBudget = isMobile ? 48 : 220;
+  const particleBudget = isMobile ? 70 : 320;
   const sceneActive = inView && pageVisible;
+  const educational = mode === "educational";
+  const phase = SUBSTORM_PHASES[substormPhase];
+  const advanceSubstorm = educational && playing && !reducedMotion && sceneActive && sceneMounted;
+
+  useEffect(() => {
+    if (!advanceSubstorm) return;
+    const timer = window.setTimeout(() => {
+      setSubstormPhase((substormPhase + 1) % SUBSTORM_PHASES.length);
+    }, 7000);
+    return () => window.clearTimeout(timer);
+  }, [advanceSubstorm, substormPhase]);
   const sdoLiveUrl = sdoUrlForViewport(
     data?.sdo_frames?.find((item) => item.key === wavelengthKey)?.url
       || data?.sdo_frames?.find((item) => item.key === "aia193")?.url,
     isMobile,
   );
-
-  const onMode = (next: Mode) => {
-    if (next === "educational") {
-      setEduNotice(true);
-      return;
-    }
-    setEduNotice(false);
-    setMode(next);
-  };
 
   const onFullscreen = () => {
     const node = viewportRef.current;
@@ -262,15 +287,15 @@ export default function LiveSunEarthObservatory() {
   const standoffNow = data?.magnetopause?.standoff_re ?? null;
   const earthShieldState = (() => {
     if (speedNow == null || bzNow == null || standoffNow == null) {
-      return "Earth shield status: waiting for full live inputs.";
+      return "Waiting for solar-wind, IMF and standoff data.";
     }
     if (bzNow <= -5 || standoffNow < 9.5) {
-      return "Earth shield is open/compressed. More solar plasma can enter.";
+      return "The model indicates a closer dayside boundary or stronger southward IMF.";
     }
     if (bzNow < -1.5 || standoffNow < 10.5) {
-      return "Earth shield is opening a little. Some plasma is entering.";
+      return "The model indicates a somewhat closer boundary or southward IMF.";
     }
-    return "Earth shield is mostly closed. No major plasma entry now.";
+    return "Dayside standoff is near or above the model's reference distance.";
   })();
 
   return (
@@ -289,7 +314,7 @@ export default function LiveSunEarthObservatory() {
             role="tab"
             className={`${styles.modeBtn} ${mode === "live" ? styles.modeActive : ""}`}
             aria-selected={mode === "live"}
-            onClick={() => onMode("live")}
+            onClick={() => setMode("live")}
           >
             Live observations
           </button>
@@ -300,28 +325,21 @@ export default function LiveSunEarthObservatory() {
             aria-selected={mode === "modelled"}
             disabled={modelledDisabled}
             title={modelledDisabled ? "Solar-wind / IMF inputs unavailable for modelled response" : undefined}
-            onClick={() => onMode("modelled")}
+            onClick={() => setMode("modelled")}
           >
             Modelled response
           </button>
           <button
             type="button"
             role="tab"
-            className={`${styles.modeBtn} ${styles.modeDisabled}`}
-            aria-selected={false}
-            onClick={() => onMode("educational")}
+            className={`${styles.modeBtn} ${educational ? styles.modeActive : ""}`}
+            aria-selected={educational}
+            onClick={() => setMode("educational")}
           >
             Educational simulation
           </button>
         </div>
       </div>
-
-      {eduNotice && (
-        <p className={styles.notice} role="status">
-          Educational sandbox is coming next. Phase 1 keeps live observations and modelled
-          magnetopause / solar-wind response only — no synthetic values are written to the database.
-        </p>
-      )}
 
       <div className={styles.realPair} aria-label="Real Sun and real Earth imagery">
         <figure className={styles.realCard}>
@@ -406,33 +424,59 @@ export default function LiveSunEarthObservatory() {
             </button>
           ))}
         </div>
-        <div className={styles.sceneNarrative} role="status" aria-live="polite">
-          <strong>
-            Solar wind {speedNow == null ? "—" : `${Math.round(speedNow)} km/s`} · IMF Bz{" "}
-            {bzNow == null ? "—" : `${bzNow > 0 ? "+" : ""}${bzNow.toFixed(1)} nT`}
-          </strong>
-          <span>{earthShieldState}</span>
-        </div>
+        {educational ? (
+          <div className={`${styles.sceneNarrative} ${styles.educationalNarrative}`} role="status">
+            <strong>Illustrated substorm · {phase.name} · {phase.duration}</strong>
+            <span>{phase.description} Educational illustration only — not written to live databases.</span>
+          </div>
+        ) : (
+          <div className={styles.sceneNarrative} role="status">
+            <strong>
+              Solar wind {speedNow == null ? "—" : `${Math.round(speedNow)} km/s`} · IMF Bz{" "}
+              {bzNow == null ? "—" : `${bzNow > 0 ? "+" : ""}${bzNow.toFixed(1)} nT`}
+            </strong>
+            <span>{earthShieldState}</span>
+          </div>
+        )}
         {!sceneMounted ? (
           <div className={styles.viewportPlaceholder}>Scroll to load the 3D observatory…</div>
-        ) : loading && !data ? (
+        ) : !educational && loading && !data ? (
           <div className={styles.viewportPlaceholder} role="status">Loading observatory feeds…</div>
-        ) : error && !data ? (
+        ) : !educational && error && !data ? (
           <div className={styles.viewportPlaceholder} role="alert">{error}</div>
         ) : (
           <SunEarthScene
             data={data}
             wavelengthKey={wavelengthKey}
-            playing={playing && mode !== "educational" && sceneActive}
+            playing={playing && sceneActive}
             reducedMotion={reducedMotion}
-            showMagnetosphere={showMagnetosphere && (mode === "modelled" || mode === "live")}
-            showSolarWind={showSolarWind && windOk && (mode === "modelled" || mode === "live")}
+            showMagnetosphere={showMagnetosphere}
+            showSolarWind={showSolarWind && (educational || windOk)}
+            substormPhase={educational ? substormPhase : null}
             zoomZimbabwe={zoomZimbabwe}
             particleBudget={particleBudget}
             isMobile={isMobile}
             sceneActive={sceneActive}
             compactTextures={isMobile}
           />
+        )}
+        {educational && (
+          <div className={styles.phaseControls} role="group" aria-label="Substorm phases">
+            {SUBSTORM_PHASES.map(({ name }, index) => (
+              <button
+                key={name}
+                type="button"
+                className={`${styles.waveBtn} ${index === substormPhase ? styles.waveActive : ""}`}
+                aria-pressed={index === substormPhase}
+                onClick={() => {
+                  setPlaying(false);
+                  setSubstormPhase(index);
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
@@ -459,11 +503,13 @@ export default function LiveSunEarthObservatory() {
         <span>Source: {data?.source || "NOAA SWPC · NASA SDO"}</span>
         <span>Updated: {data?.updated_utc?.replace("T", " ").replace("Z", " UTC") || "—"}</span>
         <span>Mode: {mode === "live" ? "Live observations" : mode === "modelled" ? "Modelled response" : "Educational"}</span>
-        {!windOk && <span>Solar-wind stream frozen — speed unavailable</span>}
+        {!educational && !windOk && <span>Solar-wind stream frozen — speed unavailable</span>}
       </div>
       <p className={styles.disclaimer}>
-        {data?.disclaimer
-          || "Distances, sizes and animation times are compressed for education. The Sun panel is real NASA SDO imagery; the Earth panel is a real NASA DSCOVR EPIC photograph."}
+        {educational
+          ? "Educational substorm phases are illustrated only (Growth → Onset → Expansion → Recovery). They are not written to live databases. The Sun remains real NASA SDO imagery; Earth remains a real NASA DSCOVR EPIC photograph when available."
+          : (data?.disclaimer
+            || "Distances, sizes and animation times are compressed for education. The Sun panel is real NASA SDO imagery; the Earth panel is a real NASA DSCOVR EPIC photograph.")}
       </p>
     </section>
   );
