@@ -66,7 +66,12 @@ const MODULES = [
   { href: "/tec-heatmap",       icon: "🗺️",  title: "TEC Heatmap",       desc: "Interpolated VTEC grid over Zimbabwe" },
   { href: "/anomaly-detection", icon: "🔬",  title: "Anomaly Detection", desc: "Storm correlation and anomaly flagging" },
   { href: "/day-night-tec", icon: "🌓", title: "Day–Night TEC", desc: "Measured 24-hour, day, night and regional TEC" },
-  { href: "/ai-assistant",      icon: "🤖",  title: "AI Assistant",      desc: "Ask questions about TEC and ionosphere" },
+  {
+    href: "/space-weather/?ask=1",
+    icon: "🤖",
+    title: "AskSpaceWeather AI",
+    desc: "Conceptual architecture hub — from solar observations to national infrastructure protection",
+  },
 ];
 
 const GETTING_STARTED = [

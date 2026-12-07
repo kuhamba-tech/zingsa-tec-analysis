@@ -3,9 +3,17 @@
 import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { SpaceWeatherGraph } from "@/lib/api";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  getCachedSpaceWeather,
+  getSpaceWeather,
+  type SpaceWeatherGraph,
+} from "@/lib/api";
+import { formatDstDisplay, formatKpDisplay, formatS4Display } from "@/lib/spaceWeatherMetrics";
+import type { SpaceWeatherCurrent } from "@/lib/types";
 import { withTrailingSlash } from "@/lib/withTrailingSlash";
+import { buildWmoOperatorPack } from "@/lib/wmoSpaceWeatherGuidance";
 import styles from "./AskSpaceWeatherAI.module.css";
 
 const SpaceWeatherAssistant = dynamic(
@@ -21,10 +29,17 @@ type View = "hub" | "assessment" | "ask";
 
 const GRAPH_KEYS = new Set(["wind", "bz", "pressure", "dst", "xray"]);
 
+function fmtVtec(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return "unavailable";
+  return `${value.toFixed(1)} TECU`;
+}
+
 export default function AskSpaceWeatherAI() {
+  const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("hub");
   const [preferredMetric, setPreferredMetric] = useState<SpaceWeatherGraph | null>(null);
+  const [sw, setSw] = useState<SpaceWeatherCurrent | null>(null);
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
@@ -42,6 +57,15 @@ export default function AskSpaceWeatherAI() {
     setOpen(true);
   }, []);
 
+  const loadLivePeek = useCallback(async () => {
+    try {
+      const next = getCachedSpaceWeather() ?? (await getSpaceWeather(false));
+      setSw(next);
+    } catch {
+      // Keep prior peek; unavailable fields stay unavailable.
+    }
+  }, []);
+
   useEffect(() => {
     const onExplain = (event: Event) => {
       const detail = (event as CustomEvent<SpaceWeatherGraph>).detail;
@@ -53,7 +77,14 @@ export default function AskSpaceWeatherAI() {
   }, [openTo]);
 
   useEffect(() => {
+    if (searchParams.get("ask") === "1") {
+      openTo("hub");
+    }
+  }, [searchParams, openTo]);
+
+  useEffect(() => {
     if (!open) return;
+    void loadLivePeek();
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -73,7 +104,36 @@ export default function AskSpaceWeatherAI() {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = previous;
     };
-  }, [open, close, view]);
+  }, [open, close, view, loadLivePeek]);
+
+  const wmoPack = useMemo(
+    () =>
+      buildWmoOperatorPack({
+        sw,
+        liveMeanVtec: sw?.mean_vtec ?? null,
+        stationsOnline: sw?.stations_online ?? null,
+        stationsTotal: sw?.stations_total ?? null,
+      }),
+    [sw],
+  );
+
+  const envLine = useMemo(() => {
+    if (!sw) return "Waiting for live platform readings…";
+    return [
+      `Kp ${formatKpDisplay(sw.kp)}`,
+      `Dst ${formatDstDisplay(sw.dst)}`,
+      `VTEC ${fmtVtec(sw.mean_vtec)}`,
+      `S4 ${formatS4Display(sw.s4)}`,
+    ].join(" · ");
+  }, [sw]);
+
+  const sensingLine = useMemo(() => {
+    if (!sw) return "CORS / NTRIP status unavailable";
+    const online = sw.stations_online;
+    const total = sw.stations_total;
+    if (online == null) return "CORS connected count unavailable";
+    return `CORS connected ${online}${total != null ? ` / ${total}` : ""} · measured TEC/S4 sensing`;
+  }, [sw]);
 
   return (
     <div className={styles.root}>
@@ -108,7 +168,7 @@ export default function AskSpaceWeatherAI() {
           }}
         >
           <div
-            className={`${styles.modal} ${view !== "hub" ? styles.modalWide : ""}`}
+            className={`${styles.modal} ${styles.modalHub} ${view !== "hub" ? styles.modalWide : ""}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
@@ -117,7 +177,9 @@ export default function AskSpaceWeatherAI() {
               <h2 id={titleId} className={styles.headerTitle}>
                 AskSpaceWeather
               </h2>
-              <p className={styles.headerSub}>Space Weather AI Consultant</p>
+              <p className={styles.headerSub}>
+                ZINGSA Space Weather Platform · conceptual architecture
+              </p>
               <button
                 ref={closeRef}
                 type="button"
@@ -133,8 +195,49 @@ export default function AskSpaceWeatherAI() {
               {view === "hub" ? (
                 <>
                   <p className={styles.headline}>
-                    How can we help assess space weather conditions today?
+                    From solar observations to national infrastructure protection
                   </p>
+                  <p className={styles.journey}>
+                    Observations &amp; Perception → Space Environment → Analytics &amp; Intelligence →
+                    System Platform → Impacts &amp; Outcomes
+                  </p>
+
+                  <div className={styles.archStrip} aria-label="Conceptual architecture status">
+                    <div className={`${styles.archChip} ${styles.archSense}`}>
+                      <strong>1. Observations &amp; Perception</strong>
+                      <span>
+                        {sensingLine}. Ground sensors (CORS, GIC, magnetometers) and satellite feeds.
+                      </span>
+                    </div>
+                    <div className={`${styles.archChip} ${styles.archEnv}`}>
+                      <strong>2. Space Environment</strong>
+                      <span>
+                        {envLine}. Sun-to-near-Earth drivers: flares, CMEs, solar wind, IMF,
+                        magnetosphere and ionosphere.
+                      </span>
+                    </div>
+                    <div className={`${styles.archChip} ${styles.archIntel}`}>
+                      <strong>3. Analytics &amp; Intelligence</strong>
+                      <span>
+                        {wmoPack.stage.title}. AI/ML analytics, anomaly detection, nowcasting and
+                        forecasting on measured multi-source data.
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.sectorRow} aria-label="Impacts and outcomes">
+                    {wmoPack.sectors.map((sector) => (
+                      <div
+                        key={sector.sector}
+                        className={`${styles.sectorChip} ${styles[`lvl_${sector.level}`]}`}
+                        title={sector.note}
+                      >
+                        <strong>{sector.sector}</strong>
+                        <span>{sector.level}</span>
+                      </div>
+                    ))}
+                  </div>
+
                   <div className={styles.options}>
                     <button
                       type="button"
@@ -146,12 +249,14 @@ export default function AskSpaceWeatherAI() {
                       </span>
                       <span>
                         <span className={styles.cardTitleRow}>
-                          <span className={styles.cardTitle}>Quick assessment (recommended)</span>
-                          <span className={styles.badge}>AI native</span>
+                          <span className={styles.cardTitle}>
+                            Analytics &amp; Intelligence — Quick assessment (recommended)
+                          </span>
+                          <span className={styles.badge}>Recommended</span>
                         </span>
                         <span className={styles.cardDesc}>
-                          WMO-1197 framed Zimbabwe brief — S4 PNT, VTEC gradients, EPB window,
-                          Sun→Earth stage and sector awareness
+                          Measured Zimbabwe brief: anomaly-aware S4/VTEC gradients, Sun→Earth stage,
+                          nowcast-style sector outcomes — nothing invented
                         </span>
                       </span>
                     </button>
@@ -162,58 +267,126 @@ export default function AskSpaceWeatherAI() {
                       onClick={() => setView("ask")}
                     >
                       <span className={`${styles.icon} ${styles.iconChat}`} aria-hidden="true">
-                        Ask
+                        Obs
                       </span>
                       <span>
                         <span className={styles.cardTitleRow}>
-                          <span className={styles.cardTitle}>Ask live observations</span>
+                          <span className={styles.cardTitle}>
+                            Observations &amp; Perception — Ask live observations
+                          </span>
                         </span>
                         <span className={styles.cardDesc}>
-                          Free questions plus graph explain and CORS station compare tools
+                          Interrogate CORS/satellite-derived readings; explain graphs and compare
+                          stations
                         </span>
                       </span>
                     </button>
 
-                    <Link
-                      href={withTrailingSlash("/ai-assistant")}
-                      prefetch={false}
-                      className={styles.card}
-                      onClick={close}
-                    >
-                      <span className={`${styles.icon} ${styles.iconObs}`} aria-hidden="true">
-                        Chat
-                      </span>
-                      <span>
-                        <span className={styles.cardTitleRow}>
-                          <span className={styles.cardTitle}>Full AI Assistant</span>
+                    <div className={styles.platformLinks} aria-label="System platform and outcomes">
+                      <Link
+                        href={withTrailingSlash("/space-weather")}
+                        prefetch={false}
+                        className={styles.card}
+                        onClick={close}
+                      >
+                        <span className={`${styles.icon} ${styles.iconObs}`} aria-hidden="true">
+                          SW
                         </span>
-                        <span className={styles.cardDesc}>
-                          Open the full ZGIIS chat workspace for longer operator sessions
+                        <span>
+                          <span className={styles.cardTitleRow}>
+                            <span className={styles.cardTitle}>
+                              System Platform — Live monitoring &amp; visualisation
+                            </span>
+                          </span>
+                          <span className={styles.cardDesc}>
+                            Real-time data integration, dashboards, anomaly views and multi-agency
+                            collaboration surfaces
+                          </span>
                         </span>
-                      </span>
-                    </Link>
+                      </Link>
 
-                    <Link
-                      href={withTrailingSlash("/storm-watch")}
-                      prefetch={false}
-                      className={styles.card}
-                      onClick={close}
-                    >
-                      <span className={`${styles.icon} ${styles.iconAlert}`} aria-hidden="true">
-                        ⌂
-                      </span>
-                      <span>
-                        <span className={styles.cardTitleRow}>
-                          <span className={styles.cardTitle}>Storm alerts & watches</span>
+                      <Link
+                        href={withTrailingSlash("/storm-watch")}
+                        prefetch={false}
+                        className={styles.card}
+                        onClick={close}
+                      >
+                        <span className={`${styles.icon} ${styles.iconAlert}`} aria-hidden="true">
+                          ⌂
                         </span>
-                        <span className={styles.cardDesc}>
-                          Review NOAA bulletins and geomagnetic disturbance status
+                        <span>
+                          <span className={styles.cardTitleRow}>
+                            <span className={styles.cardTitle}>
+                              System Platform — Monitoring &amp; alerts
+                            </span>
+                          </span>
+                          <span className={styles.cardDesc}>
+                            Early warnings, alert intelligence and geomagnetic disturbance watches
+                          </span>
                         </span>
-                      </span>
-                    </Link>
+                      </Link>
+
+                      <Link
+                        href={withTrailingSlash("/ai-assistant")}
+                        prefetch={false}
+                        className={styles.card}
+                        onClick={close}
+                      >
+                        <span className={`${styles.icon} ${styles.iconChat}`} aria-hidden="true">
+                          Chat
+                        </span>
+                        <span>
+                          <span className={styles.cardTitleRow}>
+                            <span className={styles.cardTitle}>
+                              Analytics &amp; Intelligence — Full AI Assistant
+                            </span>
+                          </span>
+                          <span className={styles.cardDesc}>
+                            Longer AI/ML-assisted operator sessions with live injected context
+                          </span>
+                        </span>
+                      </Link>
+
+                      <Link
+                        href={withTrailingSlash("/gic-monitor")}
+                        prefetch={false}
+                        className={styles.card}
+                        onClick={close}
+                      >
+                        <span className={`${styles.icon} ${styles.iconGic}`} aria-hidden="true">
+                          GIC
+                        </span>
+                        <span>
+                          <span className={styles.cardTitleRow}>
+                            <span className={styles.cardTitle}>
+                              Impacts &amp; Outcomes — GNSS, power, aviation, telecoms
+                            </span>
+                          </span>
+                          <span className={styles.cardDesc}>
+                            Protect critical services: GIC/power awareness alongside GNSS and sector
+                            risk chips above
+                          </span>
+                        </span>
+                      </Link>
+                    </div>
                   </div>
+
+                  <div className={styles.footnotes}>
+                    <p>
+                      <strong>Platform Enablers:</strong> integrated data pipelines, cloud services,
+                      high-availability systems, interoperability (RTCM, IAGA, WMO/ICAO) and automated
+                      monitoring, alerts and dissemination — measured-only policy.
+                    </p>
+                    <p>
+                      <strong>Purpose &amp; Users:</strong> actionable intelligence for national
+                      infrastructure protection and multi-sector decision-making (GNSS, power grid,
+                      aviation, telecommunications).
+                    </p>
+                  </div>
+
                   <p className={styles.footer}>
-                    Grounded in ZGIIS live readings · WMO-No. 1197 Ch.6 themes · no invented values.
+                    Conceptual architecture of the ZINGSA Space Weather Platform · solar observations
+                    → national infrastructure protection.
                   </p>
                 </>
               ) : (
@@ -226,7 +399,7 @@ export default function AskSpaceWeatherAI() {
                       setPreferredMetric(null);
                     }}
                   >
-                    ← Back to options
+                    ← Back to conceptual architecture
                   </button>
                   {view === "assessment" ? (
                     <ZimbabweConditionsAssistant embedded />
