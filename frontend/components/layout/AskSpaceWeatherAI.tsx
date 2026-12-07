@@ -150,8 +150,8 @@ export default function AskSpaceWeatherAI() {
                           <span className={styles.badge}>AI native</span>
                         </span>
                         <span className={styles.cardDesc}>
-                          Zimbabwe conditions assistant — live measured brief, refresh, refine with
-                          AI, and copy
+                          WMO-1197 framed Zimbabwe brief — S4 PNT, VTEC gradients, EPB window,
+                          Sun→Earth stage and sector awareness
                         </span>
                       </span>
                     </button>
@@ -213,7 +213,7 @@ export default function AskSpaceWeatherAI() {
                     </Link>
                   </div>
                   <p className={styles.footer}>
-                    Grounded in ZGIIS live platform readings — no invented values.
+                    Grounded in ZGIIS live readings · WMO-No. 1197 Ch.6 themes · no invented values.
                   </p>
                 </>
               ) : (

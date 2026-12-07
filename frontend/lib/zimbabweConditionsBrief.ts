@@ -5,6 +5,10 @@ import {
   tecScaleFromVtec,
 } from "@/lib/spaceWeatherMetrics";
 import type { EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
+import {
+  formatWmoBriefSections,
+  type StationVtecSample,
+} from "@/lib/wmoSpaceWeatherGuidance";
 
 export type ZimbabweBriefInput = {
   sw: SpaceWeatherCurrent | null;
@@ -13,6 +17,8 @@ export type ZimbabweBriefInput = {
   liveMeanVtec?: number | null;
   stationsOnline?: number | null;
   stationsTotal?: number | null;
+  stationVtec?: StationVtecSample[] | null;
+  nowUtc?: Date;
 };
 
 function fmt(value: number | null | undefined, digits = 1, unit = ""): string {
@@ -48,7 +54,7 @@ function latestEkfNote(ekf: EkfStatus | null | undefined): string | null {
 
 /** Deterministic, source-grounded Zimbabwe conditions note from live platform readings. */
 export function buildZimbabweConditionsBrief(input: ZimbabweBriefInput): string {
-  const { sw, solar, ekf, liveMeanVtec, stationsOnline, stationsTotal } = input;
+  const { sw, solar, ekf, liveMeanVtec, stationsOnline, stationsTotal, stationVtec, nowUtc } = input;
   const kp = sw?.kp ?? null;
   const dst = sw?.dst ?? null;
   const s4 = sw?.s4 ?? null;
@@ -113,9 +119,22 @@ export function buildZimbabweConditionsBrief(input: ZimbabweBriefInput): string 
   }
 
   lines.push(
+    ...formatWmoBriefSections({
+      sw,
+      solar,
+      liveMeanVtec: vtec,
+      stationsOnline: online,
+      stationsTotal: total,
+      stationVtec,
+      nowUtc,
+    }),
+  );
+
+  lines.push(
     "",
     "Operator note",
     `• ${ZIMBABWE_TRANSLATION}`,
+    "• Guidance framing follows WMO-No. 1197 Ch.6 / ITU-R RS.2456 themes (GNSS dual-use, scintillation, gradients, Sun→Earth timing). Values remain measured-platform only.",
     "• This brief uses measured platform values only. Unavailable fields stay unavailable — nothing is invented.",
   );
 
@@ -123,4 +142,4 @@ export function buildZimbabweConditionsBrief(input: ZimbabweBriefInput): string 
 }
 
 export const ZIMBABWE_BRIEF_PROMPT =
-  "Using only the live ZGIIS context injected for this request, write a short operator brief for Zimbabwe right now. Cover: (1) observed Kp/Dst/solar wind/Bz, (2) Zimbabwe network VTEC and S4 if present, (3) CORS connectivity and GNSS risk, (4) any EKF deviation, (5) what is and is not established for local GNSS users. Do not invent missing measurements. Keep it under 220 words.";
+  "Using only the live ZGIIS context injected for this request, write a short operator brief for Zimbabwe right now. Cover: (1) observed Kp/Dst/solar wind/Bz, (2) Zimbabwe network VTEC and S4 if present, (3) CORS connectivity and GNSS risk, (4) any EKF deviation, (5) Sun→Earth stage and post-sunset EPB context if supported by the numbers, (6) GNSS dual-use (sensor vs PNT impact) and sector awareness without inventing ICAO advisories, (7) what is and is not established for local GNSS users. Do not invent missing measurements. Keep it under 280 words.";
