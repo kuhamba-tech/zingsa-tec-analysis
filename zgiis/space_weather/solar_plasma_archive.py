@@ -105,8 +105,22 @@ def _daily_bins(day: date, cache_hour: int) -> dict[str, list[tuple[datetime, fl
     return {}
 
 
+def _expected_buckets(day: date, start: datetime, stop: datetime) -> list[datetime]:
+    day_start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
+    day_end = day_start + timedelta(days=1)
+    first = max(start, day_start).replace(second=0, microsecond=0)
+    first -= timedelta(minutes=first.minute % 15)
+    end = min(stop, day_end)
+    buckets = []
+    while first < end:
+        if first >= start:
+            buckets.append(first)
+        first += timedelta(minutes=15)
+    return buckets
+
+
 def fill_plasma_history(stored, *, start: datetime, stop: datetime, now: datetime) -> None:
-    """Fill older quarter-hours only. Existing archive and live samples take precedence."""
+    """Fill missing quarter-hours. Existing archive and live samples take precedence."""
     if stop <= start:
         return
     metrics = (*_FIELDS, _PRESSURE_METRIC)
@@ -114,6 +128,13 @@ def fill_plasma_history(stored, *, start: datetime, stop: datetime, now: datetim
     saved_pressure = existing[_PRESSURE_METRIC].copy()
     step = timedelta(minutes=15)
     days = [start.date() + timedelta(days=i) for i in range((stop.date() - start.date()).days + 1)]
+    missing_days = []
+    for day in days:
+        buckets = _expected_buckets(day, start, stop)
+        if not buckets:
+            continue
+        if any(sum(bucket in existing[metric] for bucket in buckets) < len(buckets) * 0.8 for metric in metrics):
+            missing_days.append(day)
     hour = int(now.timestamp() // 3600)
 
     def load(day):
@@ -124,7 +145,7 @@ def fill_plasma_history(stored, *, start: datetime, stop: datetime, now: datetim
             return {}
 
     with ThreadPoolExecutor(max_workers=10) as pool:
-        for day_bins in pool.map(load, days):
+        for day_bins in pool.map(load, missing_days):
             for metric, points in day_bins.items():
                 for stamp, value in points:
                     if start <= stamp < stop:

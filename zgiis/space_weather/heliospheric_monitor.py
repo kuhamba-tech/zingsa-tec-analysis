@@ -478,7 +478,7 @@ def _soft_fetch(url: str) -> tuple[Any | None, str | None]:
         return None, "NOAA feed is temporarily unreachable; no recent cached observations are available."
 
 
-def _fetch_all_sources() -> dict[str, tuple[Any | None, str | None]]:
+def _fetch_all_sources(*, include_protons: bool = True) -> dict[str, tuple[Any | None, str | None]]:
     """Fetch NOAA feeds in parallel — cold load must stay interactive."""
     jobs = {
         "protons": NOAA_PROTONS_3D_URL,
@@ -491,6 +491,8 @@ def _fetch_all_sources() -> dict[str, tuple[Any | None, str | None]]:
     results: dict[str, tuple[Any | None, str | None]] = {
         key: (None, "not fetched") for key in jobs
     }
+    if not include_protons:
+        jobs.pop("protons")
     with ThreadPoolExecutor(max_workers=_FETCH_WORKERS) as pool:
         futures = {pool.submit(_soft_fetch, url): key for key, url in jobs.items()}
         for fut in as_completed(futures):
@@ -502,8 +504,8 @@ def _fetch_all_sources() -> dict[str, tuple[Any | None, str | None]]:
     return results
 
 
-def _build_payload_from_sources() -> dict[str, Any]:
-    fetched = _fetch_all_sources()
+def _build_payload_from_sources(*, include_archive: bool = True) -> dict[str, Any]:
+    fetched = _fetch_all_sources() if include_archive else _fetch_all_sources(include_protons=False)
     protons_raw, protons_err = fetched["protons"]
     xray_raw, xray_err = fetched["xray"]
     mag_raw, mag_err = fetched["imf"]
@@ -551,6 +553,9 @@ def _build_payload_from_sources() -> dict[str, Any]:
             "dst": dst_err,
         },
     }
+    if not include_archive:
+        return payload
+
     from zgiis.space_weather.graph_archive import prepare_monitor_payload
 
     return prepare_monitor_payload(payload)
@@ -611,7 +616,7 @@ def _observations_are_stale(payload: dict[str, Any] | None) -> bool:
 
 def _refresh_heliospheric_cache(cache_key: str, stale: dict[str, Any] | None) -> None:
     try:
-        payload = _build_payload_from_sources()
+        payload = _build_payload_from_sources() if cache_key == "heliospheric_monitor" else _build_payload_from_sources(include_archive=False)
         # Keep a usable last-known payload if NOAA is briefly all-down.
         if _payload_has_series(payload) or not _payload_has_series(stale):
             with _CACHE_LOCK:
@@ -642,21 +647,22 @@ def _start_background_refresh(cache_key: str, data: dict[str, Any]) -> None:
     ).start()
 
 
-def build_heliospheric_monitor(*, force_refresh: bool = False) -> dict[str, Any]:
+def build_heliospheric_monitor(*, force_refresh: bool = False, include_archive: bool = True) -> dict[str, Any]:
     """Return heliospheric panels. Prefer cache; never block the UI on TTL expiry.
 
     Fresh cache hits return immediately. Expired-but-usable payloads are served
     stale-while-revalidate (background NOAA refresh). Only a true cold miss
-    waits on the NOAA fan-out. If RTSW observations themselves are stale, rebuild
-    synchronously so density/temperature charts cannot sit on a frozen payload.
+    waits on the NOAA fan-out. Stale observations are also served while a
+    background refresh runs, so an upstream outage cannot block the dashboard.
     """
-    cache_key = "heliospheric_monitor"
+    cache_key = "heliospheric_monitor" if include_archive else "heliospheric_observations"
+    load = _build_payload_from_sources if include_archive else lambda: _build_payload_from_sources(include_archive=False)
     now = time.time()
     with _CACHE_LOCK:
         cached = _CACHE.get(cache_key)
 
     if force_refresh:
-        payload = _build_payload_from_sources()
+        payload = load()
         if not _payload_has_series(payload):
             with _CACHE_LOCK:
                 cached = _CACHE.get(cache_key)
@@ -675,26 +681,21 @@ def build_heliospheric_monitor(*, force_refresh: bool = False) -> dict[str, Any]
         )
         age = now - float(cached.get("ts") or 0.0)
         stale_obs = _observations_are_stale(data)
-        if age < ttl and not stale_obs:
+        if age < ttl:
             return data
         if stale_obs:
-            # Charts were extending the axis to "now" while RTSW samples stayed
-            # frozen for hours. Rebuild now instead of SWR-serving the old series.
             log.warning(
-                "Heliospheric monitor observations are stale (%.0fs); rebuilding synchronously",
+                "Heliospheric monitor observations are stale (%.0fs); refreshing in background",
                 _latest_observation_age_seconds(data) or -1,
             )
-            payload = _build_payload_from_sources()
-            if _payload_has_series(payload) or not _payload_has_series(data):
-                with _CACHE_LOCK:
-                    _CACHE[cache_key] = {"ts": time.time(), "data": payload}
-                return payload
-            return data
+            if _payload_has_series(data):
+                _start_background_refresh(cache_key, data)
+                return data
         if _payload_has_series(data):
             _start_background_refresh(cache_key, data)
             return data
 
-    payload = _build_payload_from_sources()
+    payload = load()
     with _CACHE_LOCK:
         _CACHE[cache_key] = {"ts": time.time(), "data": payload}
     return payload

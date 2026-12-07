@@ -163,12 +163,16 @@ function ZimbabweIonoMetric({
 }
 
 export default function LiveSunEarthObservatory() {
-  const { data, error, loading } = useObservatorySnapshot();
+  const { data, context, error, loading } = useObservatorySnapshot();
+  const earthEpic = context?.earth_epic ?? data?.earth_epic;
+  const zimbabweVtec = context?.zimbabwe_vtec ?? data?.zimbabwe_vtec;
   const rootRef = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [inView, setInView] = useState(false);
   const [sceneMounted, setSceneMounted] = useState(false);
   const [mode, setMode] = useState<Mode>("live");
+  /** Live diagram matching the Sun→Earth reference image; free orbit is the alternate. */
+  const [illustrationLayout, setIllustrationLayout] = useState(true);
   const [wavelengthKey, setWavelengthKey] = useState("aia193");
   const [playing, setPlaying] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -233,8 +237,8 @@ export default function LiveSunEarthObservatory() {
 
   // Same live network mean as the home Zimbabwe Ionosphere card when observatory VTEC is empty.
   useEffect(() => {
-    const observatoryHasVtec = data?.zimbabwe_vtec?.value != null
-      && Number.isFinite(data.zimbabwe_vtec.value);
+    const observatoryHasVtec = zimbabweVtec?.value != null
+      && Number.isFinite(zimbabweVtec.value);
     if (observatoryHasVtec) {
       setFallbackVtec(null);
       return;
@@ -249,7 +253,7 @@ export default function LiveSunEarthObservatory() {
       }
     }, 60_000);
     return stop;
-  }, [data?.zimbabwe_vtec?.value]);
+  }, [zimbabweVtec?.value]);
 
   const windOk = data?.solar_wind?.speed?.value != null;
   const modelledDisabled = !windOk || data?.magnetopause?.standoff_re == null;
@@ -304,8 +308,8 @@ export default function LiveSunEarthObservatory() {
         <div className={styles.titleBlock}>
           <h2 className={styles.title}>Live Sun–Earth Observatory</h2>
           <p className={styles.subtitle}>
-            Real NASA SDO Sun and real NASA DSCOVR EPIC Earth photographs, plus NOAA solar-wind / IMF
-            drivers. Magnetopause standoff is Shue (1998) modelled response — not a full MHD run.
+            NASA SDO and DSCOVR EPIC imagery alongside a 3D scene driven by NOAA solar-wind and IMF data.
+            Dayside magnetopause standoff uses the Shue (1998) model.
           </p>
         </div>
         <div className={styles.modes} role="tablist" aria-label="Observatory modes">
@@ -362,9 +366,9 @@ export default function LiveSunEarthObservatory() {
           <h3>Earth&apos;s response</h3>
           <p>Actual NASA DSCOVR EPIC natural-colour photograph of Earth.</p>
           <div className={styles.realFrame}>
-            {data?.earth_epic?.url ? (
+            {earthEpic?.url ? (
               <img
-                src={nasaProxy(data.earth_epic.url)}
+                src={nasaProxy(earthEpic.url)}
                 alt="NASA DSCOVR EPIC real Earth full disk"
                 loading="lazy"
                 decoding="async"
@@ -377,11 +381,11 @@ export default function LiveSunEarthObservatory() {
             )}
           </div>
           <figcaption className={styles.realCaption}>
-            {data?.earth_epic?.date
-              ? `NASA DSCOVR EPIC · ${data.earth_epic.date}`
+            {earthEpic?.date
+              ? `NASA DSCOVR EPIC · ${earthEpic.date}`
               : "NASA DSCOVR EPIC · waiting for frame"}
-            {data?.earth_epic?.centroid_lon != null
-              ? ` · centred near ${Number(data.earth_epic.centroid_lat).toFixed(1)}°, ${Number(data.earth_epic.centroid_lon).toFixed(1)}°`
+            {earthEpic?.centroid_lon != null
+              ? ` · centred near ${Number(earthEpic.centroid_lat).toFixed(1)}°, ${Number(earthEpic.centroid_lon).toFixed(1)}°`
               : ""}
             {" · real Earth photo, not an illustration"}
           </figcaption>
@@ -405,60 +409,98 @@ export default function LiveSunEarthObservatory() {
           </span>
           <span className={styles.metricMeta}>{data?.magnetopause?.model || "Shue (1998)"}</span>
         </div>
-        <ZimbabweIonoMetric metric={data?.zimbabwe_vtec} fallbackVtec={fallbackVtec} />
+        <ZimbabweIonoMetric metric={zimbabweVtec} fallbackVtec={fallbackVtec} />
       </div>
 
+      {mode === "live" && (
+        <div className={styles.viewOptions} role="group" aria-label="Sun–Earth view">
+          <button
+            type="button"
+            className={styles.waveBtn}
+            aria-pressed={illustrationLayout}
+            onClick={() => setIllustrationLayout(true)}
+          >
+            Sun–Earth illustration
+          </button>
+          <button
+            type="button"
+            className={styles.waveBtn}
+            aria-pressed={!illustrationLayout}
+            onClick={() => setIllustrationLayout(false)}
+          >
+            3D view
+          </button>
+        </div>
+      )}
       <div
         ref={viewportRef}
-        className={`${styles.viewport} ${fullscreen ? styles.viewportFullscreen : ""}`}
+        className={`${styles.viewport} ${fullscreen ? styles.viewportFullscreen : ""} ${illustrationLayout && !educational ? styles.illustrationViewport : ""}`}
       >
-        <div className={styles.wavelengths} role="group" aria-label="SDO wavelength">
-          {WAVE_OPTIONS.map((wave) => (
-            <button
-              key={wave.key}
-              type="button"
-              className={`${styles.waveBtn} ${wavelengthKey === wave.key ? styles.waveActive : ""}`}
-              onClick={() => setWavelengthKey(wave.key)}
-            >
-              {wave.label}
-            </button>
-          ))}
-        </div>
+        {illustrationLayout && !educational && (
+          <div className={styles.illustrationBanner} aria-hidden="true">
+            <strong>From the Sun to Earth</strong>
+            <span>Live simulation · not to scale</span>
+          </div>
+        )}
+        {!illustrationLayout && (
+          <div className={styles.wavelengths} role="group" aria-label="SDO wavelength">
+            {WAVE_OPTIONS.map((wave) => (
+              <button
+                key={wave.key}
+                type="button"
+                className={`${styles.waveBtn} ${wavelengthKey === wave.key ? styles.waveActive : ""}`}
+                onClick={() => setWavelengthKey(wave.key)}
+              >
+                {wave.label}
+              </button>
+            ))}
+          </div>
+        )}
         {educational ? (
           <div className={`${styles.sceneNarrative} ${styles.educationalNarrative}`} role="status">
             <strong>Illustrated substorm · {phase.name} · {phase.duration}</strong>
             <span>{phase.description} Educational illustration only — not written to live databases.</span>
           </div>
         ) : (
-          <div className={styles.sceneNarrative} role="status">
+          <div className={`${styles.sceneNarrative} ${illustrationLayout ? styles.illustrationNarrative : ""}`} role="status">
             <strong>
               Solar wind {speedNow == null ? "—" : `${Math.round(speedNow)} km/s`} · IMF Bz{" "}
               {bzNow == null ? "—" : `${bzNow > 0 ? "+" : ""}${bzNow.toFixed(1)} nT`}
             </strong>
-            <span>{earthShieldState}</span>
+            <span>
+              {loading && !data
+                ? "Loading live readings…"
+                : error && !data
+                  ? "Waiting for observatory API — retrying automatically."
+                  : earthShieldState}
+            </span>
           </div>
         )}
         {!sceneMounted ? (
-          <div className={styles.viewportPlaceholder}>Scroll to load the 3D observatory…</div>
-        ) : !educational && loading && !data ? (
-          <div className={styles.viewportPlaceholder} role="status">Loading observatory feeds…</div>
-        ) : !educational && error && !data ? (
-          <div className={styles.viewportPlaceholder} role="alert">{error}</div>
+          <div className={styles.viewportPlaceholder}>Scroll to load the live Sun–Earth simulation…</div>
         ) : (
-          <SunEarthScene
-            data={data}
-            wavelengthKey={wavelengthKey}
-            playing={playing && sceneActive}
-            reducedMotion={reducedMotion}
-            showMagnetosphere={showMagnetosphere}
-            showSolarWind={showSolarWind && (educational || windOk)}
-            substormPhase={educational ? substormPhase : null}
-            zoomZimbabwe={zoomZimbabwe}
-            particleBudget={particleBudget}
-            isMobile={isMobile}
-            sceneActive={sceneActive}
-            compactTextures={isMobile}
-          />
+          <>
+            {error && !data && (
+              <div className={styles.feedBanner} role="status">
+                Observatory feed is slow or unreachable. The diagram stays up and will fill in when NOAA wind/IMF arrives.
+              </div>
+            )}
+            <SunEarthScene
+              data={data}
+              wavelengthKey={wavelengthKey}
+              playing={playing && sceneActive}
+              reducedMotion={reducedMotion}
+              showMagnetosphere={showMagnetosphere}
+              showSolarWind={showSolarWind && (educational || windOk || illustrationLayout)}
+              substormPhase={educational ? substormPhase : null}
+              illustrationLayout={illustrationLayout && !educational}
+              zoomZimbabwe={zoomZimbabwe && !illustrationLayout}
+              particleBudget={particleBudget}
+              isMobile={isMobile}
+              sceneActive={sceneActive}
+              compactTextures={isMobile}
+            />
+          </>
         )}
         {educational && (
           <div className={styles.phaseControls} role="group" aria-label="Substorm phases">
@@ -492,9 +534,10 @@ export default function LiveSunEarthObservatory() {
         onShowMagnetosphereChange={setShowMagnetosphere}
         showSolarWind={showSolarWind}
         onShowSolarWindChange={setShowSolarWind}
+        zoomZimbabwe={zoomZimbabwe}
         onZoomZimbabwe={() => {
-          setZoomZimbabwe(true);
-          window.setTimeout(() => setZoomZimbabwe(false), 800);
+          setIllustrationLayout(false);
+          setZoomZimbabwe((zoomed) => !zoomed);
         }}
         onFullscreen={onFullscreen}
       />
@@ -506,10 +549,9 @@ export default function LiveSunEarthObservatory() {
         {!educational && !windOk && <span>Solar-wind stream frozen — speed unavailable</span>}
       </div>
       <p className={styles.disclaimer}>
-        {educational
-          ? "Educational substorm phases are illustrated only (Growth → Onset → Expansion → Recovery). They are not written to live databases. The Sun remains real NASA SDO imagery; Earth remains a real NASA DSCOVR EPIC photograph when available."
-          : (data?.disclaimer
-            || "Distances, sizes and animation times are compressed for education. The Sun panel is real NASA SDO imagery; the Earth panel is a real NASA DSCOVR EPIC photograph.")}
+        {educational && "Educational playback illustrates four substorm phases. "}
+        The Sun–Earth illustration is a live simulation driven by NOAA solar-wind, IMF and GOES X-ray feeds
+        (NASA SDO on the Sun disk). Scene sizes, distances and animation times follow the reference diagram and are not to scale.
       </p>
     </section>
   );

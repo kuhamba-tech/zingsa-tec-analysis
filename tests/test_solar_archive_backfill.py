@@ -60,6 +60,25 @@ class SolarArchiveBackfillTests(unittest.TestCase):
         self.assertEqual(stored["solar_wind_speed"], [(existing_time, 420.0), (archive_time, 430.0)])
         self.assertEqual(stored["solar_wind_density"], [(archive_time, 5.0)])
 
+    def test_plasma_backfill_skips_days_with_complete_coverage(self) -> None:
+        start = datetime(2026, 11, 17, tzinfo=timezone.utc)
+        stop = start + timedelta(days=1)
+        stamps = [start + timedelta(minutes=15 * index) for index in range(96)]
+        stored = {
+            metric: [(stamp, 1.0) for stamp in stamps]
+            for metric in (
+                "solar_wind_speed",
+                "solar_wind_density",
+                "solar_wind_temperature",
+                "solar_wind_pressure",
+            )
+        }
+
+        with patch("zgiis.space_weather.solar_plasma_archive._daily_bins") as load:
+            fill_plasma_history(stored, start=start, stop=stop, now=stop)
+
+        load.assert_not_called()
+
     def test_archive_pressure_replaces_corroborated_isolated_spike(self) -> None:
         start = datetime(2026, 6, 18, tzinfo=timezone.utc)
         stamps = [start + timedelta(minutes=15 * i) for i in range(4)]

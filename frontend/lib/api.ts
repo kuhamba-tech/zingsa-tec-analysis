@@ -622,15 +622,29 @@ function heliosphericObservationStale(data: HeliosphericMonitorResponse | null |
   return Date.now() - Math.max(...stamps) > maxAgeMs;
 }
 
+/** Core wind/IMF/Shue snapshot — keep under the scene budget; context loads separately. */
+const OBSERVATORY_TIMEOUT_MS = 45_000;
+const OBSERVATORY_CONTEXT_TIMEOUT_MS = 25_000;
+
 export const getSunEarthObservatory = (forceRefresh = false) =>
   dedupeGet(`space-weather/sun-earth-observatory${forceRefresh ? ":refresh" : ""}`, () =>
-    get<SunEarthObservatoryResponse>(
+    getWithRetry<SunEarthObservatoryResponse>(
       "/space-weather/sun-earth-observatory",
       {
         _ts: Date.now(),
+        include_context: "false",
         ...(forceRefresh ? { force_refresh: "true" } : {}),
       },
-      HELIO_TIMEOUT_MS,
+      OBSERVATORY_TIMEOUT_MS,
+    ),
+  );
+
+export const getSunEarthObservatoryContext = (forceRefresh = false) =>
+  dedupeGet(`space-weather/sun-earth-observatory/context${forceRefresh ? ":refresh" : ""}`, () =>
+    get<Pick<SunEarthObservatoryResponse, "earth_epic" | "zimbabwe_vtec">>(
+      "/space-weather/sun-earth-observatory/context",
+      forceRefresh ? { force_refresh: "true" } : undefined,
+      OBSERVATORY_CONTEXT_TIMEOUT_MS,
     ),
   );
 

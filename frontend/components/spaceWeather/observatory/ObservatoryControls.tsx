@@ -11,6 +11,7 @@ type Props = {
   onShowMagnetosphereChange: (next: boolean) => void;
   showSolarWind: boolean;
   onShowSolarWindChange: (next: boolean) => void;
+  zoomZimbabwe: boolean;
   onZoomZimbabwe: () => void;
   onFullscreen: () => void;
 };
@@ -24,6 +25,7 @@ export default function ObservatoryControls({
   onShowMagnetosphereChange,
   showSolarWind,
   onShowSolarWindChange,
+  zoomZimbabwe,
   onZoomZimbabwe,
   onFullscreen,
 }: Props) {
@@ -57,7 +59,7 @@ export default function ObservatoryControls({
         Magnetosphere
       </button>
       <button type="button" className={styles.controlBtn} onClick={onZoomZimbabwe}>
-        Zoom to Zimbabwe
+        {zoomZimbabwe ? "Reset view" : "Zoom to Zimbabwe"}
       </button>
       <button type="button" className={styles.controlBtn} onClick={onFullscreen}>
         Fullscreen

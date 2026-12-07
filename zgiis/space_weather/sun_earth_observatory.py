@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import logging
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import datetime, timezone
 from typing import Any
 
@@ -22,6 +24,8 @@ _PDYN_FACTOR = 1.6726e-6
 _CURRENT_MAX_AGE_S = 20 * 60
 _DELAYED_MAX_AGE_S = 45 * 60
 _STALE_MAX_AGE_S = 3 * 3600
+_CORE_CACHE_TTL_S = 30.0
+_CORE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 
 
 def proton_dynamic_pressure_npa(density_cm3: float | None, speed_km_s: float | None) -> float | None:
@@ -135,10 +139,16 @@ def _metric(
     }
 
 
-def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any]:
+def build_sun_earth_observatory(*, force_refresh: bool = False, include_context: bool = False) -> dict[str, Any]:
     """Aggregate live drivers for the News-tab Sun–Earth Observatory."""
+    if not force_refresh and not include_context:
+        cached = _CORE_CACHE.get("data")
+        age = time.time() - float(_CORE_CACHE.get("ts") or 0.0)
+        if isinstance(cached, dict) and age < _CORE_CACHE_TTL_S:
+            return cached
+
     now = datetime.now(timezone.utc)
-    monitor = build_heliospheric_monitor(force_refresh=force_refresh)
+    monitor = build_heliospheric_monitor(force_refresh=force_refresh, include_archive=False)
     wind = monitor.get("solar_wind") or {}
     imf = monitor.get("imf") or {}
     kp = monitor.get("kp") or {}
@@ -186,17 +196,7 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
     except Exception as exc:  # noqa: BLE001
         log.warning("SDO monitor frames unavailable: %s", exc)
 
-    epic = None
-    try:
-        from zgiis.space_weather.epic_earth import latest_epic_earth
-
-        epic = latest_epic_earth(prefer_africa=True, force_refresh=force_refresh)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("EPIC Earth frame unavailable: %s", exc)
-
-    vtec = _try_latest_vtec(now)
-
-    return {
+    payload = {
         "mode": "live" if monitor.get("mode") == "live" else "unavailable",
         "updated_utc": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "disclaimer": (
@@ -234,16 +234,60 @@ def build_sun_earth_observatory(*, force_refresh: bool = False) -> dict[str, Any
             ),
         },
         "sdo_frames": frames,
-        "earth_epic": epic,
-        "zimbabwe_vtec": vtec,
+        **(build_observatory_context(force_refresh=force_refresh) if include_context else {
+            "earth_epic": None,
+            "zimbabwe_vtec": _empty_vtec(now),
+        }),
         "errors": errors,
         "source": monitor.get("source") or "NOAA SWPC · NASA SDO · NASA DSCOVR EPIC",
     }
+    if not include_context:
+        _CORE_CACHE["ts"] = time.time()
+        _CORE_CACHE["data"] = payload
+    return payload
+
+
+def _empty_vtec(now: datetime) -> dict[str, Any]:
+    return _metric(value=None, unit="TECU", time_tag=None, now=now, source="ZINGSA CORS live VTEC")
+
+
+def build_observatory_context(*, force_refresh: bool = False) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    # EPIC / VTEC can stall on upstream or DB locks — bound them so wind/IMF still reach the UI.
+    epic = None
+    vtec = _empty_vtec(now)
+
+    def _fetch_epic() -> Any:
+        from zgiis.space_weather.epic_earth import latest_epic_earth
+
+        return latest_epic_earth(prefer_africa=True, force_refresh=force_refresh)
+
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        epic_future = pool.submit(_fetch_epic)
+        vtec_future = pool.submit(_try_latest_vtec, now)
+        try:
+            epic = epic_future.result(timeout=8)
+        except FuturesTimeout:
+            log.warning("EPIC Earth frame timed out after 8s")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("EPIC Earth frame unavailable: %s", exc)
+        try:
+            vtec = vtec_future.result(timeout=6)
+        except FuturesTimeout:
+            log.warning("Zimbabwe VTEC lookup timed out after 6s")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Zimbabwe VTEC unavailable: %s", exc)
+    finally:
+        # Do not wait on hung upstream calls — return wind/IMF to the UI promptly.
+        pool.shutdown(wait=False, cancel_futures=True)
+
+    return {"earth_epic": epic, "zimbabwe_vtec": vtec}
 
 
 def _try_latest_vtec(now: datetime) -> dict[str, Any]:
     """Best-effort live Zimbabwe mean VTEC — same sources as the dashboard ionosphere card."""
-    empty = _metric(value=None, unit="TECU", time_tag=None, now=now, source="ZINGSA CORS live VTEC")
+    empty = _empty_vtec(now)
     now_tag = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     # 1) Live per-station CORS means (in-memory NTRIP + short DB window) — same as /current.

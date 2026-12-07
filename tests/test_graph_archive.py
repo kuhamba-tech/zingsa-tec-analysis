@@ -143,6 +143,38 @@ class GraphArchiveTests(unittest.TestCase):
             [datetime(2026, 11, 19, 7, 17, tzinfo=timezone.utc)],
         )
 
+    def test_prepare_payload_backfills_gaps_inside_live_window(self) -> None:
+        payload = {
+            "solar_wind": {
+                "times": ["2026-11-19T06:45:00Z", "2026-11-19T07:15:00Z"],
+                "speed": [410.0, 420.0],
+                "density": [4.0, 4.2],
+                "temperature": [80_000.0, 82_000.0],
+                "pressure": [1.1, 1.2],
+            },
+            "imf": {},
+        }
+        gap = datetime(2026, 11, 19, 7, 0, tzinfo=timezone.utc)
+
+        def backfill(stored, *, start, stop, now):
+            self.assertLessEqual(start, gap)
+            self.assertGreater(stop, gap)
+            stored["solar_wind_speed"] = [(gap, 415.0)]
+            stored["solar_wind_density"] = [(gap, 4.1)]
+
+        with (
+            patch("zgiis.space_weather.graph_archive._store_later"),
+            patch("zgiis.space_weather.graph_archive._read_archive", return_value={}),
+            patch("zgiis.space_weather.solar_plasma_archive.fill_plasma_history", side_effect=backfill),
+            patch("zgiis.space_weather.solar_magnetic_archive.fill_imf_history"),
+        ):
+            result = prepare_monitor_payload(payload)
+
+        merged = result["solar_wind"]
+        index = merged["times"].index("2026-11-19T07:00:00Z")
+        self.assertEqual(merged["speed"][index], 415.0)
+        self.assertEqual(merged["density"][index], 4.1)
+
     def test_older_days_are_prepended_and_live_resolution_stays(self) -> None:
         live_time = datetime(2026, 10, 27, 12, 0, tzinfo=timezone.utc)
         older_time = live_time - timedelta(days=2)

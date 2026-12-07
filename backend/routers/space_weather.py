@@ -1139,15 +1139,27 @@ def heliospheric_monitor(
 @router.get("/sun-earth-observatory", response_model=None)
 def sun_earth_observatory(
     force_refresh: bool = Query(False),
+    # EPIC/VTEC are slow — default off so the 3D scene gets wind/IMF quickly.
+    include_context: bool = Query(False),
     _=Depends(require_api_key),
 ):
     """Live Sun–Earth Observatory snapshot for Space Weather News (Phase 1)."""
     from zgiis.space_weather.sun_earth_observatory import build_sun_earth_observatory
 
     try:
-        return build_sun_earth_observatory(force_refresh=force_refresh)
+        return build_sun_earth_observatory(force_refresh=force_refresh, include_context=include_context)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Sun–Earth observatory snapshot failed: {exc}") from exc
+
+
+@router.get("/sun-earth-observatory/context", response_model=None)
+def sun_earth_observatory_context(
+    force_refresh: bool = Query(False),
+    _=Depends(require_api_key),
+):
+    from zgiis.space_weather.sun_earth_observatory import build_observatory_context
+
+    return build_observatory_context(force_refresh=force_refresh)
 
 
 @router.get("/radio-blackout", response_model=None)

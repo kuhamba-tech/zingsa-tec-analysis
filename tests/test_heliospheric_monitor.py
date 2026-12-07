@@ -5,7 +5,9 @@ import unittest
 from unittest.mock import patch
 
 from zgiis.space_weather.heliospheric_monitor import (
+    _CACHE,
     _soft_fetch,
+    build_heliospheric_monitor,
     parse_dst_series,
     parse_imf_series,
     parse_kp_forecast_series,
@@ -16,6 +18,29 @@ from zgiis.space_weather.heliospheric_monitor import (
 
 
 class HeliosphericMonitorParseTests(unittest.TestCase):
+    def test_stale_monitor_serves_cached_data_without_blocking_refresh(self):
+        cached = {
+            "mode": "live",
+            "solar_wind": {
+                "times": ["2026-12-06T00:00:00Z"],
+                "speed": [400.0],
+                "density": [4.0],
+                "temperature": [80_000.0],
+            },
+            "imf": {"times": ["2026-12-06T00:00:00Z"], "bz": [-2.0]},
+        }
+        with (
+            patch.dict(_CACHE, {"heliospheric_monitor": {"ts": 0.0, "data": cached}}, clear=True),
+            patch("zgiis.space_weather.heliospheric_monitor.time.time", return_value=10_000_000.0),
+            patch("zgiis.space_weather.heliospheric_monitor._start_background_refresh") as refresh,
+            patch("zgiis.space_weather.heliospheric_monitor._build_payload_from_sources") as rebuild,
+        ):
+            result = build_heliospheric_monitor()
+
+        self.assertIs(result, cached)
+        refresh.assert_called_once_with("heliospheric_monitor", cached)
+        rebuild.assert_not_called()
+
     def test_feed_timeout_uses_recent_last_successful_response(self):
         cached = b'{"cached_at":"2026-11-13T10:00:00+00:00","payload":[{"time_tag":"2026-11-13T10:00:00Z"}]}'
         with (

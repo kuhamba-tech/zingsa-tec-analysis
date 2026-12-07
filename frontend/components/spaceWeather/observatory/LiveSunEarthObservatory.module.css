@@ -230,6 +230,64 @@
 .qualityModelled { border-color: #a78bfa; color: #c4b5fd; }
 .qualityEducational { border-color: #94a3b8; color: #cbd5e1; }
 
+.viewOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.viewOptions button[aria-pressed="true"] {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+.illustrationViewport {
+  min-height: 360px;
+  height: clamp(360px, 52vw, 560px);
+}
+
+.illustrationBanner {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.55rem;
+  z-index: 2;
+  display: grid;
+  gap: 0.1rem;
+  max-width: min(70%, 18rem);
+  padding: 0.35rem 0.55rem;
+  border: 1px solid rgba(180, 207, 239, 0.45);
+  border-radius: 0.45rem;
+  background: rgba(3, 9, 22, 0.9);
+  color: #e2e8f0;
+  pointer-events: none;
+}
+
+.illustrationBanner strong {
+  color: #f8fafc;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.illustrationBanner span {
+  font-size: 0.68rem;
+  color: rgba(226, 232, 240, 0.78);
+}
+
+.feedBanner {
+  position: absolute;
+  inset: auto 0.55rem 0.55rem;
+  z-index: 3;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  border-radius: 0.4rem;
+  background: rgba(15, 23, 42, 0.88);
+  color: #fde68a;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
 .viewport {
   position: relative;
   width: 100%;
@@ -291,6 +349,11 @@
   font-size: 0.76rem;
 }
 
+.sceneNarrative.illustrationNarrative {
+  top: auto;
+  bottom: 0.65rem;
+}
+
 .phaseControls {
   position: absolute;
   inset: auto 0.55rem 0.65rem;
@@ -304,6 +367,33 @@
 
 .phaseControls button {
   pointer-events: auto;
+}
+
+.sceneCallout {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  display: grid;
+  gap: 0.12rem;
+  min-width: max-content;
+  padding: 0.34rem 0.55rem;
+  border: 1px solid rgb(180 207 239 / 55%);
+  border-radius: 0.45rem;
+  background: rgb(3 9 22 / 92%);
+  color: #d0e0f7;
+  font-size: 0.68rem;
+  line-height: 1.18;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sceneCallout[hidden] {
+  display: none;
+}
+
+.sceneCallout strong {
+  color: #f8fafc;
+  font-size: 0.76rem;
 }
 
 .waveBtn {

@@ -138,6 +138,25 @@ interface Props {
   ySuggestedMax?: number;
 }
 
+function epochGapPoints(
+  values: (number | null)[],
+  xValues: (number | null)[],
+  maxGapMs: number,
+) {
+  const points: { x: number; y: number | null }[] = [];
+  let previousX: number | null = null;
+  values.forEach((value, index) => {
+    const x = xValues[index];
+    if (x == null || !Number.isFinite(x) || value == null || !Number.isFinite(value)) return;
+    if (previousX != null && x - previousX > maxGapMs) {
+      points.push({ x: previousX + (x - previousX) / 2, y: null });
+    }
+    points.push({ x, y: value });
+    previousX = x;
+  });
+  return points;
+}
+
 function DatasetToggleLegend({
   datasets,
   visible,
@@ -641,9 +660,12 @@ export default function LineChart({
                 }
               }
             }
+            const maxGapMs = useNumericX && typeof ds.spanGaps === "number" ? ds.spanGaps : null;
             return {
             label: ds.label,
-            data: useNumericX
+            data: useNumericX && maxGapMs != null
+              ? epochGapPoints(ds.data, drawXValues!, maxGapMs)
+              : useNumericX
               ? ds.data.map((v, idx) => ({ x: drawXValues![idx], y: v })).filter(point => !ds.omitMissingPoints || point.y != null)
               : ds.data,
             hidden: !(visible[i] ?? true),
@@ -673,7 +695,7 @@ export default function LineChart({
                       : budget.pointRadius,
             pointHoverRadius: compact ? 5 : 4,
             tension: ds.tension ?? (preserveSamples ? 0 : budget.tension),
-            spanGaps: ds.spanGaps ?? true,
+            spanGaps: maxGapMs != null ? false : (ds.spanGaps ?? true),
             yAxisID: ds.yAxisId ?? "y",
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             meta: ds.meta as any,

@@ -88,14 +88,9 @@ Get-Process node -ErrorAction SilentlyContinue | ForEach-Object {
 }
 Start-Sleep -Milliseconds 500
 
-# Turbopack dev + `next build` concurrently corrupts `.next` (broken routes.d.ts,
-# blank main content with sidebar still visible). Wipe the whole cache every restart.
+# Development and production use separate Next.js output directories, so dev
+# can retain its compiled route cache without racing `next build`.
 $frontendDir = Join-Path $projectRoot "frontend"
-$nextDir = Join-Path $frontendDir ".next"
-if (Test-Path $nextDir) {
-    Write-Host "Clearing stale Next.js cache ($nextDir)..."
-    Remove-Item -Recurse -Force $nextDir -ErrorAction SilentlyContinue
-}
 
 Write-Host "Starting frontend (next dev --webpack) on port $FrontendPort..."
 Write-Host ""
@@ -106,4 +101,4 @@ Write-Host "  - If pages show a blank main area, press Ctrl+C and run this scrip
 Write-Host "  - Alternative: cd frontend && npm run build && npm run preview"
 Write-Host ""
 Set-Location $frontendDir
-& npm.cmd run dev -- --port $FrontendPort --webpack
+& npm.cmd run dev -- --port $FrontendPort

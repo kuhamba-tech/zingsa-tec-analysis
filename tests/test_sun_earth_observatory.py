@@ -76,6 +76,19 @@ def test_observatory_snapshot_disables_magnetopause_when_wind_missing():
     assert payload["sdo_frames"] == []
 
 
+def test_observatory_metrics_skip_chart_history_and_context():
+    module = "zgiis.space_weather.sun_earth_observatory"
+    with (
+        patch(f"{module}.build_heliospheric_monitor", return_value={"mode": "unavailable"}) as monitor,
+        patch(f"{module}.build_observatory_context") as context,
+    ):
+        payload = build_sun_earth_observatory(include_context=False)
+
+    monitor.assert_called_once_with(force_refresh=False, include_archive=False)
+    context.assert_not_called()
+    assert payload["sdo_frames"]
+
+
 def test_observatory_zimbabwe_vtec_uses_live_cors_mean():
     empty = {
         "mode": "unavailable",

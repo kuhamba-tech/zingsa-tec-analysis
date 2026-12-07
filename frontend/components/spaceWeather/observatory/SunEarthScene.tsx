@@ -1,21 +1,25 @@
 "use client";
 
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
-import { Line, OrbitControls, Stars } from "@react-three/drei";
-import { Component, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Billboard, Line, OrbitControls, Stars } from "@react-three/drei";
+import { Component, Suspense, useEffect, useMemo, useRef, type ComponentRef, type ReactNode } from "react";
 import * as THREE from "three";
 import type { SunEarthObservatoryResponse } from "@/lib/types";
-
-const NASA_PROXY = (url: string) =>
-  `/api/nasa-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
+import styles from "./LiveSunEarthObservatory.module.css";
 
 const SDO_PROXY = (url: string) =>
   `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
 
 /** Scene units: 1 unit ≈ 1 R_E around Earth; Sun is educationally enlarged and closer. */
-const EARTH_X = 5.6;
-const SUN_X = -6.4;
-const EARTH_R = 0.72;
+const EARTH_X = 5;
+const SUN_X = -6.8;
+const EARTH_R = 0.98;
+const EARTH_ROTATION = -Math.PI * 0.62;
+const SUN_R = 2.35;
+const OVERVIEW_X = 1;
+const OVERVIEW_DISTANCE = 15;
+/** Pull back slightly so Sun, wind lanes, Earth and magnetosphere match the reference diagram. */
+const ILLUSTRATION_DISTANCE = 17.5;
 
 type SceneProps = {
   data: SunEarthObservatoryResponse | null;
@@ -26,12 +30,24 @@ type SceneProps = {
   showSolarWind: boolean;
   /** Educational substorm phase index: 0 Growth, 1 Onset, 2 Expansion, 3 Recovery. */
   substormPhase?: number | null;
+  /** Locked Sun→Earth overview matching the reference diagram labels. */
+  illustrationLayout?: boolean;
   zoomZimbabwe: boolean;
   particleBudget: number;
   isMobile?: boolean;
   sceneActive?: boolean;
   compactTextures?: boolean;
 };
+
+/** GOES long-band flux → educational flare intensity for the Sun burst. */
+function flareIntensity(fluxWm2: number | null | undefined): number {
+  if (fluxWm2 == null || !Number.isFinite(fluxWm2) || fluxWm2 <= 0) return 0.35;
+  if (fluxWm2 >= 1e-4) return 1.35; // X
+  if (fluxWm2 >= 1e-5) return 1.05; // M
+  if (fluxWm2 >= 1e-6) return 0.75; // C
+  if (fluxWm2 >= 1e-7) return 0.5; // B
+  return 0.35;
+}
 
 type SubstormVisual = {
   standoffRe: number;
@@ -69,7 +85,7 @@ function latLonToVector3(lat: number, lon: number, radius: number) {
     -radius * Math.sin(phi) * Math.cos(theta),
     radius * Math.cos(phi),
     radius * Math.sin(phi) * Math.sin(theta),
-  );
+  ).applyAxisAngle(new THREE.Vector3(0, 1, 0), EARTH_ROTATION);
 }
 
 /** Shue (1998) radial distance in R_E for polar angle θ from the Sun–Earth line. */
@@ -95,107 +111,180 @@ class TextureErrorBoundary extends Component<
   }
 }
 
-function SunSphere({ url, detail }: { url: string; detail: number }) {
-  const texture = useLoader(THREE.TextureLoader, SDO_PROXY(url));
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return (
-    <mesh position={[SUN_X, 0, 0]}>
-      <sphereGeometry args={[1.55, detail, detail]} />
-      <meshBasicMaterial map={texture} />
-    </mesh>
-  );
-}
+function SunDisc({ url, detail }: { url: string; detail: number }) {
+  const source = useLoader(THREE.TextureLoader, SDO_PROXY(url));
+  const texture = useMemo(() => {
+    const disk = source.clone();
+    disk.colorSpace = THREE.SRGBColorSpace;
+    disk.repeat.setScalar(0.84);
+    disk.offset.setScalar(0.08);
+    return disk;
+  }, [source]);
+  useEffect(() => () => texture.dispose(), [texture]);
 
-function SunFallback({ detail = 48 }: { detail?: number }) {
   return (
-    <mesh position={[SUN_X, 0, 0]}>
-      <sphereGeometry args={[1.55, detail, detail]} />
-      <meshBasicMaterial color="#f59e0b" />
-    </mesh>
-  );
-}
-
-function EpicEarthDisc({ url, detail }: { url: string; detail: number }) {
-  const texture = useLoader(THREE.TextureLoader, NASA_PROXY(url));
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return (
-    <mesh position={[-EARTH_R * 1.02, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
-      <circleGeometry args={[EARTH_R * 1.01, detail]} />
+    <mesh>
+      <circleGeometry args={[SUN_R, detail]} />
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
 }
 
-function EarthSphere({
-  zoomZimbabwe,
-  epicUrl,
-  detail,
-}: {
-  zoomZimbabwe: boolean;
-  epicUrl?: string | null;
-  detail: number;
-}) {
-  const { camera } = useThree();
-  const zimbabwe = useMemo(() => latLonToVector3(-19.0, 29.5, EARTH_R * 1.03), []);
-
-  useEffect(() => {
-    if (!zoomZimbabwe) return;
-    const target = zimbabwe.clone().add(new THREE.Vector3(EARTH_X, 0, 0));
-    camera.position.set(target.x + 1.4, target.y + 0.55, target.z + 1.8);
-    camera.lookAt(target);
-  }, [zoomZimbabwe, camera, zimbabwe]);
-
-  const earthRef = useRef<THREE.Mesh>(null);
-  useFrame((_, delta) => {
-    if (!epicUrl && earthRef.current) earthRef.current.rotation.y += delta * 0.045;
-  });
-
-  const shell = Math.max(16, Math.round(detail / 2));
+function SunFallback({ detail }: { detail: number }) {
   return (
-    <group position={[EARTH_X, 0, 0]}>
-      <mesh ref={earthRef} rotation={[0, Math.PI * 0.72, 0]}>
-        <sphereGeometry args={[EARTH_R, detail, detail]} />
-        <meshStandardMaterial color="#1d4ed8" roughness={0.88} metalness={0.03} />
-      </mesh>
-      <mesh>
-        <sphereGeometry args={[EARTH_R * 1.04, shell, shell]} />
-        <meshBasicMaterial color="#7dd3fc" transparent opacity={0.1} side={THREE.BackSide} />
-      </mesh>
-      {epicUrl ? (
-        <Suspense fallback={null}>
-          <TextureErrorBoundary fallback={null}>
-            <EpicEarthDisc url={epicUrl} detail={detail} />
-          </TextureErrorBoundary>
-        </Suspense>
-      ) : (
-        <mesh rotation={[0, Math.PI / 2, 0]} position={[EARTH_R * 0.08, 0, 0]}>
-          <sphereGeometry args={[EARTH_R * 1.01, shell, shell, 0, Math.PI]} />
-          <meshBasicMaterial color="#020617" transparent opacity={0.32} side={THREE.DoubleSide} />
-        </mesh>
-      )}
-      <mesh position={zimbabwe}>
-        <sphereGeometry args={[0.035, 12, 12]} />
-        <meshBasicMaterial color="#fbbf24" />
-      </mesh>
-    </group>
+    <mesh>
+      <circleGeometry args={[SUN_R, detail]} />
+      <meshBasicMaterial color="#f59e0b" />
+    </mesh>
   );
 }
 
-function EarthFallback({ zoomZimbabwe }: { zoomZimbabwe: boolean }) {
-  const zimbabwe = useMemo(() => latLonToVector3(-19.0, 29.5, EARTH_R * 1.03), []);
-  const { camera } = useThree();
-  useEffect(() => {
-    if (!zoomZimbabwe) return;
-    const target = zimbabwe.clone().add(new THREE.Vector3(EARTH_X, 0, 0));
-    camera.position.set(target.x + 1.4, target.y + 0.55, target.z + 1.8);
-    camera.lookAt(target);
-  }, [zoomZimbabwe, camera, zimbabwe]);
+function SunCorona() {
   return (
-    <group position={[EARTH_X, 0, 0]}>
+    <mesh position={[0, 0, -0.06]}>
+      <planeGeometry args={[SUN_R * 3.5, SUN_R * 3.5]} />
+      <shaderMaterial
+        transparent
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+        vertexShader={`
+          varying vec2 diskUv;
+          void main() {
+            diskUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `}
+        fragmentShader={`
+          varying vec2 diskUv;
+          void main() {
+            vec2 offset = diskUv - 0.5;
+            float radius = length(offset) * 3.5;
+            float angle = atan(offset.y, offset.x);
+            float rays = 0.85 + 0.15 * sin(angle * 9.0) + 0.12 * cos(angle * 17.0);
+            float glow = exp(-max(0.0, radius - 0.97) * 6.5) * rays;
+            glow *= 1.0 - smoothstep(1.35, 1.7, radius);
+            gl_FragColor = vec4(mix(vec3(1.0, 0.18, 0.015), vec3(1.0, 0.68, 0.1), glow), glow * 0.72);
+          }
+        `}
+      />
+    </mesh>
+  );
+}
+
+/** Bright limb eruption — strength follows live GOES X-ray flux. */
+function SolarFlareBurst({
+  intensity,
+  playing,
+  reducedMotion,
+}: {
+  intensity: number;
+  playing: boolean;
+  reducedMotion: boolean;
+}) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    if (!ref.current || !playing || reducedMotion) return;
+    const pulse = 0.72 + Math.sin(performance.now() * 0.005) * 0.18;
+    (ref.current.material as THREE.MeshBasicMaterial).opacity = Math.min(1, intensity * pulse * 0.55);
+    ref.current.scale.setScalar(0.85 + intensity * 0.35 * pulse);
+  });
+  return (
+    <mesh ref={ref} position={[SUN_R * 0.62, SUN_R * 0.48, 0.12]}>
+      <sphereGeometry args={[0.28, 16, 16]} />
+      <meshBasicMaterial
+        color="#fff4c8"
+        transparent
+        opacity={0.55}
+        depthWrite={false}
+        blending={THREE.AdditiveBlending}
+      />
+    </mesh>
+  );
+}
+
+function EarthSurface({ detail }: { detail: number }) {
+  const texture = useLoader(THREE.TextureLoader, "/images/blue-marble-observatory.webp");
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return (
+    <mesh rotation={[0, EARTH_ROTATION, 0]}>
+      <sphereGeometry args={[EARTH_R, detail, detail]} />
+      <meshStandardMaterial map={texture} roughness={0.9} />
+    </mesh>
+  );
+}
+
+function EarthSphere({ detail, illustration }: { detail: number; illustration?: boolean }) {
+  const zimbabwe = useMemo(() => latLonToVector3(-19, 29.5, EARTH_R * 1.025), []);
+  const scale = illustration ? 1.22 : 1;
+  const fallback = (
+    <mesh>
+      <sphereGeometry args={[EARTH_R, detail, detail]} />
+      <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
+    </mesh>
+  );
+  return (
+    <group position={[EARTH_X, 0, 0]} scale={scale}>
+      <Suspense fallback={fallback}>
+        <TextureErrorBoundary fallback={fallback}>
+          <EarthSurface detail={detail} />
+        </TextureErrorBoundary>
+      </Suspense>
       <mesh>
-        <sphereGeometry args={[EARTH_R, 48, 48]} />
-        <meshStandardMaterial color="#1d4ed8" roughness={0.9} />
+        <sphereGeometry args={[EARTH_R * 1.115, detail, detail]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          vertexShader={`
+            varying vec3 viewNormal;
+            varying vec3 viewDirection;
+            void main() {
+              vec4 eye = modelViewMatrix * vec4(position, 1.0);
+              viewNormal = normalize(normalMatrix * normal);
+              viewDirection = normalize(-eye.xyz);
+              gl_Position = projectionMatrix * eye;
+            }
+          `}
+          fragmentShader={`
+            varying vec3 viewNormal;
+            varying vec3 viewDirection;
+            void main() {
+              float facing = max(0.0, dot(normalize(viewNormal), normalize(viewDirection)));
+              float rim = pow(1.0 - facing, 2.2) * smoothstep(0.0, 0.27, facing);
+              gl_FragColor = vec4(0.04, 0.61, 1.0, rim * 1.55);
+            }
+          `}
+        />
       </mesh>
+      {illustration && (
+        <mesh>
+          <sphereGeometry args={[EARTH_R * 1.22, detail, detail]} />
+          <shaderMaterial
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            vertexShader={`
+              varying vec3 viewNormal;
+              varying vec3 viewDirection;
+              void main() {
+                vec4 eye = modelViewMatrix * vec4(position, 1.0);
+                viewNormal = normalize(normalMatrix * normal);
+                viewDirection = normalize(-eye.xyz);
+                gl_Position = projectionMatrix * eye;
+              }
+            `}
+            fragmentShader={`
+              varying vec3 viewNormal;
+              varying vec3 viewDirection;
+              void main() {
+                float facing = max(0.0, dot(normalize(viewNormal), normalize(viewDirection)));
+                float rim = pow(1.0 - facing, 1.6) * smoothstep(0.0, 0.4, facing);
+                gl_FragColor = vec4(0.78, 0.28, 0.95, rim * 0.85);
+              }
+            `}
+          />
+        </mesh>
+      )}
       <mesh position={zimbabwe}>
         <sphereGeometry args={[0.035, 12, 12]} />
         <meshBasicMaterial color="#fbbf24" />
@@ -269,7 +358,7 @@ function SolarWindParticles({
       </bufferGeometry>
       <pointsMaterial
         size={0.055}
-        color="#f8fafc"
+        color="#ffc367"
         transparent
         opacity={0.85}
         sizeAttenuation
@@ -282,139 +371,101 @@ function SolarWindParticles({
 /** Scene units per Earth radius for the magnetosphere drawing. */
 const RE = 0.2;
 
-function shuePoint(theta: number, phi: number, r0: number, alpha: number) {
-  const r = shueRadiusRe(theta, r0, alpha) * RE;
-  return new THREE.Vector3(
-    EARTH_X - r * Math.cos(theta),
-    r * Math.sin(theta) * Math.cos(phi),
-    r * Math.sin(theta) * Math.sin(phi),
+function GlowingLine({
+  points,
+  color,
+  opacity = 0.8,
+}: {
+  points: THREE.Vector3[];
+  color: string;
+  opacity?: number;
+}) {
+  return (
+    <>
+      <Line points={points} color={color} transparent opacity={opacity * 0.16}
+        lineWidth={5} depthWrite={false} blending={THREE.AdditiveBlending} />
+      <Line points={points} color={color} transparent opacity={opacity}
+        lineWidth={1.35} depthWrite={false} />
+    </>
   );
 }
 
-/**
- * Light magnetopause silhouette (image-1 shield kept as a mask only).
- * A few Shue outline curves — not a dense triangulated wireframe dome.
- */
-function MagnetopauseShieldMask({
-  standoffRe,
-  alpha,
-  southward,
-}: {
+function SolarWindStreams({ standoffRe }: { standoffRe: number | null }) {
+  const streams = useMemo(() => {
+    const nose = EARTH_X - THREE.MathUtils.clamp((standoffRe ?? 10) * RE, 1.65, 2.6);
+    return [-1, -0.55, -0.19, 0.19, 0.55, 1].map((lane) => {
+      const side = Math.sign(lane);
+      const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(SUN_X + SUN_R * 0.85, lane * 0.68, 0.08),
+        new THREE.Vector3(-2.4, lane * 0.72, 0.08),
+        new THREE.Vector3(nose - 0.65, lane * 1.05, 0.08),
+        new THREE.Vector3(nose + Math.abs(lane) * 0.9 - 0.3, side * (0.35 + Math.abs(lane) * 1.8), 0.08),
+      );
+      const tip = curve.getPoint(0.72);
+      const tangent = curve.getTangent(0.72);
+      const wing = new THREE.Vector3(-tangent.y, tangent.x, 0);
+      const base = tip.clone().addScaledVector(tangent, -0.29);
+      return {
+        points: curve.getPoints(32),
+        arrow: [base.clone().addScaledVector(wing, 0.105), tip, base.addScaledVector(wing, -0.105)],
+      };
+    });
+  }, [standoffRe]);
+
+  return streams.map(({ points, arrow }, index) => (
+    <group key={index}>
+      <GlowingLine points={points} color="#ff9c2f" opacity={0.62} />
+      <GlowingLine points={arrow} color="#ffd26d" />
+    </group>
+  ));
+}
+
+function MagnetopauseArc({ standoffRe, alpha, southward }: {
   standoffRe: number;
   alpha: number;
   southward: boolean;
 }) {
-  const outlines = useMemo(() => {
-    const curves: THREE.Vector3[][] = [];
-    // Noon–midnight meridian outline (main shield silhouette).
-    const meridian: THREE.Vector3[] = [];
-    for (let i = 0; i <= 48; i++) {
-      const theta = (i / 48) * Math.PI * 0.95;
-      meridian.push(shuePoint(theta, 0, standoffRe, alpha));
-    }
-    for (let i = 48; i >= 0; i--) {
-      const theta = (i / 48) * Math.PI * 0.95;
-      meridian.push(shuePoint(theta, Math.PI, standoffRe, alpha));
-    }
-    curves.push(meridian);
-    // Two soft latitude belts to suggest a 3D boundary without a grid fill.
-    for (const phi of [Math.PI * 0.35, -Math.PI * 0.35]) {
-      const belt: THREE.Vector3[] = [];
-      for (let i = 0; i <= 36; i++) {
-        const theta = (i / 36) * Math.PI * 0.88;
-        belt.push(shuePoint(theta, phi, standoffRe, alpha));
-      }
-      curves.push(belt);
-    }
-    return curves;
-  }, [standoffRe, alpha]);
+  const points = useMemo(() => Array.from({ length: 65 }, (_, index) => {
+    const theta = (index / 64 - 0.5) * Math.PI * 0.96;
+    const r = shueRadiusRe(theta, THREE.MathUtils.clamp(standoffRe, 8, 13), alpha) * RE;
+    return new THREE.Vector3(EARTH_X - r * Math.cos(theta), r * Math.sin(theta), 0);
+  }), [standoffRe, alpha]);
 
-  const color = southward ? "#fb7185" : "#7dd3fc";
-  return (
-    <group>
-      {outlines.map((pts, index) => (
-        <Line
-          key={index}
-          points={pts}
-          color={color}
-          transparent
-          opacity={index === 0 ? 0.55 : 0.28}
-          lineWidth={index === 0 ? 1.5 : 1}
-        />
-      ))}
-    </group>
-  );
+  return <GlowingLine points={points} color={southward ? "#f080ff" : "#c05cff"} />;
 }
 
-/**
- * Image-2 / video-style magnetosphere: nested noon-midnight field lines that
- * form a compressed dayside shield and a long magnetotail (Shue-shaped).
- */
 function MagneticFieldLines({
   standoffRe,
-  alpha,
   southward,
   lineCount,
-  tailStretch = 1,
+  tailStretch,
 }: {
   standoffRe: number;
-  alpha: number;
   southward: boolean;
   lineCount: number;
-  tailStretch?: number;
+  tailStretch: number;
 }) {
   const lines = useMemo(() => {
-    const out: THREE.Vector3[][] = [];
-    const n = Math.max(5, lineCount);
-    const fractions = Array.from({ length: n }, (_, i) => 0.28 + (i / Math.max(1, n - 1)) * 0.68);
-    const yawSet = n >= 5 ? [0, 0.24, -0.24] : [0, 0.18];
-    const thetaMax = Math.PI * (0.9 + Math.min(0.08, (tailStretch - 1) * 0.06));
+    const dayside = THREE.MathUtils.clamp(standoffRe * RE, 1.6, 2.6);
+    const tail = 4.95 + Math.min(1.35, (tailStretch - 1) * 1.15);
+    return Array.from({ length: lineCount }, (_, index) => {
+      const fraction = index / (lineCount - 1);
+      const width = 0.84 + fraction * (dayside - 0.89);
+      const height = 0.72 + fraction * 1.82;
+      const extension = (1.24 + fraction * (tail - 1.24)) - width;
+      return Array.from({ length: 81 }, (_, point) => {
+        const angle = point / 80 * Math.PI * 2;
+        const c = Math.cos(angle);
+        const x = width * c + extension * ((1 + c) / 2) ** 2;
+        return new THREE.Vector3(EARTH_X + x, height * Math.sin(angle), -0.08);
+      });
+    });
+  }, [lineCount, standoffRe, tailStretch]);
 
-    for (const yaw of yawSet) {
-      for (const frac of fractions) {
-        const curve: THREE.Vector3[] = [];
-        for (let i = 0; i <= 56; i++) {
-          const theta = (i / 56) * thetaMax;
-          const r = shueRadiusRe(theta, standoffRe, alpha) * RE * frac;
-          const stretch = theta > Math.PI * 0.45
-            ? 1 + (theta - Math.PI * 0.45) * 1.1 * tailStretch * (southward ? 1.25 : 1)
-            : 1;
-          const rr = r * stretch;
-          const x = -rr * Math.cos(theta);
-          const y = rr * Math.sin(theta);
-          curve.push(new THREE.Vector3(EARTH_X + x * Math.cos(yaw), y, x * Math.sin(yaw)));
-        }
-        for (let i = 56; i >= 0; i--) {
-          const theta = (i / 56) * thetaMax;
-          const r = shueRadiusRe(theta, standoffRe, alpha) * RE * frac;
-          const stretch = theta > Math.PI * 0.45
-            ? 1 + (theta - Math.PI * 0.45) * 1.1 * tailStretch * (southward ? 1.25 : 1)
-            : 1;
-          const rr = r * stretch;
-          const x = -rr * Math.cos(theta);
-          const y = -rr * Math.sin(theta);
-          curve.push(new THREE.Vector3(EARTH_X + x * Math.cos(yaw), y, x * Math.sin(yaw)));
-        }
-        out.push(curve);
-      }
-    }
-    return out;
-  }, [lineCount, southward, standoffRe, alpha, tailStretch]);
-
-  return (
-    <group>
-      {lines.map((pts, index) => (
-        <Line
-          key={index}
-          points={pts}
-          color="#f8fafc"
-          transparent
-          opacity={0.8}
-          lineWidth={1.15}
-        />
-      ))}
-    </group>
-  );
+  return lines.map((points, index) => (
+    <GlowingLine key={index} points={points}
+      color={southward ? "#668cff" : "#309dff"} opacity={0.58 + index / lines.length * 0.26} />
+  ));
 }
 
 function AuroralOvals({
@@ -443,22 +494,13 @@ function AuroralOvals({
   const tube = Math.min(0.055, (southward ? 0.04 : 0.025) * Math.max(0.85, boost));
   return (
     <group position={[EARTH_X, 0, 0]}>
-      {/* Rainbow-ish polar rings like the reference “out in space” panel. */}
-      <mesh ref={north} rotation={[Math.PI / 2.2, 0, 0]} position={[0, EARTH_R * 0.62, 0]}>
-        <torusGeometry args={[EARTH_R * 0.28, tube, 8, 40]} />
+      <mesh ref={north} rotation={[Math.PI / 2, 0, 0]} position={[0, EARTH_R * 0.8, 0]}>
+        <torusGeometry args={[EARTH_R * 0.64, tube, 8, 40]} />
         <meshBasicMaterial color="#4ade80" transparent opacity={0.75} depthWrite={false} />
       </mesh>
-      <mesh rotation={[Math.PI / 2.2, 0, 0]} position={[0, EARTH_R * 0.58, 0]}>
-        <torusGeometry args={[EARTH_R * 0.22, tube * 0.7, 8, 32]} />
-        <meshBasicMaterial color="#fbbf24" transparent opacity={0.45} depthWrite={false} />
-      </mesh>
-      <mesh ref={southOval} rotation={[Math.PI / 1.85, 0, 0]} position={[0, -EARTH_R * 0.62, 0]}>
-        <torusGeometry args={[EARTH_R * 0.27, tube, 8, 40]} />
-        <meshBasicMaterial color="#f87171" transparent opacity={0.7} depthWrite={false} />
-      </mesh>
-      <mesh rotation={[Math.PI / 1.85, 0, 0]} position={[0, -EARTH_R * 0.58, 0]}>
-        <torusGeometry args={[EARTH_R * 0.2, tube * 0.7, 8, 32]} />
-        <meshBasicMaterial color="#c084fc" transparent opacity={0.4} depthWrite={false} />
+      <mesh ref={southOval} rotation={[Math.PI / 2, 0, 0]} position={[0, -EARTH_R * 0.8, 0]}>
+        <torusGeometry args={[EARTH_R * 0.64, tube, 8, 40]} />
+        <meshBasicMaterial color="#4ade80" transparent opacity={0.7} depthWrite={false} />
       </mesh>
     </group>
   );
@@ -482,7 +524,7 @@ function PlasmaSheet({
       0.16 + Math.sin(performance.now() * 0.0035) * 0.07;
   });
   if (!active) return null;
-  const length = 3.6 * stretch;
+  const length = 2.9 + Math.min(1.8, (stretch - 1) * 1.6);
   return (
     <mesh
       ref={ref}
@@ -527,14 +569,11 @@ function Magnetosphere({
   const stretch = illustrated?.tailStretch ?? 1;
   return (
     <group>
-      {/* Image-1 shield kept only as a light outline mask. */}
-      <MagnetopauseShieldMask standoffRe={r0} alpha={flaring} southward={southward} />
-      {/* Image-2 / video primary representation: field lines. */}
+      <MagnetopauseArc standoffRe={r0} alpha={flaring} southward={southward} />
       <MagneticFieldLines
         standoffRe={r0}
-        alpha={flaring}
         southward={southward}
-        lineCount={isMobile ? 4 : 6}
+        lineCount={isMobile ? 5 : 8}
         tailStretch={stretch}
       />
       <AuroralOvals
@@ -553,7 +592,80 @@ function Magnetosphere({
   );
 }
 
+function SceneLabel({ name, caption, position, anchor }: {
+  name: string;
+  caption: string;
+  position: [number, number, number];
+  anchor: [number, number, number];
+}) {
+  const { gl, invalidate } = useThree();
+  const label = useRef<HTMLSpanElement>(null);
+  const projected = useMemo(() => new THREE.Vector3(), []);
+  const leader = useMemo(() => [new THREE.Vector3(...position), new THREE.Vector3(...anchor)], [position, anchor]);
+
+  useEffect(() => {
+    const container = gl.domElement.parentElement;
+    if (!container) return;
+    const callout = document.createElement("span");
+    const title = document.createElement("strong");
+    const description = document.createElement("span");
+    callout.className = styles.sceneCallout;
+    callout.hidden = true;
+    title.textContent = name;
+    description.textContent = caption;
+    callout.append(title, description);
+    container.append(callout);
+    label.current = callout;
+    invalidate();
+    return () => {
+      label.current = null;
+      callout.remove();
+    };
+  }, [caption, gl, invalidate, name]);
+
+  useFrame(({ camera, size }) => {
+    if (!label.current) return;
+    projected.copy(leader[0]).project(camera);
+    label.current.hidden = projected.z < -1 || projected.z > 1
+      || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1;
+    const x = Math.round((projected.x + 1) * size.width / 2);
+    const y = Math.round((1 - projected.y) * size.height / 2);
+    label.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  });
+
+  return <Line points={leader} color="#b8c9df" lineWidth={1} transparent opacity={0.72} depthWrite={false} />;
+}
+
 function SceneBody(props: SceneProps) {
+  const { camera, size, invalidate } = useThree();
+  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const aspect = size.width / Math.max(1, size.height);
+  const illustration = Boolean(props.illustrationLayout);
+  const overviewDistance = illustration ? ILLUSTRATION_DISTANCE : OVERVIEW_DISTANCE;
+  useEffect(() => {
+    if (!(camera instanceof THREE.PerspectiveCamera) || aspect <= 0) return;
+    const fit = THREE.MathUtils.radToDeg(
+      2 * Math.atan((illustration ? 9.5 : 11) / (overviewDistance * Math.max(0.55, aspect))),
+    );
+    camera.fov = Math.max(illustration ? 38 : 32, fit);
+    camera.updateProjectionMatrix();
+    invalidate();
+  }, [aspect, camera, illustration, invalidate, overviewDistance]);
+
+  useEffect(() => {
+    if (!controls.current) return;
+    if (props.zoomZimbabwe && !illustration) {
+      const marker = latLonToVector3(-19, 29.5, EARTH_R * 1.025);
+      controls.current.target.set(EARTH_X + marker.x, marker.y, marker.z);
+      camera.position.set(EARTH_X + marker.x * 4, marker.y * 4, marker.z * 4);
+    } else {
+      controls.current.target.set(OVERVIEW_X, 0.15, 0);
+      camera.position.set(OVERVIEW_X, illustration ? 0.35 : 0.9, overviewDistance);
+    }
+    controls.current.update();
+    invalidate();
+  }, [camera, illustration, invalidate, overviewDistance, props.zoomZimbabwe]);
+
   const mobile = Boolean(props.isMobile);
   const detail = mobile ? 32 : 64;
   const frame = props.data?.sdo_frames?.find((item) => item.key === props.wavelengthKey)
@@ -569,38 +681,43 @@ function SceneBody(props: SceneProps) {
   const bz = illustrated ? illustrated.bz : (props.data?.imf?.bz?.value ?? null);
   const standoff = illustrated ? illustrated.standoffRe : (props.data?.magnetopause?.standoff_re ?? null);
   const alpha = illustrated ? illustrated.alpha : (props.data?.magnetopause?.flaring_alpha ?? null);
-  const sdoUnavailable = !frame?.url;
-  const epicUrl = props.data?.earth_epic?.url ?? null;
+  const xrayFlux = illustrated ? 3e-6 : (props.data?.xray?.value ?? null);
+  const flareBoost = flareIntensity(xrayFlux);
   const starCount = mobile ? 280 : 1200;
+  const showDiagramLabels = illustration || (!mobile && !props.zoomZimbabwe);
 
   return (
     <>
       <color attach="background" args={["#020617"]} />
-      <ambientLight intensity={0.4} />
-      <pointLight position={[SUN_X, 0, 0]} intensity={2.6} color="#fff7ed" distance={24} />
-      <directionalLight position={[SUN_X + 2, 2, 4]} intensity={0.55} color="#bfdbfe" />
-      <Stars radius={80} depth={40} count={starCount} factor={mobile ? 2.2 : 3} saturation={0} fade speed={0.4} />
-      <Suspense fallback={<SunFallback detail={detail} />}>
-        {sdoUnavailable ? <SunFallback detail={detail} /> : (
+      <ambientLight intensity={0.65} />
+      <directionalLight position={[-4, 3, 5]} intensity={2.2} color="#fff0d7" />
+      <Stars radius={80} depth={40} count={starCount} factor={mobile ? 2.2 : 2.6} saturation={0.3} fade speed={0} />
+      <Billboard position={[SUN_X, 0, 0]}>
+        <SunCorona />
+        <Suspense fallback={<SunFallback detail={detail} />}>
           <TextureErrorBoundary key={sunUrl} fallback={<SunFallback detail={detail} />}>
-            <SunSphere url={sunUrl} detail={detail} />
+            <SunDisc url={sunUrl} detail={detail} />
           </TextureErrorBoundary>
-        )}
-      </Suspense>
-      <Suspense fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
-        <TextureErrorBoundary key={`earth-${epicUrl || "marble"}`} fallback={<EarthFallback zoomZimbabwe={props.zoomZimbabwe} />}>
-          <EarthSphere zoomZimbabwe={props.zoomZimbabwe} epicUrl={epicUrl} detail={detail} />
-        </TextureErrorBoundary>
-      </Suspense>
-      {props.showSolarWind && (
-        <SolarWindParticles
-          speed={speed}
-          density={density}
+        </Suspense>
+        <SolarFlareBurst
+          intensity={flareBoost}
           playing={props.playing}
           reducedMotion={props.reducedMotion}
-          budget={props.particleBudget}
-          standoffRe={standoff}
         />
+      </Billboard>
+      <EarthSphere detail={detail} illustration={illustration} />
+      {props.showSolarWind && (
+        <>
+          <SolarWindStreams standoffRe={standoff} />
+          <SolarWindParticles
+            speed={speed}
+            density={density}
+            playing={props.playing}
+            reducedMotion={props.reducedMotion}
+            budget={props.particleBudget}
+            standoffRe={standoff}
+          />
+        </>
       )}
       {props.showMagnetosphere && (
         <Magnetosphere
@@ -613,13 +730,48 @@ function SceneBody(props: SceneProps) {
           illustrated={illustrated}
         />
       )}
+      {showDiagramLabels && (
+        <>
+          <SceneLabel
+            name="Solar flare (radiation)"
+            caption="Live GOES X-ray response"
+            position={[-4.35, 2.35, 0.3]}
+            anchor={[SUN_X + SUN_R * 0.55, SUN_R * 0.42, 0.12]}
+          />
+          {props.showSolarWind && (
+            <SceneLabel
+              name="Solar wind (particles & plasma)"
+              caption={speed == null ? "Waiting for live wind" : `${Math.round(speed)} km/s`}
+              position={[-1.05, 1.75, 0.3]}
+              anchor={[-0.5, 0.54, 0.15]}
+            />
+          )}
+          {props.showMagnetosphere && (
+            <SceneLabel
+              name="Magnetosphere (Earth's magnetic shield)"
+              caption={standoff == null ? "Waiting for standoff" : `R₀ ${standoff.toFixed(1)} R_E`}
+              position={[7.45, 2.85, 0.3]}
+              anchor={[6, 1.7, 0.1]}
+            />
+          )}
+          <SceneLabel
+            name="Ionosphere (upper atmosphere)"
+            caption="Live Zimbabwe VTEC region"
+            position={[3.35, -2.15, 0.3]}
+            anchor={[4.74, -0.98, 0.26]}
+          />
+        </>
+      )}
       <OrbitControls
+        ref={controls}
         enablePan={false}
-        minDistance={5}
+        enableRotate={!illustration}
+        enableZoom={!illustration}
+        minDistance={2.5}
         maxDistance={22}
-        enableDamping={!mobile}
+        enableDamping={!mobile && !illustration}
         rotateSpeed={mobile ? 0.7 : 1}
-        target={[3.4, 0, 0]}
+        target={[OVERVIEW_X, 0, 0]}
       />
     </>
   );
@@ -631,7 +783,7 @@ export default function SunEarthScene(props: SceneProps) {
   const animate = props.playing && !props.reducedMotion && active;
   return (
     <Canvas
-      camera={{ position: [1.2, 1.35, 9.5], fov: mobile ? 48 : 40 }}
+      camera={{ position: [OVERVIEW_X, 0.9, OVERVIEW_DISTANCE], fov: 42 }}
       dpr={mobile ? 1 : [1, 1.5]}
       frameloop={!active ? "never" : animate ? "always" : "demand"}
       gl={{
