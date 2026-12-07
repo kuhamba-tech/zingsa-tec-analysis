@@ -133,6 +133,21 @@ class HeliosphericMonitorParseTests(unittest.TestCase):
         self.assertIsNone(parsed["pressure"][1])
         self.assertEqual(len(parsed["epoch_ms"]), 2)
 
+    def test_newest_first_noaa_rows_keep_the_current_sample_at_the_end(self):
+        rows = [
+            {"time_tag": "2026-12-07T14:18:00", "proton_speed": 450, "proton_density": 8, "bz_gsm": -4},
+            {"time_tag": "2026-12-06T14:18:00", "proton_speed": 391, "proton_density": 1, "bz_gsm": -1.4},
+        ]
+
+        wind = parse_solar_wind_speed_series(rows)
+        imf = parse_imf_series(rows)
+
+        self.assertEqual(wind["times"], imf["times"])
+        self.assertEqual(wind["times"][-1], "2026-12-07T14:18:00Z")
+        self.assertEqual(wind["speed"], [391.0, 450.0])
+        self.assertEqual(imf["bz"], [-1.4, -4.0])
+        self.assertAlmostEqual(wind["pressure"][-1], 1.6726e-6 * 8 * 450**2)
+
     def test_isolated_pressure_spike_disagreed_with_other_noaa_readings(self):
         rows = [
             {"time_tag": "2026-11-19T07:16:00", "active": True, "source": "ACE", "proton_speed": 449.93, "proton_density": 4.54},

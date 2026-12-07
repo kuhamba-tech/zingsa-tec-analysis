@@ -4,12 +4,19 @@ from __future__ import annotations
 import math
 from unittest.mock import patch
 
+import pytest
+
 from zgiis.space_weather.sun_earth_observatory import (
     build_sun_earth_observatory,
     proton_dynamic_pressure_npa,
     shue_flaring_parameter,
     shue_magnetopause_standoff_re,
 )
+
+
+@pytest.fixture(autouse=True)
+def isolated_observatory_snapshot_cache(monkeypatch):
+    monkeypatch.setattr("zgiis.space_weather.sun_earth_observatory._CORE_CACHE", {"ts": 0.0, "data": None})
 
 
 def test_proton_dynamic_pressure_matches_nominal_formula():
@@ -115,7 +122,7 @@ def test_observatory_zimbabwe_vtec_uses_live_cors_mean():
             return_value={"harv": 28.8, "bulw": 27.2},
         ),
     ):
-        payload = build_sun_earth_observatory()
+        payload = build_sun_earth_observatory(include_context=True)
     assert payload["zimbabwe_vtec"]["value"] == 28.0
     assert payload["zimbabwe_vtec"]["unit"] == "TECU"
     assert payload["zimbabwe_vtec"]["quality"] == "Current"

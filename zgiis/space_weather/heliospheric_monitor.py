@@ -194,6 +194,7 @@ def parse_imf_series(rows: list[Any], *, max_points: int | None = 288) -> dict[s
                 "epoch_ms": int(stamp.timestamp() * 1000),
             }
         )
+    points.sort(key=lambda point: point["epoch_ms"])
     if max_points:
         points = downsample(points, max_points=max_points)
     return {
@@ -307,6 +308,7 @@ def parse_solar_wind_speed_series(rows: list[Any], *, max_points: int | None = 2
                     point["pressure"] = None
         del point["_stamp"]
         del point["_source"]
+    points.sort(key=lambda point: point["epoch_ms"])
     if max_points:
         points = downsample(points, max_points=max_points)
     return {
