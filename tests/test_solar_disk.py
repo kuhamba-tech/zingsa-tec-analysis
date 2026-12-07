@@ -105,6 +105,21 @@ def test_limb_region_is_omitted_and_eastern_regions_sit_on_the_left():
     assert parsed["plages"][0]["on_disk"] is True
 
 
+def test_regions_only_returns_noaa_numbers_without_searching_for_sdo_images(monkeypatch):
+    from unittest.mock import Mock
+
+    monkeypatch.setattr("requests.get", Mock(return_value=Mock(text=SRS)))
+    image_lookup = Mock()
+    monkeypatch.setattr(solar_disk, "_latest_image", image_lookup)
+
+    result = solar_disk._load(include_image=False)
+
+    assert result["mode"] == "live"
+    assert [region["number"] for region in result["regions"]] == [4564, 4565]
+    assert result["image_time"] is None
+    image_lookup.assert_not_called()
+
+
 def test_newest_browse_frame_is_the_latest_continuum():
     listing = """
     <a href="20261031_020000_1024_HMIIF.jpg">020000</a>

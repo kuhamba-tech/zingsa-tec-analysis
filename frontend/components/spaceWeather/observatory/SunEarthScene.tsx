@@ -1,10 +1,13 @@
 "use client";
 
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
-import { Billboard, Line, OrbitControls, Stars } from "@react-three/drei";
-import { Component, Suspense, useEffect, useMemo, useRef, type ComponentRef, type ReactNode } from "react";
+import { Billboard, Html, Line, OrbitControls, Stars } from "@react-three/drei";
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import * as THREE from "three";
+import { getSolarDisk, type SolarDiskRegion } from "@/lib/api";
 import type { SunEarthObservatoryResponse } from "@/lib/types";
+import { subsolarPoint } from "@/lib/subsolarPoint";
+import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./LiveSunEarthObservatory.module.css";
 
 const SDO_PROXY = (url: string) =>
@@ -14,7 +17,6 @@ const SDO_PROXY = (url: string) =>
 const EARTH_X = 5;
 const SUN_X = -6.8;
 const EARTH_R = 0.98;
-const EARTH_ROTATION = -Math.PI * 0.62;
 const SUN_R = 2.35;
 const OVERVIEW_X = 1;
 const OVERVIEW_DISTANCE = 15;
@@ -85,8 +87,10 @@ function latLonToVector3(lat: number, lon: number, radius: number) {
     -radius * Math.sin(phi) * Math.cos(theta),
     radius * Math.cos(phi),
     radius * Math.sin(phi) * Math.sin(theta),
-  ).applyAxisAngle(new THREE.Vector3(0, 1, 0), EARTH_ROTATION);
+  );
 }
+
+const ZIMBABWE_POSITION = latLonToVector3(-19, 29.5, EARTH_R * 1.025);
 
 /** Shue (1998) radial distance in R_E for polar angle θ from the Sun–Earth line. */
 function shueRadiusRe(theta: number, r0: number, alpha: number) {
@@ -111,7 +115,7 @@ class TextureErrorBoundary extends Component<
   }
 }
 
-function SunDisc({ url, detail }: { url: string; detail: number }) {
+function SunDisc({ url, detail, regions }: { url: string; detail: number; regions: SolarDiskRegion[] }) {
   const source = useLoader(THREE.TextureLoader, SDO_PROXY(url));
   const texture = useMemo(() => {
     const disk = source.clone();
@@ -123,10 +127,27 @@ function SunDisc({ url, detail }: { url: string; detail: number }) {
   useEffect(() => () => texture.dispose(), [texture]);
 
   return (
-    <mesh>
-      <circleGeometry args={[SUN_R, detail]} />
-      <meshBasicMaterial map={texture} toneMapped={false} />
-    </mesh>
+    <>
+      <mesh>
+        <circleGeometry args={[SUN_R, detail]} />
+        <meshBasicMaterial map={texture} toneMapped={false} />
+      </mesh>
+      {regions.map((region) => {
+        const latitude = THREE.MathUtils.degToRad(region.latitude_deg);
+        const longitude = THREE.MathUtils.degToRad(region.central_meridian_deg);
+        // Keep the text inside the cropped quicklook at the limb.
+        const radius = SUN_R * 0.87;
+        const x = radius * Math.cos(latitude) * Math.sin(longitude);
+        const y = radius * Math.sin(latitude) + 0.1;
+        return (
+          <Html key={region.number} position={[x, y, 0.05]} center style={{ pointerEvents: "none" }} zIndexRange={[1, 1]}>
+            <span className={styles.solarRegionNumber} role="img" aria-label={`NOAA active region ${region.number}`}>
+              {region.number}
+            </span>
+          </Html>
+        );
+      })}
+    </>
   );
 }
 
@@ -206,15 +227,18 @@ function EarthSurface({ detail }: { detail: number }) {
   const texture = useLoader(THREE.TextureLoader, "/images/blue-marble-observatory.webp");
   texture.colorSpace = THREE.SRGBColorSpace;
   return (
-    <mesh rotation={[0, EARTH_ROTATION, 0]}>
+    <mesh>
       <sphereGeometry args={[EARTH_R, detail, detail]} />
       <meshStandardMaterial map={texture} roughness={0.9} />
     </mesh>
   );
 }
 
-function EarthSphere({ detail, illustration }: { detail: number; illustration?: boolean }) {
-  const zimbabwe = useMemo(() => latLonToVector3(-19, 29.5, EARTH_R * 1.025), []);
+function EarthSphere({ detail, illustration, orientation }: {
+  detail: number;
+  illustration?: boolean;
+  orientation: THREE.Euler;
+}) {
   const scale = illustration ? 1.22 : 1;
   const fallback = (
     <mesh>
@@ -224,11 +248,17 @@ function EarthSphere({ detail, illustration }: { detail: number; illustration?: 
   );
   return (
     <group position={[EARTH_X, 0, 0]} scale={scale}>
-      <Suspense fallback={fallback}>
-        <TextureErrorBoundary fallback={fallback}>
-          <EarthSurface detail={detail} />
-        </TextureErrorBoundary>
-      </Suspense>
+      <group rotation={orientation}>
+        <Suspense fallback={fallback}>
+          <TextureErrorBoundary fallback={fallback}>
+            <EarthSurface detail={detail} />
+          </TextureErrorBoundary>
+        </Suspense>
+        <mesh position={ZIMBABWE_POSITION}>
+          <sphereGeometry args={[0.035, 12, 12]} />
+          <meshBasicMaterial color="#fbbf24" />
+        </mesh>
+      </group>
       <mesh>
         <sphereGeometry args={[EARTH_R * 1.115, detail, detail]} />
         <shaderMaterial
@@ -285,10 +315,6 @@ function EarthSphere({ detail, illustration }: { detail: number; illustration?: 
           />
         </mesh>
       )}
-      <mesh position={zimbabwe}>
-        <sphereGeometry args={[0.035, 12, 12]} />
-        <meshBasicMaterial color="#fbbf24" />
-      </mesh>
     </group>
   );
 }
@@ -639,6 +665,45 @@ function SceneLabel({ name, caption, position, anchor }: {
 function SceneBody(props: SceneProps) {
   const { camera, size, invalidate } = useThree();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const [orientationTime, setOrientationTime] = useState(Date.now);
+  const [solarRegions, setSolarRegions] = useState<SolarDiskRegion[]>([]);
+  const showSolarRegions = props.substormPhase == null && !props.zoomZimbabwe;
+  const pollSolarRegions = showSolarRegions && props.sceneActive !== false;
+  useEffect(() => {
+    if (!pollSolarRegions) return;
+    let active = true;
+    const stop = startVisiblePolling(async () => {
+      const disk = await getSolarDisk(false);
+      if (active && disk.mode === "live") {
+        setSolarRegions(disk.regions.filter((region) =>
+          region.on_disk &&
+          Number.isFinite(region.latitude_deg) &&
+          Number.isFinite(region.central_meridian_deg),
+        ));
+      }
+    }, 5 * 60_000);
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [pollSolarRegions]);
+  const { orientation, sunlight } = useMemo(() => {
+    const { latitude, longitude } = subsolarPoint(orientationTime);
+    return {
+      orientation: new THREE.Euler(0, Math.PI - longitude, 0),
+      // Keep north up and account for solar declination in the lighting.
+      sunlight: new THREE.Vector3(SUN_X * Math.cos(latitude), -SUN_X * Math.sin(latitude), 0),
+    };
+  }, [orientationTime]);
+  const zoomTarget = useRef<THREE.Vector3 | null>(null);
+  const playing = props.playing && props.sceneActive !== false;
+  useEffect(() => {
+    if (!playing) return;
+    const update = () => setOrientationTime(Date.now());
+    update();
+    const timer = window.setInterval(update, 15_000);
+    return () => window.clearInterval(timer);
+  }, [playing]);
   const aspect = size.width / Math.max(1, size.height);
   const illustration = Boolean(props.illustrationLayout);
   const overviewDistance = illustration ? ILLUSTRATION_DISTANCE : OVERVIEW_DISTANCE;
@@ -654,17 +719,29 @@ function SceneBody(props: SceneProps) {
 
   useEffect(() => {
     if (!controls.current) return;
-    if (props.zoomZimbabwe && !illustration) {
-      const marker = latLonToVector3(-19, 29.5, EARTH_R * 1.025);
-      controls.current.target.set(EARTH_X + marker.x, marker.y, marker.z);
-      camera.position.set(EARTH_X + marker.x * 4, marker.y * 4, marker.z * 4);
-    } else {
+    if (!props.zoomZimbabwe || illustration) {
+      zoomTarget.current = null;
       controls.current.target.set(OVERVIEW_X, 0.15, 0);
       camera.position.set(OVERVIEW_X, illustration ? 0.35 : 0.9, overviewDistance);
     }
     controls.current.update();
     invalidate();
   }, [camera, illustration, invalidate, overviewDistance, props.zoomZimbabwe]);
+
+  useEffect(() => {
+    if (!controls.current || !props.zoomZimbabwe || illustration) return;
+    const marker = ZIMBABWE_POSITION.clone().applyEuler(orientation);
+    const target = new THREE.Vector3(EARTH_X + marker.x, marker.y, marker.z);
+    if (zoomTarget.current) {
+      camera.position.add(target.clone().sub(zoomTarget.current));
+    } else {
+      camera.position.set(EARTH_X + marker.x * 4, marker.y * 4, marker.z * 4);
+    }
+    zoomTarget.current = target;
+    controls.current.target.copy(target);
+    controls.current.update();
+    invalidate();
+  }, [camera, illustration, invalidate, orientation, props.zoomZimbabwe]);
 
   const mobile = Boolean(props.isMobile);
   const detail = mobile ? 32 : 64;
@@ -689,14 +766,14 @@ function SceneBody(props: SceneProps) {
   return (
     <>
       <color attach="background" args={["#020617"]} />
-      <ambientLight intensity={0.65} />
-      <directionalLight position={[-4, 3, 5]} intensity={2.2} color="#fff0d7" />
+      <ambientLight intensity={0.28} />
+      <directionalLight position={sunlight} intensity={2.8} color="#fff0d7" />
       <Stars radius={80} depth={40} count={starCount} factor={mobile ? 2.2 : 2.6} saturation={0.3} fade speed={0} />
       <Billboard position={[SUN_X, 0, 0]}>
         <SunCorona />
         <Suspense fallback={<SunFallback detail={detail} />}>
           <TextureErrorBoundary key={sunUrl} fallback={<SunFallback detail={detail} />}>
-            <SunDisc url={sunUrl} detail={detail} />
+            <SunDisc url={sunUrl} detail={detail} regions={showSolarRegions ? solarRegions : []} />
           </TextureErrorBoundary>
         </Suspense>
         <SolarFlareBurst
@@ -705,7 +782,7 @@ function SceneBody(props: SceneProps) {
           reducedMotion={props.reducedMotion}
         />
       </Billboard>
-      <EarthSphere detail={detail} illustration={illustration} />
+      <EarthSphere detail={detail} illustration={illustration} orientation={orientation} />
       {props.showSolarWind && (
         <>
           <SolarWindStreams standoffRe={standoff} />

@@ -369,6 +369,17 @@
   pointer-events: auto;
 }
 
+.solarRegionNumber {
+  display: block;
+  color: #e0f2fe;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+  -webkit-text-stroke: 2px #082f49;
+  paint-order: stroke fill;
+  white-space: nowrap;
+}
+
 .sceneCallout {
   position: absolute;
   inset: 0 auto auto 0;

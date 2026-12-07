@@ -34,6 +34,7 @@ import { monitoringFreshness, observationTime } from "@/lib/monitoringStatus";
 import HomeStormAlertBanner from "@/components/layout/HomeStormAlertBanner";
 import {
   afterNextPaint,
+  getInitialLoadProfile,
   getLoadProfile,
   isDocumentVisible,
   scheduleSecondary,
@@ -822,7 +823,7 @@ export default function SpaceWeatherClient({
   const freshnessMsg = useFeedFreshness("space-weather", feedStatus);
   // Never claim “figures show N/A” while we already have live/cached values on screen.
   const showUnavailableBanner = Boolean(freshnessMsg) && !sw;
-  const [loadProfile, setLoadProfile] = useState<LoadProfile>(() => getLoadProfile());
+  const [loadProfile, setLoadProfile] = useState<LoadProfile>(getInitialLoadProfile);
   useEffect(() => {
     const apply = () => setLoadProfile(getLoadProfile());
     apply();

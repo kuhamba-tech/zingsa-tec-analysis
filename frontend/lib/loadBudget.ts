@@ -115,26 +115,28 @@ export function isAndroidTvClient(): boolean {
   return window.matchMedia("(min-width: 960px) and (pointer: coarse) and (hover: none)").matches;
 }
 
-/** SSR-safe profile — prefer light defaults so first HTML never assumes desktop fibre. */
+/** Shared initial profile for server rendering and client hydration. */
+export function getInitialLoadProfile(): LoadProfile {
+  return {
+    constrained: true,
+    tv: false,
+    slowNetwork: false,
+    lightPayload: true,
+    pollIntervalMs: 90_000,
+    timelineMaxPoints: 48,
+    heavyMountDelayMs: 400,
+    deferSecondaryApis: true,
+    stationsDeferMs: 600,
+    defaultRangeHours: 6,
+    vtecResampleMinutes: 10,
+    vtecHoursCap: 18,
+    chartMaxPoints: 64,
+    chartAnimations: false,
+  };
+}
+
 export function getLoadProfile(): LoadProfile {
-  if (typeof window === "undefined") {
-    return {
-      constrained: true,
-      tv: false,
-      slowNetwork: false,
-      lightPayload: true,
-      pollIntervalMs: 90_000,
-      timelineMaxPoints: 48,
-      heavyMountDelayMs: 400,
-      deferSecondaryApis: true,
-      stationsDeferMs: 600,
-      defaultRangeHours: 6,
-      vtecResampleMinutes: 10,
-      vtecHoursCap: 18,
-      chartMaxPoints: 64,
-      chartAnimations: false,
-    };
-  }
+  if (typeof window === "undefined") return getInitialLoadProfile();
   const constrained = isConstrainedViewport();
   const tv = isAndroidTvClient();
   const { saveData, slow } = connectionHints();

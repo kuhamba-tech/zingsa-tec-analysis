@@ -355,8 +355,11 @@ export type SolarDiskResponse = {
   error: string | null;
 };
 
-export const getSolarDisk = () =>
-  get<SolarDiskResponse>("/space-weather/solar-disk", { _ts: Date.now() }, 20_000);
+export const getSolarDisk = (includeImage = true) =>
+  get<SolarDiskResponse>("/space-weather/solar-disk", {
+    _ts: Date.now(),
+    ...(includeImage ? {} : { include_image: "false" }),
+  }, 20_000);
 
 export type SolarArchiveDay = {
   frames: { time: string; url: string }[];

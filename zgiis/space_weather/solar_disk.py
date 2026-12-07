@@ -54,6 +54,7 @@ _ISSUED = re.compile(r":Issued:\s*(.+)", re.IGNORECASE)
 
 _LOCK = threading.Lock()
 _CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
+_REGION_CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
 _AIA_ARCHIVE_FRAME = re.compile(r"(\d{8})_(\d{6})_(512_0131|1024_0193)\.jpg")
 _NOAA_DAILY = "https://www.ngdc.noaa.gov/stp/space-weather/swpc-products/daily_reports"
 _NOAA_GOES_FLARES = "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json"
@@ -257,18 +258,18 @@ def solar_archive_day(day: date) -> dict[str, Any]:
         return incomplete.payload
 
 
-def build_solar_disk(*, force_refresh: bool = False) -> dict[str, Any]:
+def build_solar_disk(*, force_refresh: bool = False, include_image: bool = True) -> dict[str, Any]:
     now = time.monotonic()
+    cache = _CACHE if include_image else _REGION_CACHE
     with _LOCK:
-        cached = _CACHE["payload"]
-        if cached and not force_refresh and (now - float(_CACHE["ts"])) < _CACHE_S:
+        cached = cache["payload"]
+        if cached and not force_refresh and (now - float(cache["ts"])) < _CACHE_S:
             return cached
-    payload = _load()
-    # Keep a miss out of the cache so the next open tries the newest frame again.
-    if payload.get("image_time"):
+    payload = _load(include_image=include_image)
+    if payload.get("image_time") or (not include_image and payload["mode"] == "live"):
         with _LOCK:
-            _CACHE["ts"] = time.monotonic()
-            _CACHE["payload"] = payload
+            cache["ts"] = time.monotonic()
+            cache["payload"] = payload
     return payload
 
 
@@ -506,7 +507,7 @@ def _latest_image(head) -> tuple[str, str | None]:
     return DISK_IMAGE_URL, None
 
 
-def _load() -> dict[str, Any]:
+def _load(*, include_image: bool = True) -> dict[str, Any]:
     empty = {
         "mode": "unavailable",
         "image_url": DISK_IMAGE_URL,
@@ -531,18 +532,17 @@ def _load() -> dict[str, Any]:
     except Exception:
         empty["error"] = "The NOAA solar region summary could not be read."
         return empty
-    try:
-        image_url, image_time = _latest_image(
-            lambda url: requests.head(url, timeout=(2.0, 4.0), allow_redirects=True)
-        )
-    except Exception:
-        image_url, image_time = DISK_IMAGE_URL, None
-    empty["image_url"] = image_url
-    empty["image_time"] = image_time
+    if include_image:
+        try:
+            empty["image_url"], empty["image_time"] = _latest_image(
+                lambda url: requests.head(url, timeout=(2.0, 4.0), allow_redirects=True)
+            )
+        except Exception:
+            pass
     return {
         "mode": "live",
-        "image_url": image_url,
-        "image_time": image_time,
+        "image_url": empty["image_url"],
+        "image_time": empty["image_time"],
         "issued": parsed["issued"],
         "active_region_count": parsed["active_region_count"],
         "sunspot_number": parsed["sunspot_number"],

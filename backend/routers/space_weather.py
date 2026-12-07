@@ -978,11 +978,15 @@ def ekf_alert_log(hours: float = 24.0, _=Depends(require_api_key)):
 
 
 @router.get("/solar-disk", response_model=SolarDiskResponse)
-async def solar_disk(force_refresh: bool = Query(False), _=Depends(require_api_key)):
+async def solar_disk(
+    force_refresh: bool = Query(False),
+    include_image: bool = Query(True),
+    _=Depends(require_api_key),
+):
     """SDO visible disk plus NOAA active-region numbers and the sunspot count."""
     from zgiis.space_weather.solar_disk import build_solar_disk
 
-    payload = await asyncio.to_thread(build_solar_disk, force_refresh=force_refresh)
+    payload = await asyncio.to_thread(build_solar_disk, force_refresh=force_refresh, include_image=include_image)
     return SolarDiskResponse(**payload)
 
 

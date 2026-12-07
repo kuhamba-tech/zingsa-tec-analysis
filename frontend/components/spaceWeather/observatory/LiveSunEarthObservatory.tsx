@@ -363,8 +363,8 @@ export default function LiveSunEarthObservatory() {
           </figcaption>
         </figure>
         <figure className={styles.realCard}>
-          <h3>Earth&apos;s response</h3>
-          <p>Actual NASA DSCOVR EPIC natural-colour photograph of Earth.</p>
+          <h3>NASA Earth photo</h3>
+          <p>Natural-colour image selected for a view of Southern Africa.</p>
           <div className={styles.realFrame}>
             {earthEpic?.url ? (
               <img
@@ -382,12 +382,11 @@ export default function LiveSunEarthObservatory() {
           </div>
           <figcaption className={styles.realCaption}>
             {earthEpic?.date
-              ? `NASA DSCOVR EPIC · ${earthEpic.date}`
+              ? `DSCOVR EPIC · Captured ${earthEpic.date} UTC`
               : "NASA DSCOVR EPIC · waiting for frame"}
             {earthEpic?.centroid_lon != null
               ? ` · centred near ${Number(earthEpic.centroid_lat).toFixed(1)}°, ${Number(earthEpic.centroid_lon).toFixed(1)}°`
               : ""}
-            {" · real Earth photo, not an illustration"}
           </figcaption>
         </figure>
       </div>
@@ -439,7 +438,7 @@ export default function LiveSunEarthObservatory() {
         {illustrationLayout && !educational && (
           <div className={styles.illustrationBanner} aria-hidden="true">
             <strong>From the Sun to Earth</strong>
-            <span>Live simulation · not to scale</span>
+            <span>Earth orientation from UTC · not to scale</span>
           </div>
         )}
         {!illustrationLayout && (
