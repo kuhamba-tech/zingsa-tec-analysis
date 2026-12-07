@@ -5,19 +5,23 @@ import { Billboard, Html, Line, OrbitControls, Stars } from "@react-three/drei";
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { getSolarDisk, type SolarDiskRegion } from "@/lib/api";
+import { detectCandidateCoronalHoles, type CoronalHoleRegion } from "@/lib/coronalHoleDetect";
 import type { SunEarthObservatoryResponse } from "@/lib/types";
 import { subsolarPoint } from "@/lib/subsolarPoint";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./LiveSunEarthObservatory.module.css";
 
 const SDO_PROXY = (url: string) =>
-  `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
+  `/api/sdo-image-proxy?url=${encodeURIComponent(url)}`;
+const SDO_REFRESH_MS = 2 * 60_000;
 
 /** Scene units: 1 unit ≈ 1 R_E around Earth; Sun is educationally enlarged and closer. */
 const EARTH_X = 5;
 const SUN_X = -6.8;
 const EARTH_R = 0.98;
 const SUN_R = 2.35;
+const SUN_IMAGE_SCALE = 0.84;
+const SUN_IMAGE_INSET = (1 - SUN_IMAGE_SCALE) / 2;
 const OVERVIEW_X = 1;
 const OVERVIEW_DISTANCE = 15;
 /** Pull back slightly so Sun, wind lanes, Earth and magnetosphere match the reference diagram. */
@@ -115,24 +119,170 @@ class TextureErrorBoundary extends Component<
   }
 }
 
-function SunDisc({ url, detail, regions }: { url: string; detail: number; regions: SolarDiskRegion[] }) {
-  const source = useLoader(THREE.TextureLoader, SDO_PROXY(url));
-  const texture = useMemo(() => {
-    const disk = source.clone();
-    disk.colorSpace = THREE.SRGBColorSpace;
-    disk.repeat.setScalar(0.84);
-    disk.offset.setScalar(0.08);
-    return disk;
-  }, [source]);
-  useEffect(() => () => texture.dispose(), [texture]);
+function solarAnnotations(image: CanvasImageSource, detectHoles: boolean, compact: boolean) {
+  const canvas = document.createElement("canvas");
+  const size = compact ? 320 : 512;
+  canvas.width = canvas.height = size;
+  const context = canvas.getContext("2d", { willReadFrequently: detectHoles });
+  if (!context) return null;
+
+  let regions: CoronalHoleRegion[] = [];
+  if (detectHoles) {
+    context.drawImage(image, 0, 0, size, size);
+    regions = detectCandidateCoronalHoles(context.getImageData(0, 0, size, size), {
+      maxRegions: compact ? 3 : 5,
+    }).regions;
+    context.clearRect(0, 0, size, size);
+  }
+
+  // Draw the same grid as the annotated solar quicklook, fitted to the scene disk.
+  context.scale(size, size);
+  context.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  context.lineWidth = 0.004;
+  const radius = 0.495;
+  context.beginPath();
+  context.ellipse(0.5, 0.5, radius, radius, 0, 0, Math.PI * 2);
+  context.stroke();
+  context.beginPath();
+  context.ellipse(0.5, 0.5, radius / 2, radius, 0, 0, Math.PI * 2);
+  context.moveTo(0.5, 0.5 - radius);
+  context.lineTo(0.5, 0.5 + radius);
+  for (const latitude of [-60, -30, 0, 30, 60]) {
+    const radians = THREE.MathUtils.degToRad(latitude);
+    const y = 0.5 - radius * Math.sin(radians);
+    const halfWidth = radius * Math.cos(radians);
+    context.moveTo(0.5 - halfWidth, y);
+    context.lineTo(0.5 + halfWidth, y);
+  }
+  context.stroke();
+
+  context.fillStyle = "rgba(77, 163, 255, 0.14)";
+  context.strokeStyle = "#4da3ff";
+  context.lineWidth = 0.007;
+  context.lineJoin = "round";
+  for (const { polygon } of regions) {
+    const path = new Path2D();
+    polygon.forEach(({ x, y }, index) => {
+      const u = (x - SUN_IMAGE_INSET) / SUN_IMAGE_SCALE;
+      const v = (y - SUN_IMAGE_INSET) / SUN_IMAGE_SCALE;
+      if (index === 0) path.moveTo(u, v);
+      else path.lineTo(u, v);
+    });
+    path.closePath();
+    context.fill(path);
+    context.stroke(path);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+type SunFrame = {
+  texture: THREE.Texture;
+  annotations: THREE.CanvasTexture | null;
+  updated: number | null;
+  checked: number;
+};
+
+function utcTime(timestamp: number) {
+  return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
+function SunDisc({ url, detail, regions, detectHoles, active, showStatus }: {
+  url: string;
+  detail: number;
+  regions: SolarDiskRegion[];
+  detectHoles: boolean;
+  active: boolean;
+  showStatus: boolean;
+}) {
+  const [frame, setFrame] = useState<SunFrame | null>(null);
+  const [failed, setFailed] = useState(false);
+  const texture = frame?.texture;
+  const annotations = frame?.annotations;
+  useEffect(() => () => {
+    texture?.dispose();
+    annotations?.dispose();
+  }, [texture, annotations]);
+
+  useEffect(() => {
+    if (!active) return;
+    let stopped = false;
+    let request: AbortController | undefined;
+    const stop = startVisiblePolling(async () => {
+      request = new AbortController();
+      const timeout = window.setTimeout(() => request?.abort(), 15_000);
+      let blobUrl: string | undefined;
+      try {
+        const response = await fetch(SDO_PROXY(url), { cache: "no-store", signal: request.signal });
+        if (!response.ok) throw new Error(`SDO image HTTP ${response.status}`);
+        const modified = Date.parse(response.headers.get("last-modified") ?? "");
+        blobUrl = URL.createObjectURL(await response.blob());
+        const image = new Image();
+        image.src = blobUrl;
+        await image.decode();
+        if (stopped) return;
+
+        // Build and publish both layers from this exact frame.
+        const nextAnnotations = solarAnnotations(image, detectHoles, detail <= 32);
+        const nextTexture = new THREE.Texture(image);
+        nextTexture.colorSpace = THREE.SRGBColorSpace;
+        nextTexture.repeat.setScalar(SUN_IMAGE_SCALE);
+        nextTexture.offset.setScalar(SUN_IMAGE_INSET);
+        nextTexture.needsUpdate = true;
+        setFrame({
+          texture: nextTexture,
+          annotations: nextAnnotations,
+          updated: Number.isFinite(modified) ? modified : null,
+          checked: Date.now(),
+        });
+        setFailed(false);
+      } catch {
+        if (!stopped) setFailed(true);
+      } finally {
+        window.clearTimeout(timeout);
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+      }
+    }, SDO_REFRESH_MS);
+    return () => {
+      stopped = true;
+      stop();
+      request?.abort();
+    };
+  }, [active, url, detail, detectHoles]);
+
+  const status = frame
+    ? failed
+      ? `Last available SDO frame · checked ${utcTime(frame.checked)}`
+      : frame.updated == null
+        ? `SDO image checked ${utcTime(frame.checked)}`
+        : `SDO image updated ${utcTime(frame.updated)}`
+    : failed ? "SDO image unavailable · retrying" : "Loading SDO image…";
 
   return (
     <>
-      <mesh>
-        <circleGeometry args={[SUN_R, detail]} />
-        <meshBasicMaterial map={texture} toneMapped={false} />
-      </mesh>
-      {regions.map((region) => {
+      {texture ? (
+        <mesh>
+          <circleGeometry args={[SUN_R, detail]} />
+          <meshBasicMaterial map={texture} toneMapped={false} />
+        </mesh>
+      ) : <SunFallback detail={detail} />}
+      {annotations && (
+        <mesh position={[0, 0, 0.02]}>
+          <circleGeometry args={[SUN_R, detail]} />
+          <meshBasicMaterial map={annotations} transparent depthWrite={false} toneMapped={false} />
+        </mesh>
+      )}
+      {showStatus && (
+        <Html position={[0, -SUN_R - 0.28, 0.05]} center style={{ pointerEvents: "none" }} zIndexRange={[1, 1]}>
+          <div className={styles.sdoFrameStatus}>
+            {status}
+            {detectHoles && annotations && <span>Blue outlines · candidate coronal holes</span>}
+          </div>
+        </Html>
+      )}
+      {texture && regions.map((region) => {
         const latitude = THREE.MathUtils.degToRad(region.latitude_deg);
         const longitude = THREE.MathUtils.degToRad(region.central_meridian_deg);
         // Keep the text inside the cropped quicklook at the limb.
@@ -771,11 +921,15 @@ function SceneBody(props: SceneProps) {
       <Stars radius={80} depth={40} count={starCount} factor={mobile ? 2.2 : 2.6} saturation={0.3} fade speed={0} />
       <Billboard position={[SUN_X, 0, 0]}>
         <SunCorona />
-        <Suspense fallback={<SunFallback detail={detail} />}>
-          <TextureErrorBoundary key={sunUrl} fallback={<SunFallback detail={detail} />}>
-            <SunDisc url={sunUrl} detail={detail} regions={showSolarRegions ? solarRegions : []} />
-          </TextureErrorBoundary>
-        </Suspense>
+        <SunDisc
+          key={sunUrl}
+          url={sunUrl}
+          detail={detail}
+          regions={showSolarRegions ? solarRegions : []}
+          detectHoles={(frame?.key ?? "aia193") === "aia193"}
+          active={props.sceneActive !== false}
+          showStatus={!props.zoomZimbabwe}
+        />
         <SolarFlareBurst
           intensity={flareBoost}
           playing={props.playing}

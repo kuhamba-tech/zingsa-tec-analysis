@@ -50,10 +50,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ detail: "SDO response was not an image." }, { status: 502 });
     }
     const body = await upstream.arrayBuffer();
+    const lastModified = upstream.headers.get("last-modified");
     return new NextResponse(body, {
       status: 200,
       headers: {
         "Content-Type": contentType,
+        ...(lastModified ? { "Last-Modified": lastModified } : {}),
         "Cache-Control": isLatestQuicklook
           ? "no-store, max-age=0, must-revalidate"
           : "public, max-age=300",
