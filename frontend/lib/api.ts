@@ -1885,8 +1885,21 @@ export type SpaceWeatherAnalysis =
   | { kind: "graph"; hours: 1 | 24 | 168; metric: SpaceWeatherGraph }
   | { kind: "stations"; hours: 1 | 24 | 168; first: string; second: string };
 
-export const askSpaceWeather = (question: string, analysis?: SpaceWeatherAnalysis) =>
-  post<{ reply: string; evidence: string[]; generated: boolean }>("/chat/space-weather", { question, analysis }, 50_000);
+type SpaceWeatherAnswer = { reply: string; evidence: string[]; generated: boolean };
+
+export async function askSpaceWeather(question: string, analysis?: SpaceWeatherAnalysis): Promise<SpaceWeatherAnswer> {
+  const path = "/chat/space-weather";
+  const response = await fetchWithTimeout(apiUrl(path), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(KEY ? { "X-API-Key": KEY } : {}) },
+    body: JSON.stringify({ question, analysis }),
+  }, 50_000);
+  if (response.status === 503) {
+    return get<SpaceWeatherAnswer>(path, analysis ? { analysis: JSON.stringify(analysis) } : undefined, 22_000);
+  }
+  if (!response.ok) throw new Error(`API POST ${path} → ${response.status}`);
+  return response.json();
+}
 
 // ── GIC Monitor ───────────────────────────────────────────────────────────────
 export const getGicNetwork = () => getWithRetry<GicNetwork>("/gic/network", { _ts: Date.now() });

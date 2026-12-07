@@ -5,8 +5,8 @@ import logging
 import os
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from backend.deps import require_api_key
 from backend.schemas import ChatContextSummary, ChatRequest, ChatResponse
@@ -39,6 +39,9 @@ class SpaceWeatherAnswer(BaseModel):
     generated: bool
 
 
+_analysis_parser = TypeAdapter(GraphAnalysis | StationComparison)
+
+
 async def _space_weather_evidence(analysis: GraphAnalysis | StationComparison | None) -> list[str]:
     from zgiis.ai.space_weather import graph_evidence, observation_brief, station_evidence
 
@@ -58,23 +61,25 @@ async def _space_weather_evidence(analysis: GraphAnalysis | StationComparison | 
     return await asyncio.to_thread(observation_brief)
 
 
-@router.post("/space-weather", response_model=SpaceWeatherAnswer)
-async def ask_space_weather(body: SpaceWeatherQuestion, _=Depends(require_api_key)):
+async def _answer_space_weather(
+    analysis: GraphAnalysis | StationComparison | None,
+    question: str | None = None,
+) -> SpaceWeatherAnswer:
     from zgiis.ai.assistant import chat as ai_chat
 
     try:
-        evidence = await asyncio.wait_for(_space_weather_evidence(body.analysis), timeout=18)
+        evidence = await asyncio.wait_for(_space_weather_evidence(analysis), timeout=18)
     except HTTPException:
         raise
     except Exception:
         log.warning("Space weather assistant could not load observations", exc_info=True)
         evidence = ["The selected observations could not be loaded."]
 
-    if os.environ.get("OPENAI_API_KEY", "").strip():
+    if question and os.environ.get("OPENAI_API_KEY", "").strip():
         try:
             reply = await asyncio.to_thread(
                 ai_chat,
-                [{"role": "user", "content": body.question.strip()}],
+                [{"role": "user", "content": question}],
                 observation_brief="\n".join(evidence),
                 timeout=25,
             )
@@ -82,12 +87,12 @@ async def ask_space_weather(body: SpaceWeatherQuestion, _=Depends(require_api_ke
         except Exception:
             log.warning("Space weather assistant could not generate an answer", exc_info=True)
 
-    if isinstance(body.analysis, StationComparison):
+    if isinstance(analysis, StationComparison):
         reply = (
             "Compare the changes calculated over shared timestamp bins below. VTEC is a measure of "
             "ionospheric electron content; station-to-station differences alone don’t establish a GNSS outage."
         )
-    elif isinstance(body.analysis, GraphAnalysis):
+    elif isinstance(analysis, GraphAnalysis):
         reply = (
             "The observations below show the first and last readings, the highest and lowest points, "
             "and any large gaps in the selected window."
@@ -100,6 +105,24 @@ async def ask_space_weather(body: SpaceWeatherQuestion, _=Depends(require_api_ke
             "cannot establish whether Zimbabwe is experiencing a local GNSS disruption."
         )
     return SpaceWeatherAnswer(reply=reply, evidence=evidence, generated=False)
+
+
+@router.post("/space-weather", response_model=SpaceWeatherAnswer)
+async def ask_space_weather(body: SpaceWeatherQuestion, _=Depends(require_api_key)):
+    return await _answer_space_weather(body.analysis, body.question.strip())
+
+
+@router.get("/space-weather", response_model=SpaceWeatherAnswer)
+async def read_space_weather_summary(
+    analysis: str | None = Query(None, max_length=250),
+    _=Depends(require_api_key),
+):
+    """Read a deterministic observation summary without invoking an AI provider."""
+    try:
+        selection = _analysis_parser.validate_json(analysis) if analysis is not None else None
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="Invalid analysis selection.") from exc
+    return await _answer_space_weather(selection)
 
 
 def _db():
