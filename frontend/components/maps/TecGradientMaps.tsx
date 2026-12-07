@@ -18,6 +18,8 @@ import { gradientContourSegments, sampleGradient } from "@/lib/tecGradientContou
 const STREET_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const STREET_ATTRIBUTION =
   '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
+/** Country-scale panels never need deep zoom; lower maxZoom cuts tile fan-out. */
+const STREET_MAX_ZOOM = 11;
 
 const EMPTY_GRID: Array<Array<number | null>> = [];
 /** Shared XYZ sources so all TEC panels reuse one tile cache / in-flight loads. */
@@ -344,8 +346,9 @@ export function GradientHybridMap({
           source = new XYZ({
             url,
             attributions,
-            maxZoom: 18,
+            maxZoom: STREET_MAX_ZOOM,
             crossOrigin: "anonymous",
+            transition: 0,
           });
           sharedTileSources.set(url, source);
         }
@@ -668,7 +671,11 @@ export default function TecGradientMaps() {
           setMaps(previous => previous?.available && recent(previous) ? previous : payload);
         }
         setFailed(false);
-        delay = payload.available ? 30_000 : /background|ephemeris|Retrying/i.test(payload.message || "") ? 2_000 : 10_000;
+        delay = payload.available
+          ? 30_000
+          : /background|ephemeris|Retrying|calculated/i.test(payload.message || "")
+            ? 3_000
+            : 8_000;
       } catch { if (!cancelled) setFailed(true); }
       if (!cancelled) timer = setTimeout(load, delay);
     };

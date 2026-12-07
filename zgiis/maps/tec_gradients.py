@@ -25,7 +25,7 @@ import json
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -43,6 +43,9 @@ MEDIAN_SIZE = 7
 MIN_IPPS = 8
 _CACHE_S = 90.0
 _FAIL_CACHE_S = 30.0
+# Serverless cold starts must wait for the first real map instead of returning
+# an empty "calculating in background" payload that never finishes.
+_COLD_WAIT_S = 18.0
 _LAT_LIMIT = (-40.0, 5.0)
 _LON_LIMIT = (10.0, 50.0)
 
@@ -570,6 +573,8 @@ def build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
     """Serve completed maps while one worker queries and places the next window."""
     global _build_job
     moment = now or datetime.now(timezone.utc)
+    job = None
+    cached = None
     with _build_lock:
         if _build_job is not None and _build_job.done():
             job = _build_job
@@ -583,8 +588,17 @@ def build_tec_gradient_maps(*, now: datetime | None = None) -> dict[str, Any]:
                 return {**cached[1], "cached": True}
         if _build_job is None:
             _build_job = _build_pool.submit(_build_tec_gradient_maps, now=moment)
+        job = _build_job
         if cached is not None:
             return {**cached[1], "cached": True}
+    # Cold miss: wait briefly so the first paint gets a real map on serverless.
+    if job is not None:
+        try:
+            return job.result(timeout=_COLD_WAIT_S)
+        except FuturesTimeout:
+            pass
+        except Exception:
+            log.warning("TEC gradient cold build failed", exc_info=True)
     return _empty_payload(
         moment, WINDOW_MINUTES,
         "Gradient maps are being calculated in the background. This panel refreshes automatically.",
@@ -710,7 +724,9 @@ _FALLBACK_LOOKAHEAD = timedelta(hours=4)
 # Latest live map: walk backward when the current 15-minute bin is too sparse
 # (night coverage, CORS lag). A day covers the overnight gap seen on 2026-12-04.
 _CURRENT_LOOKBACK = timedelta(hours=24)
-_FALLBACK_MIN_ROWS = 40
+# Keep above MIN_IPPS so fallbacks still have enough points to paint a grid,
+# but low enough that sparse daytime windows are found quickly.
+_FALLBACK_MIN_ROWS = 24
 _FALLBACK_TRIES = 3
 
 
@@ -1018,12 +1034,20 @@ def _compute_iono_vtec_pair(moment: datetime) -> dict[str, Any]:
             built[key] = field
         else:
             pending.append((key, title, end, field))
-    for key, title, after, field in pending:
-        try:
-            built[key] = _later_vtec_field(title, after) or field
-        except Exception:
-            log.warning("Later TEC window failed for %s", key, exc_info=True)
-            built[key] = field
+    # Resolve sparse yesterday windows in parallel — sequential DB walks were the slow path.
+    if pending:
+        with ThreadPoolExecutor(max_workers=min(3, len(pending)), thread_name_prefix="iono-fallback") as pool:
+            futures = {
+                pool.submit(_later_vtec_field, title, after): (key, field)
+                for key, title, after, field in pending
+            }
+            for future in as_completed(futures):
+                key, field = futures[future]
+                try:
+                    built[key] = future.result() or field
+                except Exception:
+                    log.warning("Later TEC window failed for %s", key, exc_info=True)
+                    built[key] = field
     current = _vtec_field(points, current_start, moment)
     if not current.get("available"):
         earlier = _earlier_vtec_field("Latest measured", current_start)
@@ -1120,6 +1144,14 @@ def build_iono_vtec_pair(*, now: datetime | None = None) -> dict[str, Any]:
     with _pair_job_lock:
         if _pair_job is None or _pair_job.done():
             _pair_job = _pair_pool.submit(_refresh_pair, moment)
+        job = _pair_job
     if cached is not None:
         return {**cached[1], "cached": True}
-    return _empty_pair_for_refresh(moment)
+    # Cold miss: wait for the shared worker so Vercel/local first paint gets grids.
+    try:
+        return job.result(timeout=_COLD_WAIT_S)
+    except FuturesTimeout:
+        return _empty_pair_for_refresh(moment)
+    except Exception:
+        log.warning("Zimbabwe TEC map cold build failed", exc_info=True)
+        return _empty_pair_for_refresh(moment)

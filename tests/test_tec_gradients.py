@@ -1,6 +1,7 @@
 """Scharr and half-window TEC gradients."""
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -178,8 +179,9 @@ def test_gradient_reads_use_literal_code_live_filter_for_partial_index(monkeypat
     )
 
 
-def test_gradient_requests_share_one_nonblocking_build(monkeypatch):
+def test_gradient_requests_share_one_cold_build_and_wait(monkeypatch):
     from concurrent.futures import Future
+    import threading
     import zgiis.maps.tec_gradients as gradients
 
     future = Future()
@@ -193,18 +195,30 @@ def test_gradient_requests_share_one_nonblocking_build(monkeypatch):
     monkeypatch.setattr(gradients, "_build_pool", Pool())
     monkeypatch.setattr(gradients, "_build_job", None)
     monkeypatch.setattr(gradients, "_cache", None)
-    first = gradients.build_tec_gradient_maps()
-    again = gradients.build_tec_gradient_maps()
-    assert not first["available"] and not again["available"]
-    assert "background" in first["message"]
-    assert len(submissions) == 1
+    monkeypatch.setattr(gradients, "_COLD_WAIT_S", 0.2)
+
+    results = []
+
+    def caller():
+        results.append(gradients.build_tec_gradient_maps())
+
+    threads = [threading.Thread(target=caller) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    time.sleep(0.05)
     ready = {"available": True, "spatial": [[1.0]]}
     future.set_result(ready)
-    assert gradients.build_tec_gradient_maps() is ready
+    for thread in threads:
+        thread.join(timeout=2)
+
+    assert len(submissions) == 1
+    assert len(results) == 2
+    assert all(item is ready for item in results)
 
 
-def test_iono_requests_share_one_nonblocking_cold_build(monkeypatch):
+def test_iono_requests_share_one_cold_build_and_wait(monkeypatch):
     from concurrent.futures import Future
+    import threading
     import zgiis.maps.tec_gradients as gradients
 
     future = Future()
@@ -219,13 +233,33 @@ def test_iono_requests_share_one_nonblocking_cold_build(monkeypatch):
     monkeypatch.setattr(gradients, "_pair_job", None)
     monkeypatch.setattr(gradients, "_pair_cache", None)
     monkeypatch.setattr(gradients, "_cached_yesterday_fields", lambda *_args: {})
+    monkeypatch.setattr(gradients, "_COLD_WAIT_S", 0.2)
 
-    first = gradients.build_iono_vtec_pair()
-    again = gradients.build_iono_vtec_pair()
+    results = []
 
-    assert not first["available"] and not again["available"]
-    assert "background" in first["message"]
+    def caller():
+        results.append(gradients.build_iono_vtec_pair())
+
+    threads = [threading.Thread(target=caller) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    # Both waiters share the one submitted job; finish it before they time out.
+    time.sleep(0.05)
+    future.set_result({
+        "available": True,
+        "message": "",
+        "night": {"available": True},
+        "morning": {"available": True},
+        "noon": {"available": True},
+        "current": {"available": True},
+        "generated_at": "2026-12-07T09:00:00+00:00",
+    })
+    for thread in threads:
+        thread.join(timeout=2)
+
     assert len(submissions) == 1
+    assert len(results) == 2
+    assert all(item["available"] for item in results)
 
 
 def test_empty_noon_window_uses_the_next_dense_quarter_hour():

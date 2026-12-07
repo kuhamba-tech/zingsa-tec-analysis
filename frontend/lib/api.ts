@@ -1538,8 +1538,9 @@ export function getIonoVtecPair(force = false): Promise<IonoVtecPairResponse> {
     const cached = peekIonoVtecPair();
     if (cached) return Promise.resolve(cached);
   }
+  // Cold builds wait up to ~18s server-side for the first real grids.
   return dedupeGet("tec/vtec-compare", () =>
-    get<IonoVtecPairResponse>("/tec/vtec-compare", { _ts: Date.now() }, 20_000).then((data) => {
+    getWithRetry<IonoVtecPairResponse>("/tec/vtec-compare", { _ts: Date.now() }, 35_000).then((data) => {
       ionoPairMemory = { at: Date.now(), data };
       return data;
     }));

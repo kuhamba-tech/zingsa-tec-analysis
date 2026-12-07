@@ -155,7 +155,7 @@ export default function ZimbabweIonoTecMaps({
           observer.disconnect();
         }
       },
-      { rootMargin: "240px", threshold: 0.01 },
+      { rootMargin: "480px", threshold: 0.01 },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -171,6 +171,7 @@ export default function ZimbabweIonoTecMaps({
     if (!inView) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
     setFailed(false);
     async function refresh(force: boolean) {
       try {
@@ -178,14 +179,23 @@ export default function ZimbabweIonoTecMaps({
         if (cancelled) return;
         setPair(payload);
         setFailed(false);
-        // Retry incomplete windows sooner; keep checking live observations.
         const complete = [payload.night, payload.morning, payload.noon, payload.current]
           .every((field) => field?.available);
-        timer = setTimeout(() => void refresh(true), complete ? 90_000 : 30_000);
+        attempt = complete ? 0 : attempt + 1;
+        // Incomplete cold responses retry quickly; settled maps poll slowly.
+        const delay = complete
+          ? 90_000
+          : attempt <= 2
+            ? 4_000
+            : attempt <= 5
+              ? 10_000
+              : 30_000;
+        timer = setTimeout(() => void refresh(true), delay);
       } catch {
         if (cancelled) return;
         setFailed(true);
-        timer = setTimeout(() => void refresh(true), 30_000);
+        attempt += 1;
+        timer = setTimeout(() => void refresh(true), attempt <= 3 ? 5_000 : 30_000);
       }
     }
     void refresh(false);
