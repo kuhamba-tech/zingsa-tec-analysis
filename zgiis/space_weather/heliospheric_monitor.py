@@ -616,6 +616,42 @@ def _observations_are_stale(payload: dict[str, Any] | None) -> bool:
     return age is not None and age > _MAX_STALE_OBSERVATION_SECONDS
 
 
+def _dst_hour_lagging(payload: dict[str, Any] | None, *, grace_minutes: float = 90.0) -> bool:
+    """True when Kyoto/NOAA hourly Dst should already have a newer hour.
+
+    Hour labels cover [H, H+1). After end-of-hour + grace, keep seeking a
+    newer kyoto-dst.json sample instead of sitting on a Delayed card.
+    """
+    if not isinstance(payload, dict):
+        return False
+    series = payload.get("dst") or {}
+    times = series.get("times") if isinstance(series, dict) else None
+    values = series.get("dst") if isinstance(series, dict) else None
+    if not isinstance(times, list) or not isinstance(values, list):
+        return False
+    latest_stamp: datetime.datetime | None = None
+    n = min(len(times), len(values))
+    for index in range(n - 1, -1, -1):
+        if values[index] is None:
+            continue
+        try:
+            number = float(values[index])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(number):
+            continue
+        stamp = _parse_iso_utc(times[index])
+        if stamp is None:
+            continue
+        latest_stamp = stamp
+        break
+    if latest_stamp is None:
+        return True
+    hour_end = latest_stamp + datetime.timedelta(hours=1)
+    age = (datetime.datetime.now(datetime.timezone.utc) - hour_end).total_seconds()
+    return age > grace_minutes * 60.0
+
+
 def _refresh_heliospheric_cache(cache_key: str, stale: dict[str, Any] | None) -> None:
     try:
         payload = _build_payload_from_sources() if cache_key == "heliospheric_monitor" else _build_payload_from_sources(include_archive=False)
@@ -683,7 +719,12 @@ def build_heliospheric_monitor(*, force_refresh: bool = False, include_archive: 
         )
         age = now - float(cached.get("ts") or 0.0)
         stale_obs = _observations_are_stale(data)
+        dst_lagging = _dst_hour_lagging(data)
         if age < ttl:
+            # Even inside TTL, keep hunting for the next Kyoto hour when Dst
+            # lags the wall clock (hourly product, ~30 min recalculation).
+            if dst_lagging and _payload_has_series(data):
+                _start_background_refresh(cache_key, data)
             return data
         if stale_obs:
             log.warning(

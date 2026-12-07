@@ -6,18 +6,26 @@ import type { SunEarthObservatoryResponse } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 
 const REFRESH_MS = 60_000;
+const SEEK_DST_MS = 30_000;
+
+function dstNeedsSeek(data: SunEarthObservatoryResponse | null): boolean {
+  const quality = data?.geomagnetic?.dst?.quality;
+  return quality === "Delayed" || quality === "Stale";
+}
 
 export function useObservatorySnapshot() {
   const [data, setData] = useState<SunEarthObservatoryResponse | null>(null);
   const [context, setContext] = useState<Pick<SunEarthObservatoryResponse, "earth_epic" | "zimbabwe_vtec"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const seekDst = dstNeedsSeek(data);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
-        const next = await getSunEarthObservatory();
+        // While Dst is Delayed/Stale, force NOAA kyoto-dst refresh until a newer hour lands.
+        const next = await getSunEarthObservatory(seekDst);
         if (!active) return;
         setData(next);
         setError(null);
@@ -29,7 +37,7 @@ export function useObservatorySnapshot() {
         if (active) setLoading(false);
       }
     };
-    const stop = startVisiblePolling(load, REFRESH_MS);
+    const stop = startVisiblePolling(load, seekDst ? SEEK_DST_MS : REFRESH_MS);
     const stopContext = startVisiblePolling(async () => {
       try {
         const next = await getSunEarthObservatoryContext();
@@ -43,7 +51,7 @@ export function useObservatorySnapshot() {
       stop();
       stopContext();
     };
-  }, []);
+  }, [seekDst]);
 
   return { data, context, error, loading };
 }

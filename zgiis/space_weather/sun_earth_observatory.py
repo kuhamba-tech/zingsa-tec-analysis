@@ -9,7 +9,7 @@ import logging
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from zgiis.space_weather.heliospheric_monitor import build_heliospheric_monitor
@@ -21,9 +21,25 @@ log = logging.getLogger(__name__)
 # alpha particles and other ions are excluded.
 _PDYN_FACTOR = 1.6726e-6
 
+# RTSW / GOES minute-scale feeds.
 _CURRENT_MAX_AGE_S = 20 * 60
 _DELAYED_MAX_AGE_S = 45 * 60
 _STALE_MAX_AGE_S = 3 * 3600
+
+# Kyoto real-time Dst is an *hourly* mean, recalculated about every 30 minutes
+# (WDC Kyoto). NOAA kyoto-dst.json timestamps are hour labels — not 1-minute
+# samples — so RTSW freshness bands wrongly mark the latest hour as STALE.
+# Ages are measured from end-of-hour (stamp + 1 h). Current covers ~one missed
+# publish cycle; Delayed covers short Kyoto/NOAA lag; Stale is a stuck feed.
+_HOURLY_CURRENT_MAX_AGE_S = 3 * 3600
+_HOURLY_DELAYED_MAX_AGE_S = 5 * 3600
+_HOURLY_STALE_MAX_AGE_S = 10 * 3600
+
+# Planetary Kp covers a 3-hour window.
+_KP_CURRENT_MAX_AGE_S = 4 * 3600
+_KP_DELAYED_MAX_AGE_S = 7 * 3600
+_KP_STALE_MAX_AGE_S = 12 * 3600
+
 _CORE_CACHE_TTL_S = 30.0
 _CORE_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 
@@ -87,14 +103,44 @@ def _age_seconds(stamp: datetime | None, now: datetime) -> float | None:
     return max(0.0, (now - stamp).total_seconds())
 
 
-def _quality(age_s: float | None, *, has_value: bool) -> str:
+def _quality(
+    age_s: float | None,
+    *,
+    has_value: bool,
+    cadence: str = "realtime",
+) -> str:
+    """Map observation age to UI quality, honouring product publication cadence.
+
+    cadence:
+      - realtime: RTSW / GOES minute feeds
+      - hourly: Kyoto/NOAA Dst hourly means (hour-labelled)
+      - kp: planetary Kp 3-hour index
+    """
     if not has_value or age_s is None:
         return "Unavailable"
-    if age_s <= _CURRENT_MAX_AGE_S:
+    if cadence == "hourly":
+        current_s, delayed_s, stale_s = (
+            _HOURLY_CURRENT_MAX_AGE_S,
+            _HOURLY_DELAYED_MAX_AGE_S,
+            _HOURLY_STALE_MAX_AGE_S,
+        )
+    elif cadence == "kp":
+        current_s, delayed_s, stale_s = (
+            _KP_CURRENT_MAX_AGE_S,
+            _KP_DELAYED_MAX_AGE_S,
+            _KP_STALE_MAX_AGE_S,
+        )
+    else:
+        current_s, delayed_s, stale_s = (
+            _CURRENT_MAX_AGE_S,
+            _DELAYED_MAX_AGE_S,
+            _STALE_MAX_AGE_S,
+        )
+    if age_s <= current_s:
         return "Current"
-    if age_s <= _DELAYED_MAX_AGE_S:
+    if age_s <= delayed_s:
         return "Delayed"
-    if age_s <= _STALE_MAX_AGE_S:
+    if age_s <= stale_s:
         return "Stale"
     return "Unavailable"
 
@@ -117,6 +163,28 @@ def _latest_pair(times: list[Any], values: list[Any]) -> tuple[Any | None, Any |
     return None, None
 
 
+def _effective_age_seconds(
+    stamp: datetime | None,
+    now: datetime,
+    *,
+    cadence: str,
+) -> float | None:
+    """Age used for quality. Hour-labelled Dst means cover [H, H+1), so treat
+    end-of-hour as the freshness reference (matches how Kyoto publishes hours)."""
+    if stamp is None:
+        return None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    reference = stamp
+    if cadence == "hourly":
+        # Hour label 18:00 UTC → mean for 18–19 UT; "current" until ~19:00+.
+        reference = stamp + timedelta(hours=1)
+    elif cadence == "kp":
+        # Kp window is three hours; stamp is typically the window start.
+        reference = stamp + timedelta(hours=3)
+    return max(0.0, (now - reference).total_seconds())
+
+
 def _metric(
     *,
     value: float | None,
@@ -125,30 +193,50 @@ def _metric(
     now: datetime,
     source: str,
     modelled: bool = False,
+    cadence: str = "realtime",
 ) -> dict[str, Any]:
     stamp = _parse_iso(time_tag)
-    age = _age_seconds(stamp, now)
-    quality = "Modelled" if modelled and value is not None else _quality(age, has_value=value is not None)
+    wall_age = _age_seconds(stamp, now)
+    age = _effective_age_seconds(stamp, now, cadence=cadence)
+    quality = (
+        "Modelled"
+        if modelled and value is not None
+        else _quality(age, has_value=value is not None, cadence=cadence)
+    )
     return {
         "value": value,
         "unit": unit,
         "observed_at": time_tag,
-        "age_seconds": None if age is None else round(age),
+        "age_seconds": None if wall_age is None else round(wall_age),
         "quality": quality,
         "source": source,
+        "cadence": cadence,
     }
 
 
 def build_sun_earth_observatory(*, force_refresh: bool = False, include_context: bool = False) -> dict[str, Any]:
     """Aggregate live drivers for the News-tab Sun–Earth Observatory."""
+    if force_refresh:
+        _CORE_CACHE["ts"] = 0.0
+        _CORE_CACHE["data"] = None
     if not force_refresh and not include_context:
         cached = _CORE_CACHE.get("data")
         age = time.time() - float(_CORE_CACHE.get("ts") or 0.0)
         if isinstance(cached, dict) and age < _CORE_CACHE_TTL_S:
-            return cached
+            dst_quality = ((cached.get("geomagnetic") or {}).get("dst") or {}).get("quality")
+            # Keep serving briefly, but do not sit on Delayed/Stale Dst — seek NOAA.
+            if dst_quality not in {"Delayed", "Stale"}:
+                return cached
 
     now = datetime.now(timezone.utc)
-    monitor = build_heliospheric_monitor(force_refresh=force_refresh, include_archive=False)
+    # When Dst is lagging an hourly publish, force a live kyoto-dst pull.
+    seek_dst = force_refresh
+    if not seek_dst:
+        cached = _CORE_CACHE.get("data")
+        if isinstance(cached, dict):
+            dst_quality = ((cached.get("geomagnetic") or {}).get("dst") or {}).get("quality")
+            seek_dst = dst_quality in {"Delayed", "Stale"}
+    monitor = build_heliospheric_monitor(force_refresh=seek_dst, include_archive=False)
     wind = monitor.get("solar_wind") or {}
     imf = monitor.get("imf") or {}
     kp = monitor.get("kp") or {}
@@ -219,8 +307,22 @@ def build_sun_earth_observatory(*, force_refresh: bool = False, include_context:
             "by": _metric(value=by, unit="nT", time_tag=by_t, now=now, source="NOAA RTSW magnetometer (GSM)"),
         },
         "geomagnetic": {
-            "kp": _metric(value=kp_value, unit="Kp", time_tag=kp_t, now=now, source="NOAA planetary Kp"),
-            "dst": _metric(value=dst_value, unit="nT", time_tag=dst_t, now=now, source="Kyoto Dst"),
+            "kp": _metric(
+                value=kp_value,
+                unit="Kp",
+                time_tag=kp_t,
+                now=now,
+                source="NOAA planetary Kp",
+                cadence="kp",
+            ),
+            "dst": _metric(
+                value=dst_value,
+                unit="nT",
+                time_tag=dst_t,
+                now=now,
+                source="Kyoto real-time / NOAA kyoto-dst (hourly)",
+                cadence="hourly",
+            ),
         },
         "xray": _metric(value=xray_long, unit="W/m²", time_tag=xray_t, now=now, source="NOAA GOES X-ray"),
         "magnetopause": {

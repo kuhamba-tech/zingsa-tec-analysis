@@ -6,7 +6,10 @@ from unittest.mock import patch
 
 import pytest
 
+from datetime import datetime, timezone
+
 from zgiis.space_weather.sun_earth_observatory import (
+    _metric,
     build_sun_earth_observatory,
     proton_dynamic_pressure_npa,
     shue_flaring_parameter,
@@ -127,6 +130,64 @@ def test_observatory_zimbabwe_vtec_uses_live_cors_mean():
     assert payload["zimbabwe_vtec"]["unit"] == "TECU"
     assert payload["zimbabwe_vtec"]["quality"] == "Current"
     assert "CORS" in payload["zimbabwe_vtec"]["source"]
+
+
+def test_hourly_dst_quality_matches_kyoto_publication_cadence():
+    """Kyoto/NOAA Dst is hourly — a 2–3 h old hour label is still Current/Delayed."""
+    now = datetime(2026, 12, 7, 21, 5, tzinfo=timezone.utc)
+    current = _metric(
+        value=-15.0,
+        unit="nT",
+        time_tag="2026-12-07T18:00:00Z",
+        now=now,
+        source="Kyoto Dst",
+        cadence="hourly",
+    )
+    delayed = _metric(
+        value=-12.0,
+        unit="nT",
+        time_tag="2026-12-07T15:00:00Z",
+        now=now,
+        source="Kyoto Dst",
+        cadence="hourly",
+    )
+    stale = _metric(
+        value=-8.0,
+        unit="nT",
+        time_tag="2026-12-07T11:00:00Z",
+        now=now,
+        source="Kyoto Dst",
+        cadence="hourly",
+    )
+    # 18:00 hour mean ends 19:00 → effective age ~2h05 at 21:05 → Current
+    assert current["quality"] == "Current"
+    # 15:00 hour mean ends 16:00 → effective age ~5h05 → Stale (>5h Delayed max)
+    assert delayed["quality"] == "Stale"
+    # Keep an explicit mid-lag Delayed case
+    mid = _metric(
+        value=-10.0,
+        unit="nT",
+        time_tag="2026-12-07T16:00:00Z",
+        now=now,
+        source="Kyoto Dst",
+        cadence="hourly",
+    )
+    # 16:00 ends 17:00 → ~4h05 → Delayed
+    assert mid["quality"] == "Delayed"
+    assert stale["quality"] == "Stale"
+
+
+def test_realtime_rtsw_still_stales_after_forty_five_minutes():
+    now = datetime(2026, 12, 7, 21, 5, tzinfo=timezone.utc)
+    wind = _metric(
+        value=560.0,
+        unit="km/s",
+        time_tag="2026-12-07T19:09:00Z",
+        now=now,
+        source="NOAA RTSW",
+        cadence="realtime",
+    )
+    assert wind["quality"] == "Stale"
 
 
 def test_observatory_snapshot_computes_proton_pdyn_and_shue_from_live_inputs():
