@@ -346,6 +346,37 @@ export interface StormAlertStatus {
   dry_run: boolean;
 }
 
+export interface AlertIntelligenceEvidence {
+  label: string;
+  value: number | string | null;
+  display: string;
+  unit: string | null;
+  available: boolean;
+  source: string;
+  observed_at: string | null;
+}
+
+export interface AlertIntelligenceAction {
+  audience: string;
+  risk: string;
+  steps: string[];
+}
+
+export interface AlertIntelligence {
+  generated_at: string;
+  level: string;
+  headline: string;
+  explanation: string;
+  confidence: string;
+  requires_operator_review: boolean;
+  evidence: AlertIntelligenceEvidence[];
+  trigger_evidence: Array<Record<string, unknown>>;
+  ekf_evidence: Array<Record<string, unknown>>;
+  data_gaps: string[];
+  actions: AlertIntelligenceAction[];
+  source_policy: string;
+}
+
 export interface SpaceWeatherHistoryRow {
   time: string;
   kp: number | null;

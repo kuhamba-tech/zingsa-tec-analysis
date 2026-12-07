@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSunEarthObservatory, getSunEarthObservatoryContext } from "@/lib/api";
 import type { SunEarthObservatoryResponse } from "@/lib/types";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -18,15 +18,30 @@ export function useObservatorySnapshot() {
   const [context, setContext] = useState<Pick<SunEarthObservatoryResponse, "earth_epic" | "zimbabwe_vtec"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const seekDst = dstNeedsSeek(data);
+  const dataRef = useRef<SunEarthObservatoryResponse | null>(null);
 
   useEffect(() => {
     let active = true;
-    const load = async () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running = false;
+
+    const schedule = (delay: number) => {
+      if (!active || document.hidden) return;
+      timer = setTimeout(() => {
+        void run();
+      }, delay);
+    };
+
+    const run = async () => {
+      timer = undefined;
+      if (!active || running || document.hidden) return;
+      running = true;
       try {
         // While Dst is Delayed/Stale, force NOAA kyoto-dst refresh until a newer hour lands.
-        const next = await getSunEarthObservatory(seekDst);
+        const seek = dstNeedsSeek(dataRef.current);
+        const next = await getSunEarthObservatory(seek);
         if (!active) return;
+        dataRef.current = next;
         setData(next);
         setError(null);
       } catch (err) {
@@ -34,10 +49,23 @@ export function useObservatorySnapshot() {
         // Keep any previous snapshot on screen; only surface an error when we have nothing yet.
         setError(err instanceof Error ? err.message : "Observatory snapshot unavailable.");
       } finally {
+        running = false;
         if (active) setLoading(false);
+        if (active && !document.hidden) {
+          schedule(dstNeedsSeek(dataRef.current) ? SEEK_DST_MS : REFRESH_MS);
+        }
       }
     };
-    const stop = startVisiblePolling(load, seekDst ? SEEK_DST_MS : REFRESH_MS);
+
+    const visibilityChanged = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (!document.hidden && !running) schedule(0);
+    };
+
+    document.addEventListener("visibilitychange", visibilityChanged);
+    schedule(0);
+
     const stopContext = startVisiblePolling(async () => {
       try {
         const next = await getSunEarthObservatoryContext();
@@ -46,12 +74,14 @@ export function useObservatorySnapshot() {
         // EPIC / VTEC are optional — never block the live Sun–Earth scene on them.
       }
     }, REFRESH_MS);
+
     return () => {
       active = false;
-      stop();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
       stopContext();
     };
-  }, [seekDst]);
+  }, []);
 
   return { data, context, error, loading };
 }

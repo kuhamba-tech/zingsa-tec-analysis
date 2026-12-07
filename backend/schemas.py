@@ -593,6 +593,37 @@ class StormAlertStatus(BaseModel):
     dry_run: bool = True
 
 
+class AlertIntelligenceEvidenceOut(BaseModel):
+    label: str
+    value: float | str | None = None
+    display: str
+    unit: str | None = None
+    available: bool
+    source: str
+    observed_at: str | None = None
+
+
+class AlertIntelligenceActionOut(BaseModel):
+    audience: str
+    risk: str
+    steps: list[str] = []
+
+
+class AlertIntelligenceOut(BaseModel):
+    generated_at: str
+    level: str
+    headline: str
+    explanation: str
+    confidence: str
+    requires_operator_review: bool
+    evidence: list[AlertIntelligenceEvidenceOut] = []
+    trigger_evidence: list[dict] = []
+    ekf_evidence: list[dict] = []
+    data_gaps: list[str] = []
+    actions: list[AlertIntelligenceActionOut] = []
+    source_policy: str
+
+
 class EarlyWarningAlertOut(BaseModel):
     alert_id: str
     rule_id: str

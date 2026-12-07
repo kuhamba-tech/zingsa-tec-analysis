@@ -13,6 +13,7 @@ import OperationalAlerts from "@/components/spaceWeather/OperationalAlerts";
 import ZimbabweIndexAlerts from "@/components/spaceWeather/ZimbabweIndexAlerts";
 import StormWatchLog from "@/components/spaceWeather/StormWatchLog";
 import StormWatchSummary from "@/components/spaceWeather/StormWatchSummary";
+import AlertIntelligencePanel from "@/components/spaceWeather/AlertIntelligencePanel";
 import type { EkfAlert, EkfStatus, StormAlertStatus } from "@/lib/types";
 
 type TabId = "active" | "watches" | "history" | "settings";
@@ -194,6 +195,7 @@ export default function EarlyWarningCentre({
       </section>
 
       <ZimbabweIndexAlerts sw={sw} solar={solar} now={now} />
+      <AlertIntelligencePanel />
 
       <section aria-labelledby="domains-heading">
         <div className={styles.sectionHeading}><h2 id="domains-heading">Monitoring domains</h2><span>Four connected perspectives</span></div>

@@ -872,6 +872,11 @@ export const getEkfStatus = () =>
 export const getEkfStatusWithRetry = () =>
   getWithRetry<EkfStatus>("/space-weather/ekf", { _ts: Date.now() }, EKF_FAST_TIMEOUT_MS);
 export const getStormAlertStatus = () => get<StormAlertStatus>("/space-weather/storm-alerts/status");
+export const getAlertIntelligence = (hours = 24) =>
+  get<import("@/lib/types").AlertIntelligence>("/space-weather/alert-intelligence", {
+    hours,
+    _ts: Date.now(),
+  });
 export const getEkfAlertLog = (hours = 24) => get<EkfAlert[]>("/space-weather/ekf/alerts", { hours });
 export const getEarlyWarningSnapshot = (hours = 168, evaluate = false) =>
   get<import("@/lib/earlyWarningTypes").EarlyWarningSnapshot>("/space-weather/early-warning", {

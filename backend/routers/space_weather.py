@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.deps import require_api_key, require_broadcast_admin
 from backend.schemas import (
+    AlertIntelligenceOut,
     CorrelationPair,
     EarlyWarningAlertOut,
     EarlyWarningSnapshotOut,
@@ -1264,6 +1265,23 @@ def early_warning_snapshot(
         authority_legend=payload.get("authority_legend") or {},
         notification_settings=_alert_notification_settings(),
     )
+
+
+@router.get("/alert-intelligence", response_model=AlertIntelligenceOut)
+def alert_intelligence(hours: float = Query(24.0, ge=1.0, le=168.0), _=Depends(require_api_key)):
+    """Explain alert evidence and return audience-specific operator actions."""
+    from zgiis.ai.alert_intelligence import build_alert_intelligence
+    from zgiis.db.ekf_alert_db import EkfAlertDB
+    from zgiis.space_weather.early_warning_service import get_early_warning_snapshot
+
+    sw = _sw()
+    active_alerts = list((get_early_warning_snapshot(hours=hours, evaluate=False).get("active") or []))
+    try:
+        ekf_alerts = EkfAlertDB().list_alerts(hours=hours)
+    except Exception as exc:
+        log.warning("Alert intelligence EKF history unavailable: %s", exc)
+        ekf_alerts = []
+    return AlertIntelligenceOut(**build_alert_intelligence(sw, active_alerts, ekf_alerts))
 
 
 @router.post("/early-warning/evaluate", response_model=EarlyWarningSnapshotOut)
