@@ -60,6 +60,10 @@ def test_format_uses_news2_broadcast_script():
 def test_dispatch_attaches_labeled_images(monkeypatch):
     monkeypatch.setenv("SLACK_SPACE_WEATHER_NEWS_WEBHOOK_URL", "https://hooks.slack.com/services/T/B/news")
     monkeypatch.setenv("STORM_ALERT_DRY_RUN", "false")
+    monkeypatch.setattr(
+        "zgiis.space_weather.dashboard_snapshot.wait_for_current_tec_map",
+        lambda **_kwargs: True,
+    )
     monkeypatch.setattr(news_slack, "news_image_attachments", lambda _b: [
         ("2 · AIA 193 Å — candidate coronal holes", "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"),
     ])

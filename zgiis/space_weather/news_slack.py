@@ -134,7 +134,11 @@ def post_news_slack(
 
 
 def dispatch_hourly_news_slack(bulletin: dict[str, Any]) -> dict[str, Any]:
-    """Best-effort Slack post: full broadcast script + labeled images."""
+    """Best-effort Slack post: full broadcast script + labeled images.
+
+    TEC map screenshots are only attached after measured Current TEC is ready.
+    Empty “Awaiting measured TEC” placeholders are never posted.
+    """
     if not news_slack_configured():
         return {
             "ok": False,
@@ -142,6 +146,13 @@ def dispatch_hourly_news_slack(bulletin: dict[str, Any]) -> dict[str, Any]:
             "channel": NEWS_SLACK_CHANNEL,
         }
     text = format_news_slack_message(bulletin)
+    # Give the Current TEC map time to finish before capture/upload.
+    try:
+        from zgiis.space_weather.dashboard_snapshot import wait_for_current_tec_map
+
+        wait_for_current_tec_map()
+    except Exception:
+        log.debug("TEC readiness wait skipped", exc_info=True)
     pictures = news_image_attachments(bulletin)
     try:
         ok, detail = post_news_slack(text, image_urls=pictures or None)

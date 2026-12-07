@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { withTrailingSlash } from "@/lib/withTrailingSlash";
+import AskSpaceWeatherAI from "./AskSpaceWeatherAI";
 import SiteTranslator from "./SiteTranslator";
 import PageErrorBoundary from "./PageErrorBoundary";
 
@@ -350,6 +351,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <PageErrorBoundary key={pathname}>{children}</PageErrorBoundary>
       </main>
       <div inert={mobileOpen ? true : undefined} suppressHydrationWarning>
+        {!captureShot && <AskSpaceWeatherAI />}
         <SiteTranslator />
       </div>
     </div>

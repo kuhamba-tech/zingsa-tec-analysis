@@ -6,9 +6,7 @@ import SolarActivityLevels from "@/components/spaceWeather/SolarActivityLevels";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from "react";
 import { SOLAR_FLUX_GUIDES } from "@/lib/solarFluxGuides";
-import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getCorsConnected, getIonoVtecPair } from "@/lib/api";
-import { loadCorsMapWithLayers } from "@/lib/loadCorsMapWithLayers";
-import { ensureLiveTecHeatmap } from "@/lib/tecHeatmapStore";
+import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getCorsConnected } from "@/lib/api";
 import { peekSpaceWeather, publishSpaceWeather, subscribeSpaceWeather } from "@/lib/spaceWeatherStore";
 import { absorbInlineBootPayload, bootSpaceWeather } from "@/lib/bootSpaceWeather";
 import { bootSolarActivity } from "@/lib/bootSolarActivity";
@@ -22,6 +20,7 @@ import { peekStations, subscribeStations } from "@/lib/stationsStore";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import { imfSeriesPoints } from "@/lib/imfBzWatch";
 import ClickableMetricGrid from "@/components/spaceWeather/ClickableMetricGrid";
+import { useObservatorySnapshot } from "@/components/spaceWeather/observatory/useObservatorySnapshot";
 import DeferredMount from "@/components/spaceWeather/DeferredMount";
 import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 const StormAnalysis = dynamic(() => import("@/components/spaceWeather/StormAnalysis"), { ssr: false });
@@ -476,6 +475,7 @@ export default function SpaceWeatherClient({
   const [imfPoints, setImfPoints] = useState<TimelinePoint[] | null>(null);
   // Always start at 0 so SSR HTML matches the first client paint; URL ?tab= is applied in useEffect.
   const [tab, setTab] = useState(0);
+  const observatory = useObservatorySnapshot();
   const [xrayRange, setXrayRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">("1D");
 
   useEffect(() => {
@@ -548,15 +548,6 @@ export default function SpaceWeatherClient({
     };
     target.addEventListener("scroll", onScroll, { passive: true });
     return () => target.removeEventListener("scroll", onScroll);
-  }, []);
-
-  useEffect(() => {
-    // Warm OpenLayers + heatmap so the overview CORS map paints like before.
-    void loadCorsMapWithLayers().catch(() => null);
-    void ensureLiveTecHeatmap();
-    return scheduleSecondary(() => {
-      void getIonoVtecPair().catch(() => undefined);
-    });
   }, []);
 
   // Seed stores during render so later effects never see an empty peek and
@@ -1159,6 +1150,8 @@ export default function SpaceWeatherClient({
         updatedUtc={sw?.updated_utc}
         liveStationCounts={liveStationCounts}
         liveMeanVtec={liveMeanVtec}
+        observatory={observatory.data}
+        observatoryVtec={observatory.context?.zimbabwe_vtec ?? observatory.data?.zimbabwe_vtec}
         solar={sa}
         solarLoading={Boolean(saLoading && !sa)}
         now={now}
@@ -1212,7 +1205,7 @@ export default function SpaceWeatherClient({
         <>
           <DeferredMount
             className="sw-deferred-block"
-            minHeight={320}
+            minHeight={loadProfile.lightPayload ? 160 : 320}
             minDelayMs={loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs}
             fallback={sectionFallback}
           >
@@ -1220,7 +1213,7 @@ export default function SpaceWeatherClient({
           </DeferredMount>
           <DeferredMount
             className="sw-deferred-block"
-            minHeight={120}
+            minHeight={loadProfile.lightPayload ? 72 : 120}
             rootMargin="40px 0px"
             minDelayMs={(loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs) + 1200}
             fallback={sectionFallback}
@@ -1256,6 +1249,7 @@ export default function SpaceWeatherClient({
           solar={sa}
           current={sw}
           liveMeanVtec={liveMeanVtec}
+          observatory={observatory}
         />
       )}
 
@@ -1559,17 +1553,64 @@ export default function SpaceWeatherClient({
             comparison, North–South spatial TEC research, and scintillation / GNSS risk context.
           </p>
           <LiveTecMultiDayChart />
-          <ZimbabweMeanDiurnalTec />
-          <ZimbabweScientificTecPlots part="climatology" />
-          {/* Defer heavy CORS / Gg labs so metric cards keep the API free on first paint. */}
-          <ZimbabweIonoResponseFigures />
-          <TecMapRmseChart />
-          <TecGradientMaps />
-          <ReceiverBiasCharts />
           <DeferredMount
             className="sw-deferred-block"
-            minHeight={280}
+            minHeight={loadProfile.lightPayload ? 160 : 240}
+            rootMargin="120px 0px"
             minDelayMs={loadProfile.heavyMountDelayMs}
+            fallback={sectionFallback}
+          >
+            <ZimbabweMeanDiurnalTec />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 160 : 280}
+            rootMargin="140px 0px"
+            minDelayMs={loadProfile.heavyMountDelayMs + 200}
+            fallback={sectionFallback}
+          >
+            <ZimbabweScientificTecPlots part="climatology" />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 180 : 300}
+            rootMargin="140px 0px"
+            minDelayMs={loadProfile.heavyMountDelayMs + 350}
+            fallback={sectionFallback}
+          >
+            <ZimbabweIonoResponseFigures />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 160 : 260}
+            rootMargin="160px 0px"
+            minDelayMs={loadProfile.heavyMountDelayMs + 500}
+            fallback={sectionFallback}
+          >
+            <TecMapRmseChart />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 200 : 360}
+            rootMargin="160px 0px"
+            minDelayMs={loadProfile.heavyMountDelayMs + 650}
+            fallback={sectionFallback}
+          >
+            <TecGradientMaps />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 160 : 280}
+            rootMargin="180px 0px"
+            minDelayMs={loadProfile.heavyMountDelayMs + 800}
+            fallback={sectionFallback}
+          >
+            <ReceiverBiasCharts />
+          </DeferredMount>
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 160 : 280}
+            minDelayMs={loadProfile.heavyMountDelayMs + 900}
             fallback={sectionFallback}
           >
             <CauseEffectTimelineStack

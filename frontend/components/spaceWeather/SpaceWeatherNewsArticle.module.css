@@ -276,8 +276,20 @@
 }
 
 .mapEmbed :global(.tec-gradient-hybrid) {
-  height: min(26rem, 50vw);
-  min-height: 15rem;
+  height: min(22rem, 42vw);
+  min-height: 14rem;
+}
+
+.mapEmbed :global(.tec-gradient-map-period-tabs) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mapEmbed :global(.tec-gradient-map-period-btn) {
+  min-height: 40px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.78rem;
 }
 
 .section {
@@ -684,15 +696,26 @@
 
 @container bulletin (max-width: 61rem) {
   .leadTop {
-    grid-template-columns: minmax(0, 1fr) minmax(13rem, 16rem);
+    grid-template-columns: 1fr;
     grid-template-areas:
-      "copy media"
-      "stats media";
-    gap: 0.85rem 1rem;
+      "copy"
+      "stats"
+      "media";
+    gap: 0.85rem;
+  }
+
+  .metaRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metaRow li:nth-child(2) {
+    grid-column: 1 / -1;
   }
 
   .heroMedia {
-    max-width: 16rem;
+    justify-self: center;
+    width: min(20rem, 100%);
+    max-width: min(20rem, 100%);
   }
 
   .statGrid {
@@ -785,8 +808,8 @@
   }
 
   .mapEmbed :global(.tec-gradient-hybrid) {
-    height: min(18rem, 72vw);
-    min-height: 12rem;
+    height: min(220px, 55vw);
+    min-height: 180px;
   }
 
   .mapEmbed :global(.tec-gradient-maps) {

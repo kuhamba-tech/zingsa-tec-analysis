@@ -122,6 +122,15 @@ export function zimbabweIonoMeasuredText(
   return `${head} ${fieldSentence("Yesterday night", pair.night)} ${fieldSentence("Yesterday morning", pair.morning)} ${fieldSentence("Yesterday noon", pair.noon)} ${fieldSentence("The current window", pair.current)}${note} One TECU is 10¹⁶ electrons per square metre. ΔTEC and ROTI stay unpublished until a quiet-day reference is validated.`;
 }
 
+type TecMapPeriod = "night" | "morning" | "noon" | "current";
+
+const TEC_MAP_PERIODS: Array<{ key: TecMapPeriod; label: string }> = [
+  { key: "night", label: "Night" },
+  { key: "morning", label: "Morning" },
+  { key: "noon", label: "Noon" },
+  { key: "current", label: "Latest" },
+];
+
 export default function ZimbabweIonoTecMaps({
   onPair,
 }: {
@@ -129,6 +138,7 @@ export default function ZimbabweIonoTecMaps({
 }) {
   const rootRef = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
+  const [activePeriod, setActivePeriod] = useState<TecMapPeriod>("current");
   const [pair, setPair] = useState<IonoVtecPairResponse | null>(() => {
     const cached = peekIonoVtecPair();
     return cached ? { ...cached, cached: true } : null;
@@ -207,6 +217,16 @@ export default function ZimbabweIonoTecMaps({
 
   const waiting = inView && !failed && pair == null;
   const scale = scaleOf(pair);
+  const activeField =
+    activePeriod === "night" ? pair?.night
+      : activePeriod === "morning" ? pair?.morning
+        : activePeriod === "noon" ? pair?.noon
+          : pair?.current;
+  const activeTitle =
+    activePeriod === "night" ? "Yesterday night"
+      : activePeriod === "morning" ? "Yesterday morning"
+        : activePeriod === "noon" ? "Yesterday noon"
+          : "Latest TEC map";
 
   return (
     <section ref={rootRef} className="tec-gradient-maps" aria-label="Yesterday night, morning, and noon TEC">
@@ -219,7 +239,7 @@ export default function ZimbabweIonoTecMaps({
         the live bin has fewer than 8 pierce points. Each map uses 15 minutes of
         code TEC. Filled colours show median vertical TEC on a 1° grid over the
         street map, inside Zimbabwe’s red border. The maps share one colour scale.
-        Elevation is at least 30°.
+        Elevation is at least 30°. One map loads at a time to keep phones responsive.
       </p>
       {!inView && (
         <p role="status">Scroll to load measured TEC maps…</p>
@@ -237,38 +257,30 @@ export default function ZimbabweIonoTecMaps({
       {pair && !pair.available && pair.message && <p role="status">{pair.message}</p>}
       {inView && (
         <>
-          <div className="tec-gradient-map-row tec-gradient-map-row-wide">
-            <TecMap
-              field={pair?.night}
-              fallbackTitle="Yesterday night"
-              scaleMax={scale}
-              waiting={waiting}
-              cached={pair?.cached || failed}
-            />
-            <TecMap
-              field={pair?.morning}
-              fallbackTitle="Yesterday morning"
-              scaleMax={scale}
-              waiting={waiting}
-              cached={pair?.cached || failed}
-            />
-            <TecMap
-              field={pair?.noon}
-              fallbackTitle="Yesterday noon"
-              scaleMax={scale}
-              waiting={waiting}
-              cached={pair?.cached || failed}
-            />
+          <div className="tec-gradient-map-period-tabs" role="tablist" aria-label="TEC map period">
+            {TEC_MAP_PERIODS.map((period) => (
+              <button
+                key={period.key}
+                type="button"
+                role="tab"
+                aria-selected={activePeriod === period.key}
+                className={`btn tec-gradient-map-period-btn${activePeriod === period.key ? " active" : ""}`}
+                onClick={() => setActivePeriod(period.key)}
+              >
+                {period.label}
+              </button>
+            ))}
           </div>
           <div className="tec-gradient-map-row tec-gradient-map-row-single">
             <TecMap
-              field={pair?.current}
-              fallbackTitle="Latest TEC map"
+              key={activePeriod}
+              field={activeField}
+              fallbackTitle={activeTitle}
               scaleMax={scale}
               waiting={waiting}
-              current
+              current={activePeriod === "current"}
               cached={pair?.cached || failed}
-              generatedAt={pair?.generated_at}
+              generatedAt={activePeriod === "current" ? pair?.generated_at : undefined}
             />
           </div>
         </>

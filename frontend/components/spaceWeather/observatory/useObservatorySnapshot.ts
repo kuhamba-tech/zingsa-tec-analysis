@@ -47,3 +47,5 @@ export function useObservatorySnapshot() {
 
   return { data, context, error, loading };
 }
+
+export type ObservatorySnapshot = ReturnType<typeof useObservatorySnapshot>;

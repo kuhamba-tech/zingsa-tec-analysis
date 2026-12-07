@@ -4928,6 +4928,21 @@ a.home-map-layer-btn {
   letter-spacing: normal;
   line-height: 1.55;
 }
+.tec-gradient-map-period-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+}
+.tec-gradient-map-period-btn {
+  min-height: 40px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.78rem;
+}
+.tec-gradient-map-period-btn.active {
+  border-color: #4dbbff;
+  color: #4dbbff;
+}
 .tec-gradient-map-row {
   display: flex;
   flex-wrap: wrap;
@@ -8897,7 +8912,7 @@ a.home-map-layer-btn {
   }
 
   .sw-deferred-block {
-    contain-intrinsic-size: 240px;
+    contain-intrinsic-size: 160px;
   }
 
   .space-weather-page .sw-metric-card {
@@ -8932,8 +8947,9 @@ a.home-map-layer-btn {
 }
 
 @media (max-width: 560px) {
+  /* Keep one column on narrow phones — do not reintroduce a 2-col override. */
   .dashboard-metric-grid.sw-metric-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     gap: 0.55rem;
   }
 
@@ -9672,7 +9688,7 @@ a.home-map-layer-btn {
   .tec-gradient-map-row,
   .tec-gradient-map-row-wide,
   .tec-gradient-map-row-single { grid-template-columns: minmax(0, 1fr); }
-  .tec-gradient-hybrid { height: clamp(260px, 80vw, 380px); }
+  .tec-gradient-hybrid { height: min(220px, 55vw); min-height: 180px; }
   .tec-gradient-time-range,
   .tec-gradient-updated { font-size: 0.78rem; line-height: 1.6; }
   .tec-gradient-map-empty { right: 0.55rem; }
@@ -9727,6 +9743,34 @@ a.home-map-layer-btn {
   .home-live-tec-below-stations { max-height: 11rem; }
   .home-tec-network-methods strong { overflow-wrap: anywhere; }
   .app-main :where(input, select, textarea) { font-size: max(16px, 1em); }
+  .app-main.space-weather-page,
+  .space-weather-page {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+  .space-weather-page .card {
+    padding: 0.85rem;
+    border-radius: 8px;
+  }
+  .space-weather-page :is(button, .btn, input, select) {
+    touch-action: manipulation;
+  }
+  .space-weather-page .line-chart-canvas {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 390px) {
+  .space-weather-page .dashboard-metric-grid.sw-metric-grid {
+    gap: 0.5rem;
+  }
+  .space-weather-page .sw-metric-card {
+    padding: 0.65rem 0.7rem;
+  }
+  .space-weather-page .sw-space-tabs {
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

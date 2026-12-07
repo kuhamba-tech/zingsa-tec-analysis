@@ -2,7 +2,6 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
-import { getSpaceWeather } from "@/lib/api";
 import {
   TEC_VTEC_SCALE,
   formatVtecDisplay,
@@ -10,9 +9,9 @@ import {
   vtecColor,
 } from "@/lib/spaceWeatherMetrics";
 import type { ObservatoryMetric } from "@/lib/types";
-import { startVisiblePolling } from "@/lib/visiblePolling";
+import { getLoadProfile } from "@/lib/loadBudget";
 import ObservatoryControls from "./ObservatoryControls";
-import { useObservatorySnapshot } from "./useObservatorySnapshot";
+import type { ObservatorySnapshot } from "./useObservatorySnapshot";
 import styles from "./LiveSunEarthObservatory.module.css";
 
 const SunEarthScene = dynamic(() => import("./SunEarthScene"), {
@@ -162,8 +161,11 @@ function ZimbabweIonoMetric({
   );
 }
 
-export default function LiveSunEarthObservatory() {
-  const { data, context, error, loading } = useObservatorySnapshot();
+export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
+  snapshot: ObservatorySnapshot;
+  fallbackVtec: number | null;
+}) {
+  const { data, context, error, loading } = snapshot;
   const earthEpic = context?.earth_epic ?? data?.earth_epic;
   const zimbabweVtec = context?.zimbabwe_vtec ?? data?.zimbabwe_vtec;
   const rootRef = useRef<HTMLElement | null>(null);
@@ -181,9 +183,9 @@ export default function LiveSunEarthObservatory() {
   const [zoomZimbabwe, setZoomZimbabwe] = useState(false);
   const [substormPhase, setSubstormPhase] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
+  const [requireSceneTap, setRequireSceneTap] = useState(false);
   const [pageVisible, setPageVisible] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
-  const [fallbackVtec, setFallbackVtec] = useState<number | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -196,8 +198,13 @@ export default function LiveSunEarthObservatory() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 720px)");
-    const apply = () => setIsMobile(mq.matches);
+    // Match CSS @media (max-width: 900px) so tablets get particle/DPR cuts.
+    const mq = window.matchMedia("(max-width: 900px)");
+    const apply = () => {
+      const mobile = mq.matches;
+      setIsMobile(mobile);
+      setRequireSceneTap(mobile || getLoadProfile().lightPayload);
+    };
     apply();
     mq.addEventListener?.("change", apply);
     return () => mq.removeEventListener?.("change", apply);
@@ -221,39 +228,20 @@ export default function LiveSunEarthObservatory() {
       (entries) => {
         const visible = entries.some((entry) => entry.isIntersecting);
         setInView(visible);
-        if (visible) setSceneMounted(true);
+        // Phones / light payloads wait for an explicit Load tap; desktop mounts when near view.
+        if (visible && !requireSceneTap) setSceneMounted(true);
       },
       { rootMargin: "160px", threshold: 0.05 },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [requireSceneTap]);
 
   useEffect(() => {
     const onFs = () => setFullscreen(document.fullscreenElement === viewportRef.current);
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
-
-  // Same live network mean as the home Zimbabwe Ionosphere card when observatory VTEC is empty.
-  useEffect(() => {
-    const observatoryHasVtec = zimbabweVtec?.value != null
-      && Number.isFinite(zimbabweVtec.value);
-    if (observatoryHasVtec) {
-      setFallbackVtec(null);
-      return;
-    }
-    const stop = startVisiblePolling(async () => {
-      try {
-        const current = await getSpaceWeather(true);
-        const next = current?.mean_vtec;
-        setFallbackVtec(next != null && Number.isFinite(next) ? next : null);
-      } catch {
-        setFallbackVtec(null);
-      }
-    }, 60_000);
-    return stop;
-  }, [zimbabweVtec?.value]);
 
   const windOk = data?.solar_wind?.speed?.value != null;
   const modelledDisabled = !windOk || data?.magnetopause?.standoff_re == null;
@@ -476,7 +464,22 @@ export default function LiveSunEarthObservatory() {
           </div>
         )}
         {!sceneMounted ? (
-          <div className={styles.viewportPlaceholder}>Scroll to load the live Sun–Earth simulation…</div>
+          <div className={styles.viewportPlaceholder}>
+            {requireSceneTap ? (
+              <>
+                <span>3D scene is deferred on this device to keep News responsive.</span>
+                <button
+                  type="button"
+                  className={`btn ${styles.loadSceneBtn}`}
+                  onClick={() => setSceneMounted(true)}
+                >
+                  Load 3D scene
+                </button>
+              </>
+            ) : (
+              "Scroll to load the live Sun–Earth simulation…"
+            )}
+          </div>
         ) : (
           <>
             {error && !data && (

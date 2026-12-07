@@ -19,7 +19,17 @@ import { runMeanVtecEkf } from "@/lib/meanVtecEkf";
 const HOUR_OPTIONS = [2, 6, 12, 24] as const;
 /** Live history query is capped at 7 days. */
 const DAY_FILTER_COUNT = 7;
+const WEEK_COMPARE_HOURS = 168;
 const REFRESH_MS = 90_000;
+const WEEK_DAY_COLORS = [
+  "#38bdf8",
+  "#f97316",
+  "#a3e635",
+  "#e879f9",
+  "#facc15",
+  "#fb7185",
+  "#22d3ee",
+];
 const GOPI_COLOR = "#38bdf8";
 const GG_COLOR = "#eab308";
 /** Chart stroke — pink so Gg stays distinct from Global TEC amber. */
@@ -354,6 +364,86 @@ function mergeSeries(
   };
 }
 
+/** Overlay each UTC day's network mean on a shared 00:00–24:00 axis for week comparison. */
+function buildWeekCompareNetworkMean(
+  series: LiveStationVtecSeries[],
+  days: string[],
+): {
+  labels: string[];
+  xValues: number[];
+  xMin: number;
+  xMax: number;
+  xStepSize: number;
+  formatXTick: (value: number) => string;
+  xLabel: string;
+  datasets: Array<{
+    label: string;
+    data: (number | null)[];
+    color: string;
+    borderWidth: number;
+    fill: boolean;
+    spanGaps: boolean;
+    tension: number;
+  }>;
+  dayCount: number;
+  stationCount: number;
+} {
+  const today = utcToday();
+  const stepMinutes = 15;
+  const binCount = (24 * 60) / stepMinutes;
+  const xValues = Array.from({ length: binCount + 1 }, (_, i) => (i * stepMinutes) / 60);
+  const labels = xValues.map((hour) => {
+    if (hour >= 24) return "24:00";
+    const h = Math.floor(hour);
+    const m = Math.round((hour - h) * 60);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  });
+  let stationCount = 0;
+  const datasets = days.flatMap((day, dayIndex) => {
+    const dayMean = buildNetworkMeanSeries(series, 24, day);
+    if (dayMean.stationCount > stationCount) stationCount = dayMean.stationCount;
+    if (!dayMean.values.some((value) => value != null)) return [];
+    const byHour = new Map<number, number>();
+    for (let i = 0; i < dayMean.values.length; i += 1) {
+      const value = dayMean.values[i];
+      const hour = dayMean.xValues?.[i];
+      if (value == null || hour == null || !Number.isFinite(hour)) continue;
+      const bin = Math.round((hour * 60) / stepMinutes) * stepMinutes;
+      byHour.set(bin, value);
+    }
+    const data = xValues.map((hour) => {
+      const bin = Math.round((hour * 60) / stepMinutes) * stepMinutes;
+      return byHour.has(bin) ? (byHour.get(bin) as number) : null;
+    });
+    return [{
+      label: formatDayChip(day, today),
+      data,
+      color: WEEK_DAY_COLORS[dayIndex % WEEK_DAY_COLORS.length],
+      borderWidth: day === today ? 2.5 : 1.75,
+      fill: false,
+      spanGaps: false,
+      tension: 0,
+    }];
+  });
+  return {
+    labels,
+    xValues,
+    xMin: 0,
+    xMax: 24,
+    xStepSize: 4,
+    formatXTick: (value) => {
+      if (value >= 24) return "24:00";
+      const h = Math.floor(value);
+      const m = Math.round((value - h) * 60);
+      return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    },
+    xLabel: "Time of day (UTC)",
+    datasets,
+    dayCount: datasets.length,
+    stationCount,
+  };
+}
+
 function buildNetworkMeanSeries(
   series: LiveStationVtecSeries[],
   hours: number,
@@ -593,8 +683,10 @@ export default function StationVtecTimePlots({
   magneticRegionStations,
 }: Props) {
   // 24h opens today's UTC day. The day chips plot any of the last 7 days.
+  // Week compare overlays those seven UTC days on one 00:00–24:00 axis.
   const [hours, setHours] = useState<(typeof HOUR_OPTIONS)[number]>(24);
   const [selectedDay, setSelectedDay] = useState<string | null>(utcToday);
+  const [weekCompare, setWeekCompare] = useState(false);
   const [series, setSeries] = useState<LiveStationVtecSeries[]>([]);
   const [globalByStation, setGlobalByStation] = useState<Record<string, GlobalTecStationSeries>>({});
   const [sites, setSites] = useState<LatLonSite[]>([]);
@@ -619,11 +711,19 @@ export default function StationVtecTimePlots({
       inFlight = true;
       if (!background) setStatus("pending");
       try {
-        const lookback = fetchHoursFor(hours, selectedDay);
+        const lookback = weekCompare
+          ? WEEK_COMPARE_HOURS
+          : fetchHoursFor(hours, selectedDay);
         const requestedStations = stationFilter?.split(",");
-        const resample = resampleMinutesForHours(selectedDay ? 24 : hours);
+        const resample = resampleMinutesForHours(weekCompare || selectedDay ? 24 : hours);
         const timeoutMs = timeoutForHours(lookback);
-        const loadRows = () => getLiveVtecByStation(lookback, resample, timeoutMs, selectedDay, requestedStations);
+        const loadRows = () => getLiveVtecByStation(
+          lookback,
+          resample,
+          timeoutMs,
+          weekCompare ? null : selectedDay,
+          requestedStations,
+        );
         let rows: LiveStationVtecSeries[];
         try {
           rows = await loadRows();
@@ -631,12 +731,24 @@ export default function StationVtecTimePlots({
           // One retry with extra headroom — concurrent map/lab traffic can stall the first call.
           await new Promise((r) => setTimeout(r, 600));
           if (cancelled) return;
-          rows = await getLiveVtecByStation(lookback, resample, timeoutMs + 30_000, selectedDay, requestedStations);
+          rows = await getLiveVtecByStation(
+            lookback,
+            resample,
+            timeoutMs + 30_000,
+            weekCompare ? null : selectedDay,
+            requestedStations,
+          );
         }
         if (rows.length === 0) {
           await new Promise((r) => setTimeout(r, 800));
           if (cancelled) return;
-          rows = await getLiveVtecByStation(lookback, resample, timeoutMs + 30_000, selectedDay, requestedStations);
+          rows = await getLiveVtecByStation(
+            lookback,
+            resample,
+            timeoutMs + 30_000,
+            weekCompare ? null : selectedDay,
+            requestedStations,
+          );
         }
         // [] is a failed history read. A real empty day is the station catalog with no points.
         if (rows.length === 0) {
@@ -735,12 +847,22 @@ export default function StationVtecTimePlots({
       window.clearInterval(id);
       clearTimeout(retryTimer);
     };
-  }, [hours, selectedDay, retry, networkMeanOnly, stationFilter]);
+  }, [hours, selectedDay, weekCompare, retry, networkMeanOnly, stationFilter]);
 
-  const loadingSlow = status === "pending" && hours >= 12;
+  const loadingSlow = status === "pending" && (hours >= 12 || weekCompare);
+  const filteredSeries = useMemo(
+    () => (stationFilter == null
+      ? series
+      : series.filter((row) => stationFilter.split(",").includes(normalizeStationCode(row.station)))),
+    [series, stationFilter],
+  );
+  const weekCompareChart = useMemo(
+    () => (weekCompare ? buildWeekCompareNetworkMean(filteredSeries, recentUtcDays(DAY_FILTER_COUNT)) : null),
+    [weekCompare, filteredSeries],
+  );
   const networkMean = useMemo(
-    () => buildNetworkMeanSeries(stationFilter == null ? series : series.filter(row => stationFilter.split(",").includes(normalizeStationCode(row.station))), hours, selectedDay),
-    [series, hours, selectedDay, stationFilter],
+    () => buildNetworkMeanSeries(filteredSeries, hours, selectedDay),
+    [filteredSeries, hours, selectedDay],
   );
   const latestNetworkMeanTime = networkMean.values.length
     ? networkMean.labels[networkMean.values.length - 1] ?? null
@@ -764,6 +886,17 @@ export default function StationVtecTimePlots({
         peakAt = networkMean.labels[index] ?? "";
       }
     }
+    if (weekCompare && weekCompareChart) {
+      return {
+        lead: "This graph means the network-mean VTEC for each of the last seven UTC days, drawn on the same 00:00–24:00 axis. Each coloured line is one day. A quiet solar-EUV day repeats a morning rise; a storm day sits above that envelope for the same hours.",
+        bullets: [
+          weekCompareChart.dayCount
+            ? `${weekCompareChart.dayCount} UTC day${weekCompareChart.dayCount === 1 ? "" : "s"} have measured network means, using up to ${weekCompareChart.stationCount} stations.`
+            : "No measured network mean is available across the last 7 UTC days.",
+          "Toggle a day in the legend to hide or show it. Switch back to Today or another day chip for the single-day graph with the EKF forecast.",
+        ],
+      };
+    }
     const windowLabel = selectedDay
       ? `${selectedDay} UTC, 00:00–24:00`
       : `the last ${hours} h`;
@@ -777,7 +910,7 @@ export default function StationVtecTimePlots({
       lead: `This graph means the average vertical TEC of the Zimbabwe CORS stations that reported live GOPI in ${windowLabel}. The solid green line is that observed mean. The dashed line, when it is drawn, is the Extended Kalman Filter forecast made before each sample is seen. Elevation below 30° and TEC outside 0–50 TECU are left out. Its importance is the ionosphere over the network: a quiet day rises through the morning, and a jump the filter does not follow is the first local sign that the mean has left that smooth curve.`,
       bullets: [measured, filter],
     };
-  }, [hours, networkEkf.predicted, networkMean.labels, networkMean.stationCount, networkMean.values, selectedDay]);
+  }, [hours, networkEkf.predicted, networkMean.labels, networkMean.stationCount, networkMean.values, selectedDay, weekCompare, weekCompareChart]);
   const interpolatedByStation = useMemo(
     () => buildInterpolatedByStation(series, sites, hours, selectedDay),
     [series, sites, hours, selectedDay],
@@ -865,7 +998,12 @@ export default function StationVtecTimePlots({
   }, [methodCompareChart]);
 
   const reporting = useMemo(() => {
-    const { windowStartMs, windowEndMs } = resolveChartWindow(hours, selectedDay);
+    const { windowStartMs, windowEndMs } = weekCompare
+      ? {
+          windowStartMs: Date.now() - WEEK_COMPARE_HOURS * 3_600_000,
+          windowEndMs: Date.now(),
+        }
+      : resolveChartWindow(hours, selectedDay);
     return series.filter((row) => {
       if (isSurveyorGeneral(row.station)) return false;
       return row.points.some((point) => {
@@ -873,7 +1011,7 @@ export default function StationVtecTimePlots({
         return Number.isFinite(ms) && ms >= windowStartMs && ms <= windowEndMs && point.vtec_tecu > 0;
       });
     }).length;
-  }, [series, hours, selectedDay]);
+  }, [series, hours, selectedDay, weekCompare]);
   const globalReporting = useMemo(() => Object.keys(globalByStation).length, [globalByStation]);
 
   if (magneticRegionStations) return <MagneticRegionTecChart stations={magneticRegionStations} series={series}
@@ -891,8 +1029,9 @@ export default function StationVtecTimePlots({
             Global TEC at each station. Dotted pink is Method 2 (Gg = Cesaroni). Purple dash-dot is
             interpolated data: inverse-distance GOPI for red (offline) sites and for any gap with no
             own sample, drawn as a continuous line from the stations that are measuring. 24h plots one
-            UTC day from 00:00 to 24:00. Choose another day to display that graph. EKF predicted lines
-            stay off until a real per-station EKF series exists.
+            UTC day from 00:00 to 24:00. Choose another day to display that graph, or Week compare to
+            overlay the last seven UTC days on one 00:00–24:00 axis. EKF predicted lines stay off until
+            a real per-station EKF series exists.
           </p>
         </div>
         <label className="station-vtec-date-picker" suppressHydrationWarning>
@@ -905,6 +1044,7 @@ export default function StationVtecTimePlots({
             onChange={(event) => {
               const day = event.target.value;
               if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day > utcToday()) return;
+              setWeekCompare(false);
               setHours(24);
               setSelectedDay(day);
             }}
@@ -919,6 +1059,7 @@ export default function StationVtecTimePlots({
               type="button"
               className={hours === h ? "active" : ""}
               onClick={() => {
+                setWeekCompare(false);
                 setHours(h);
                 setSelectedDay(h === 24 ? utcToday() : null);
               }}
@@ -929,16 +1070,17 @@ export default function StationVtecTimePlots({
         </div>
         {hours >= 24 && (
           <div className="station-vtec-day-filters" role="group" aria-label="UTC day">
-            {(selectedDay && !recentUtcDays(DAY_FILTER_COUNT).includes(selectedDay)
+            {(selectedDay && !weekCompare && !recentUtcDays(DAY_FILTER_COUNT).includes(selectedDay)
               ? [selectedDay, ...recentUtcDays(DAY_FILTER_COUNT)]
               : recentUtcDays(DAY_FILTER_COUNT)
             ).map((day) => (
               <button
                 key={day}
                 type="button"
-                className={selectedDay === day ? "active" : ""}
+                className={!weekCompare && selectedDay === day ? "active" : ""}
                 title={`${day} UTC`}
                 onClick={() => {
+                  setWeekCompare(false);
                   setHours(24);
                   setSelectedDay(day);
                 }}
@@ -946,6 +1088,18 @@ export default function StationVtecTimePlots({
                 {formatDayChip(day, utcToday())}
               </button>
             ))}
+            <button
+              type="button"
+              className={weekCompare ? "active" : ""}
+              title="Overlay the last 7 UTC days on one 00:00–24:00 graph"
+              onClick={() => {
+                setHours(24);
+                setSelectedDay(null);
+                setWeekCompare(true);
+              }}
+            >
+              Week compare
+            </button>
           </div>
         )}
       </div>
@@ -972,7 +1126,11 @@ export default function StationVtecTimePlots({
       {!networkMeanOnly && status === "ok" && (
         <p suppressHydrationWarning className="station-vtec-plots-meta">
           {reporting} of {ZINGSA_STATION_TOTAL} stations had at least one valid GOPI sample{" "}
-          {selectedDay ? `on ${selectedDay} UTC (00:00–24:00)` : `in the last ${hours} h`}
+          {weekCompare
+            ? "across the last 7 UTC days"
+            : selectedDay
+              ? `on ${selectedDay} UTC (00:00–24:00)`
+              : `in the last ${hours} h`}
           {globalReporting > 0
             ? ` · Global TEC overlay on ${globalReporting} sites${globalSource ? ` (${globalSource})` : ""}`
             : ""}
@@ -983,10 +1141,12 @@ export default function StationVtecTimePlots({
         </p>
       )}
 
-      {(networkMean.values.some((v) => v != null) || hours >= 24 || status !== "pending") && (
+      {(weekCompare
+        ? (weekCompareChart?.datasets.length ?? 0) > 0 || status !== "pending"
+        : networkMean.values.some((v) => v != null) || hours >= 24 || status !== "pending") && (
         <article
           className="card station-vtec-plot-card station-vtec-plot-card--wide"
-          aria-label="Network mean VTEC"
+          aria-label={weekCompare ? "Network mean VTEC week compare" : "Network mean VTEC"}
           suppressHydrationWarning
           aria-expanded={meanExplainOpen}
           onClick={() => setMeanExplainOpen((open) => !open)}
@@ -1002,29 +1162,54 @@ export default function StationVtecTimePlots({
         >
           <div className="station-vtec-plot-head">
             <div>
-              <strong>Network mean VTEC</strong>
+              <strong>{weekCompare ? "Network mean VTEC · week compare" : "Network mean VTEC"}</strong>
               <span>
-                {stationCodes ? "Average of stations shown on the map above with live GOPI samples" : "Average of stations with live GOPI samples"}
-                {selectedDay ? ` on ${selectedDay} UTC, plotted across 00:00–24:00` : ` for the last ${hours} h`}.
-                Elevation below 30° and TEC outside 0–50 TECU are excluded.
-                The dashed line is the Extended Kalman Filter forecast; a one-bin jump stays on the solid line.
-                {latestNetworkMeanTime ? ` Latest populated bin: ${latestNetworkMeanTime} UTC. Gaps indicate bins with no usable observations.` : ""}
+                {weekCompare
+                  ? "Each coloured line is one UTC day from the last week, plotted on the same 00:00–24:00 axis so quiet diurnal curves and storm days can be compared."
+                  : `${stationCodes ? "Average of stations shown on the map above with live GOPI samples" : "Average of stations with live GOPI samples"}${selectedDay ? ` on ${selectedDay} UTC, plotted across 00:00–24:00` : ` for the last ${hours} h`}. Elevation below 30° and TEC outside 0–50 TECU are excluded. The dashed line is the Extended Kalman Filter forecast; a one-bin jump stays on the solid line.${latestNetworkMeanTime ? ` Latest populated bin: ${latestNetworkMeanTime} UTC. Gaps indicate bins with no usable observations.` : ""}`}
               </span>
             </div>
             <div className="station-vtec-plot-stats">
               <em>
-                {(
-                  [...networkMean.values].reverse().find((v) => v != null) as number | undefined
-                )?.toFixed(1) ?? "—"}{" "}
-                TECU
+                {weekCompare
+                  ? `${weekCompareChart?.dayCount ?? 0} days`
+                  : `${(
+                    [...networkMean.values].reverse().find((v) => v != null) as number | undefined
+                  )?.toFixed(1) ?? "—"} TECU`}
               </em>
               <small>
-                {networkMean.latestStationCount} stations in latest bin · {networkMean.stationCount}{stationCodes ? ` of ${stationCodes.length} mapped` : ""} across the window
-                {latestNetworkMeanTime ? ` · latest ${latestNetworkMeanTime} UTC` : ""}
+                {weekCompare
+                  ? `${weekCompareChart?.stationCount ?? 0} stations across compared days`
+                  : `${networkMean.latestStationCount} stations in latest bin · ${networkMean.stationCount}${stationCodes ? ` of ${stationCodes.length} mapped` : ""} across the window${latestNetworkMeanTime ? ` · latest ${latestNetworkMeanTime} UTC` : ""}`}
               </small>
             </div>
           </div>
-          {networkMean.values.some((value) => value != null) ? (
+          {weekCompare ? (
+            weekCompareChart && weekCompareChart.datasets.length > 0 ? (
+          <LineChart
+            labels={weekCompareChart.labels}
+            datasets={weekCompareChart.datasets}
+            yLabel="VTEC (TECU)"
+            yMin={0}
+            yMax={50}
+            height={280}
+            preserveSamples
+            toggleableLegend
+            xValues={weekCompareChart.xValues}
+            xMin={weekCompareChart.xMin}
+            xMax={weekCompareChart.xMax}
+            xStepSize={weekCompareChart.xStepSize}
+            formatXTick={weekCompareChart.formatXTick}
+            xLabel={weekCompareChart.xLabel}
+          />
+            ) : (
+              <div className="station-vtec-plot-empty">
+                {status === "pending"
+                  ? "Loading the last 7 UTC days for week compare…"
+                  : "No measured network mean across the last 7 UTC days."}
+              </div>
+            )
+          ) : networkMean.values.some((value) => value != null) ? (
           <LineChart
             labels={networkMean.labels}
             datasets={[

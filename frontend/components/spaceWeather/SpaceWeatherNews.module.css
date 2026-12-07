@@ -975,6 +975,10 @@
 }
 
 @media (max-width: 520px) {
+  .newsPanel {
+    gap: 0.65rem;
+  }
+
   .audienceToggle {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -985,6 +989,22 @@
     padding: 0.55rem 0.65rem !important;
     font-size: 0.72rem;
     white-space: normal;
+  }
+
+  .step {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stepArt {
+    min-height: 5.5rem;
+  }
+
+  .snapshot article {
+    min-width: 0;
+  }
+
+  .readingGuide article {
+    grid-template-columns: 3.5rem minmax(0, 1fr);
   }
 }
 
@@ -1035,4 +1055,14 @@
   color: #fff;
   font-size: 0.84rem;
   line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .explainerPanel {
+    padding: 0.75rem 0.8rem 0.9rem;
+  }
+
+  .explainerNote {
+    font-size: 0.78rem;
+  }
 }

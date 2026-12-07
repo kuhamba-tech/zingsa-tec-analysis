@@ -1,6 +1,6 @@
 import { monitoringFreshness } from "./monitoringStatus";
 import { GNSS_RISK_BANDS, gnssRiskBandOf, gnssRiskFromKp } from "./gnssRiskWatch";
-import type { SolarActivityFull, SpaceWeatherCurrent } from "./types";
+import type { ObservatoryMetric, SolarActivityFull, SpaceWeatherCurrent, SunEarthObservatoryResponse } from "./types";
 import type { LiveStationCounts } from "./liveStationStatus";
 import { connectedStreamCount, formatCorsConnectedDisplay } from "./liveStationStatus";
 import { kpConditionFromValue } from "./homeSpaceWeather";
@@ -98,6 +98,8 @@ export interface MetricCardOptions {
   liveStationCounts?: LiveStationCounts | null;
   ekfFilled?: Set<string>;
   solar?: SolarActivityFull | null;
+  observatory?: SunEarthObservatoryResponse | null;
+  observatoryVtec?: ObservatoryMetric | null;
   /** Fresh CORS network mean, preferred over the current snapshot. */
   liveMeanVtec?: number | null;
   /** True while solar-activity feed is still resolving (avoid N/A flash). */
@@ -583,6 +585,14 @@ export function formatSouthwardDuration(minutes: number | null | undefined): str
 
 type FeedFreshness = "LIVE" | "DELAYED" | "STALE" | "UNAVAILABLE";
 
+function observatoryFreshness(metric?: ObservatoryMetric | null): FeedFreshness {
+  if (metric?.value == null) return "UNAVAILABLE";
+  if (metric.quality === "Current") return "LIVE";
+  if (metric.quality === "Delayed") return "DELAYED";
+  if (metric.quality === "Stale") return "STALE";
+  return "UNAVAILABLE";
+}
+
 function freshnessFromFeed(
   feed: SolarActivityFull["feed_status"][string] | undefined,
   now: number,
@@ -630,9 +640,14 @@ export function buildMetricCards(
   // feed is still pending — even if a partial `sw` / `solar` object already exists.
   const solarLoading = Boolean(opts?.solarLoading);
   const indicesLoading = Boolean(opts?.indicesLoading);
+  const observatory = opts?.observatory;
+  const obsWind = observatory?.solar_wind?.speed;
+  const obsBz = observatory?.imf?.bz;
+  const obsDst = observatory?.geomagnetic?.dst;
+  const obsVtec = opts?.observatoryVtec?.value != null ? opts.observatoryVtec : null;
   const kp = sw?.kp ?? null;
-  const dst = sw?.dst ?? null;
-  const wind = sw?.plasma_speed ?? opts?.solar?.solar_wind?.speed ?? null;
+  const dst = observatory ? obsDst?.value ?? null : sw?.dst ?? null;
+  const wind = observatory ? obsWind?.value ?? null : sw?.plasma_speed ?? opts?.solar?.solar_wind?.speed ?? null;
   const online = sw?.stations_online ?? null;
   const total = sw?.stations_total ?? null;
   const riskBand = GNSS_RISK_BANDS.find(
@@ -649,11 +664,11 @@ export function buildMetricCards(
       ? "Updating…"
       : "Unavailable"
     : formatFlareClassDisplay(flareRaw);
-  const bz = sa?.solar_wind?.bz ?? null;
-  const density = sa?.solar_wind?.density ?? null;
-  const pdyn = sa?.solar_wind?.dynamic_pressure ?? null;
-  const southMin = sa?.solar_wind?.southward_duration_minutes ?? null;
-  const vtec = opts?.liveMeanVtec ?? sw?.mean_vtec ?? null;
+  const bz = observatory ? obsBz?.value ?? null : sa?.solar_wind?.bz ?? null;
+  const density = observatory ? observatory.solar_wind.density?.value ?? null : sa?.solar_wind?.density ?? null;
+  const pdyn = observatory ? observatory.solar_wind.dynamic_pressure?.value ?? null : sa?.solar_wind?.dynamic_pressure ?? null;
+  const southMin = obsBz?.value != null && obsBz.value >= 0 ? 0 : sa?.solar_wind?.southward_duration_minutes ?? null;
+  const vtec = obsVtec?.value ?? opts?.liveMeanVtec ?? sw?.mean_vtec ?? null;
   const g = noaaGScaleFromKp(kp, indicesLoading);
 
   const liveOnline = liveCounts && liveCounts.online + liveCounts.offline > 0 ? connectedStreamCount(liveCounts) : null;
@@ -701,8 +716,8 @@ export function buildMetricCards(
   const southNote = formatSouthwardDuration(southMin);
   const bzNote = [bzOrientation, southNote].filter(Boolean).join(" · ");
 
-  const temp = sa?.solar_wind?.temperature ?? null;
-  const bt = sa?.solar_wind?.bt ?? null;
+  const temp = observatory ? observatory.solar_wind.temperature?.value ?? null : sa?.solar_wind?.temperature ?? null;
+  const bt = observatory ? observatory.imf.bt?.value ?? null : sa?.solar_wind?.bt ?? null;
 
   const windInterpretation = wind == null ? "Loading…" : solarWindInterpretation(wind);
   const windDetailRows: MetricDetailRow[] = [
@@ -749,7 +764,7 @@ export function buildMetricCards(
     windDetailRows.push({
       icon: "dyn_pressure",
       label: "Dyn. pressure",
-      value: `${pdyn.toFixed(1)} nPa`,
+      value: `${pdyn.toFixed(observatory ? 2 : 1)} nPa`,
     });
   }
 
@@ -771,7 +786,7 @@ export function buildMetricCards(
   const plasmaFresh = wind == null ? (solarLoading || indicesLoading ? "DELAYED" : freshnessFromFeed(feeds.solar_wind_plasma, now, solarRefreshFailed)) : freshnessFromFeed(feeds.solar_wind_plasma, now, solarRefreshFailed);
   const magFresh = bz == null ? (solarLoading ? "DELAYED" : freshnessFromFeed(feeds.solar_wind_mag, now, solarRefreshFailed)) : freshnessFromFeed(feeds.solar_wind_mag, now, solarRefreshFailed);
   const indicesFresh: FeedFreshness = indicesLoading ? "DELAYED" : monitoringFreshness(sw?.updated_utc, now, Boolean(sw), Boolean(opts?.refreshFailed));
-  const vtecFresh: FeedFreshness = vtec != null ? indicesFresh : indicesLoading ? "DELAYED" : "UNAVAILABLE";
+  const vtecFresh: FeedFreshness = obsVtec ? observatoryFreshness(obsVtec) : vtec != null ? indicesFresh : indicesLoading ? "DELAYED" : "UNAVAILABLE";
 
   const donkiLive = sa?.donki_status === "live";
   const donkiFlares = Array.isArray(sa?.donki_flares) ? sa.donki_flares : [];
@@ -840,8 +855,8 @@ export function buildMetricCards(
       subtitle: wind == null ? null : windInterpretation,
       valueColor: solarWindColor(wind),
       source: "NOAA SWPC RTSW",
-      observedAt: formatObservedShort(feeds.solar_wind_plasma?.timestamp) ?? formatObservedShort(sa?.updated) ?? swObserved,
-      freshness: wind == null ? (solarLoading || indicesLoading ? "DELAYED" : "UNAVAILABLE") : sa?.solar_wind?.speed != null ? plasmaFresh : indicesFresh,
+      observedAt: observatory ? formatObservedShort(obsWind?.observed_at) : formatObservedShort(feeds.solar_wind_plasma?.timestamp) ?? formatObservedShort(sa?.updated) ?? swObserved,
+      freshness: observatory ? observatoryFreshness(obsWind) : wind == null ? (solarLoading || indicesLoading ? "DELAYED" : "UNAVAILABLE") : sa?.solar_wind?.speed != null ? plasmaFresh : indicesFresh,
       detailRows: windDetailRows,
       showWindScale: true,
       activeWindSpeedCode: solarWindSpeedScaleId(wind),
@@ -856,8 +871,8 @@ export function buildMetricCards(
       note: bzNote,
       valueColor: imfBzColor(bz),
       source: "NOAA SWPC RTSW",
-      observedAt: formatObservedShort(feeds.solar_wind_mag?.timestamp) ?? formatObservedShort(sa?.updated),
-      freshness: bz == null ? (solarLoading ? "DELAYED" : "UNAVAILABLE") : magFresh,
+      observedAt: observatory ? formatObservedShort(obsBz?.observed_at) : formatObservedShort(feeds.solar_wind_mag?.timestamp) ?? formatObservedShort(sa?.updated),
+      freshness: observatory ? observatoryFreshness(obsBz) : bz == null ? (solarLoading ? "DELAYED" : "UNAVAILABLE") : magFresh,
       showBzScale: true,
       activeBzCode: imfBzScaleId(bz),
     },
@@ -885,8 +900,8 @@ export function buildMetricCards(
       subtitle: dst == null ? null : dstRingStatus(dst),
       valueColor: dstColor(dst),
       source: "NOAA / Kyoto Dst",
-      observedAt: swObserved ? `Snapshot ${swObserved}` : null,
-      freshness: dst == null ? (indicesLoading ? "DELAYED" : "UNAVAILABLE") : indicesFresh,
+      observedAt: observatory ? formatObservedShort(obsDst?.observed_at) : swObserved ? `Snapshot ${swObserved}` : null,
+      freshness: observatory ? observatoryFreshness(obsDst) : dst == null ? (indicesLoading ? "DELAYED" : "UNAVAILABLE") : indicesFresh,
       showDstScale: true,
       activeDstCode: dstRingScaleId(dst),
     },
@@ -898,7 +913,7 @@ export function buildMetricCards(
       note: ionoNote,
       valueColor: vtecColor(vtec),
       source: "ZINGSA CORS live VTEC",
-      observedAt: swObserved ? `Snapshot ${swObserved}` : null,
+      observedAt: obsVtec ? formatObservedShort(obsVtec.observed_at) : swObserved ? `Snapshot ${swObserved}` : null,
       freshness: vtecFresh,
       showTecScale: true,
       activeTecCode: vtec == null ? null : tecScaleFromVtec(vtec).code,

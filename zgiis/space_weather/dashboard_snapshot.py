@@ -2,14 +2,18 @@
 
 Slack incoming webhooks can show an image only from a public https address.
 The capture is best-effort: a failed screenshot does not block the advisory text.
+Never attach an empty “Awaiting measured TEC” map — wait for real pierce-point
+coverage, then capture, or omit the TEC image for that send.
 """
 from __future__ import annotations
 
 import logging
 import os
 import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from typing import Any
 
 import requests
 
@@ -17,6 +21,8 @@ log = logging.getLogger(__name__)
 
 _PAGE = "https://zingsa-gnss-tec.vercel.app/space-weather/"
 _BUCKET = "advisory-snapshots"
+_TEC_WAIT_S = 90.0
+_TEC_POLL_S = 5.0
 _MESSAGE_VIEWS = (
     (
         "metrics",
@@ -130,12 +136,56 @@ def publish_dashboard_snapshot(issued_at: datetime | None = None) -> str | None:
     return _store_png(png, snapshot_object_path(issued_at, token))
 
 
+def _field_has_measured_grid(field: Any) -> bool:
+    if not isinstance(field, dict) or not field.get("available"):
+        return False
+    grid = field.get("grid")
+    if not isinstance(grid, list) or not grid:
+        return False
+    if field.get("lat0") is None or field.get("lon0") is None:
+        return False
+    return True
+
+
+def current_tec_map_ready() -> bool:
+    """True when the Current TEC map has real measured pierce-point coverage."""
+    try:
+        from zgiis.maps.tec_gradients import build_iono_vtec_pair
+
+        pair = build_iono_vtec_pair()
+    except Exception:
+        log.warning("Current TEC readiness check failed", exc_info=True)
+        return False
+    if not isinstance(pair, dict):
+        return False
+    return _field_has_measured_grid(pair.get("current"))
+
+
+def wait_for_current_tec_map(
+    *,
+    timeout_s: float = _TEC_WAIT_S,
+    poll_s: float = _TEC_POLL_S,
+) -> bool:
+    """Poll until the Current TEC map is measured, or the wait expires."""
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    while True:
+        if current_tec_map_ready():
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(max(0.5, poll_s))
+
+
 def _publish_view(key: str, page: str, label: str, issued_at: datetime | None, token: str) -> tuple[str, str] | None:
     if key == "metrics":
         png = _metrics_png(page)
     elif key == "tec":
+        # Never screenshot the empty “Awaiting measured TEC” placeholder for Slack.
+        if not wait_for_current_tec_map():
+            log.warning("Skipping TEC Slack image — measured Current TEC map is not ready yet")
+            return None
         # OpenLayers + TEC grid need longer before the screenshot fires.
-        png = _capture_png(f"{token}-{key}", page, wait_seconds=18)
+        png = _capture_png(f"{token}-{key}", page, wait_seconds=22)
     else:
         png = _capture_png(f"{token}-{key}", page)
     if png is None:

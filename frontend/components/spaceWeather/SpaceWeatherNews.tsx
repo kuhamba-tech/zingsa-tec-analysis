@@ -5,7 +5,9 @@ import dynamic from "next/dynamic";
 import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
+import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import type { HourlyScience } from "@/lib/hourlyScience";
+import { getLoadProfile } from "@/lib/loadBudget";
 import { loadLineChart } from "@/lib/loadLineChart";
 import {
   buildSolarWindEducationalAnnotations,
@@ -14,7 +16,9 @@ import {
 } from "@/lib/solarWindEducationalAnnotations";
 import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
+import type { ObservatorySnapshot } from "./observatory/useObservatorySnapshot";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import DeferredMount from "./DeferredMount";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
@@ -429,7 +433,16 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
         const kpEkfValues = kpEkf?.map(sample => sample?.predicted ?? null) ?? [];
         const hasKpEkf = kpEkfValues.some(value => value != null && Number.isFinite(value));
         const calloutColor = eduNote?.callout?.color ?? panel.color;
-        return <article className={styles.explainerPanel} key={panel.name}>
+        const chartHeight = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches
+          ? 240
+          : 320;
+        return <DeferredMount
+          key={panel.name}
+          minHeight={chartHeight + 72}
+          rootMargin="80px 0px"
+          fallback={<article className={styles.explainerPanel}><p role="status">Loading {panel.name}…</p></article>}
+        >
+          <article className={styles.explainerPanel}>
           <header className={styles.explainerHead}>
             <h4 style={{ color: panel.color }}>{panel.name}</h4>
             {point && <span className={styles.explainerBadge} style={{ color: calloutColor, borderColor: calloutColor }}>{annotation}</span>}
@@ -472,7 +485,7 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
             pointCallout={point ? { x: point.time, y: point.value, color: calloutColor, label: annotation ?? "" } : undefined}
             verticalMarkers={sheathMarkers}
             highlightedWindow={edu.activityWindow ?? southward}
-            height={380}
+            height={chartHeight}
             yLabel={panel.unit}
             yMin={panel.name === "Observed Kp" ? 0 : panel.name === "Kyoto Dst" ? -20 : undefined}
             yMax={panel.name === "Observed Kp" ? 9 : panel.name === "Kyoto Dst" ? 25 : undefined}
@@ -489,7 +502,8 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
             ) : null}
             {panel.meaning}
           </p>
-        </article>;
+        </article>
+        </DeferredMount>;
       })}
     </div>
   </section>;
@@ -604,13 +618,16 @@ function chainToneClass(tone: ChainTone) {
   return styles.toneOff;
 }
 
-export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
+export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observatory }: {
   solar: SolarActivityFull | null;
   current?: SpaceWeatherCurrent | null;
   liveMeanVtec?: number | null;
+  observatory: ObservatorySnapshot;
 }) {
   const [now, setNow] = useState(0);
-  const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(null);
+  const [monitor, setMonitor] = useState<Awaited<ReturnType<typeof getHeliosphericMonitor>> | null>(
+    () => (typeof window !== "undefined" ? peekHeliosphericMonitor() : null),
+  );
   const [outlook, setOutlook] = useState<SolarBriefOutlookDay[]>([]);
   const [timelines, setTimelines] = useState<Awaited<ReturnType<typeof getTimelines>> | null>(null);
   const [ekfStatus, setEkfStatus] = useState<EkfStatus | null>(null);
@@ -622,17 +639,15 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
   const [archiveReference, setArchiveReference] = useState("");
   const [bulletinStatus, setBulletinStatus] = useState("Loading space weather news…");
 
+  // Public News first paint: bulletin + outlook + archive only.
   useEffect(() => {
     let active = true;
     const clock = window.setInterval(() => setNow(Date.now()), 30_000);
     const stop = startVisiblePolling(async () => {
       setNow(Date.now());
       await Promise.allSettled([
-        getHeliosphericMonitor().then(data => { if (active) setMonitor(data); }),
         getDailyOutlook().then(days => { if (active && days.length) setOutlook(days); })
           .finally(() => { if (active) setLoadingOutlook(false); }),
-        getTimelines(168).then(data => { if (active) setTimelines(data); }),
-        getEkfStatus().then(data => { if (active) setEkfStatus(data); }),
         getHourlyScienceArchive().then(value => { if (active) setArchiveItems(value.items); }).catch(() => {}),
         getHourlyScience().then(bulletin => {
           if (!active) return;
@@ -645,6 +660,23 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
     }, 5 * 60_000);
     return () => { active = false; stop(); window.clearInterval(clock); };
   }, []);
+
+  // Engineer feeds: heliospheric / timelines / EKF — only while Engineers is open.
+  useEffect(() => {
+    if (audience !== "engineers") return;
+    let active = true;
+    const cached = peekHeliosphericMonitor();
+    if (cached) setMonitor(cached);
+    const timelinePoints = getLoadProfile().lightPayload ? 72 : 168;
+    const stop = startVisiblePolling(async () => {
+      await Promise.allSettled([
+        getHeliosphericMonitor().then(data => { if (active) setMonitor(data); }),
+        getTimelines(timelinePoints).then(data => { if (active) setTimelines(data); }),
+        getEkfStatus().then(data => { if (active) setEkfStatus(data); }),
+      ]);
+    }, 5 * 60_000);
+    return () => { active = false; stop(); };
+  }, [audience]);
 
   useEffect(() => {
     if (!archiveReference) {
@@ -864,7 +896,7 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec }: {
 
     {audience === "public" ? (
       <>
-        <LiveSunEarthObservatory />
+        <LiveSunEarthObservatory snapshot={observatory} fallbackVtec={liveMeanVtec ?? current?.mean_vtec ?? null} />
         {bulletin ? (
           <SpaceWeatherNewsArticle
             data={bulletin}

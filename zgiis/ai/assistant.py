@@ -32,25 +32,64 @@ Behaviour rules:
 """
 
 
+def _grounded_fallback(
+    context_text: str,
+    tec_summary: Optional[dict],
+    sw: Optional[dict],
+    ekf_summary: Optional[dict],
+) -> str:
+    """Deterministic operator brief when OpenAI is not configured."""
+    lines = [
+        "ZGIIS AI Assistant is running in grounded mode (OPENAI_API_KEY not set).",
+        "The following brief uses only live platform context — no invented measurements.",
+        "",
+    ]
+    if context_text:
+        lines.append(context_text)
+    else:
+        lines.append("No live TEC / space-weather / EKF context was available for this request.")
+    if sw:
+        lines.append("")
+        lines.append(
+            "Zimbabwe note: NOAA G-scale / Kp describe planetary geomagnetic activity. "
+            "Claim a local GNSS effect only when Zimbabwe TEC, S4, CORS performance, or EKF "
+            "deviation also supports it."
+        )
+    if tec_summary or ekf_summary:
+        lines.append(
+            "Review the live Space Weather cards and EKF overlays before issuing an advisory."
+        )
+    return "\n".join(lines)
+
+
 def chat(
     messages: List[Dict[str, str]],
     tec_summary: Optional[dict] = None,
     sw: Optional[dict] = None,
     ekf_summary: Optional[dict] = None,
     live_summary: Optional[dict] = None,
+    *,
+    observation_brief: str | None = None,
+    timeout: int = 60,
 ) -> str:
     """Send chat messages to OpenAI and return the assistant reply."""
+    context_text, _, _ = build_context_block(tec_summary, sw, ekf_summary, live_summary)
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not key:
-        return (
-            "The AI assistant is not configured yet. An administrator must set the "
-            "server-only OPENAI_API_KEY environment variable."
-        )
+        return _grounded_fallback(context_text, tec_summary, sw, ekf_summary)
 
-    context_text, _, _ = build_context_block(tec_summary, sw, ekf_summary, live_summary)
     system = SYSTEM_PROMPT
     if context_text:
         system += f"\n\nLive context injected by ZGIIS platform:\n{context_text}"
+    if observation_brief:
+        system += (
+            "\n\nUse the timestamped evidence below. Distinguish current, delayed, and stale readings. "
+            "Use the selected time window. Only describe changes supported by the supplied timestamps "
+            "and observations; for station comparisons use shared bins. Explain potential GNSS effects in "
+            "Zimbabwe, and distinguish possible impacts from measured local disruptions. "
+            "VTEC is not direct evidence of a positioning failure. "
+            "Use plain text, with short paragraphs or bullets.\n\n" + observation_brief
+        )
 
     api_messages = [
         {"role": m["role"], "content": m["content"]}
@@ -79,7 +118,7 @@ def chat(
         method="POST",
     )
     try:
-        with urlopen(request, timeout=60) as response:
+        with urlopen(request, timeout=timeout) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         request_id = exc.headers.get("x-request-id", "unavailable")

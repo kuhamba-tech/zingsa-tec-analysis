@@ -1,7 +1,7 @@
 "use client";
 
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
-import { Billboard, Html, Line, OrbitControls, Stars } from "@react-three/drei";
+import { Billboard, Line, OrbitControls, Stars } from "@react-three/drei";
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { getSolarDisk, type SolarDiskRegion } from "@/lib/api";
@@ -10,6 +10,7 @@ import type { SunEarthObservatoryResponse } from "@/lib/types";
 import { subsolarPoint } from "@/lib/subsolarPoint";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./LiveSunEarthObservatory.module.css";
+import ObservatorySceneLabel from "./ObservatorySceneLabel";
 
 const SDO_PROXY = (url: string) =>
   `/api/sdo-image-proxy?url=${encodeURIComponent(url)}`;
@@ -189,6 +190,65 @@ function utcTime(timestamp: number) {
   return new Date(timestamp).toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
+function SpriteLabel({
+  text,
+  secondary,
+  position,
+  width,
+  compact = false,
+}: {
+  text: string;
+  secondary?: string;
+  position: [number, number, number];
+  width: number;
+  compact?: boolean;
+}) {
+  const texture = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    const lines = secondary ? [text, secondary] : [text];
+    const fontSize = compact ? 34 : 24;
+    const font = `${compact ? 800 : 650} ${fontSize}px Arial, sans-serif`;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.font = font;
+    const padding = compact ? 18 : 22;
+    const lineHeight = fontSize + (compact ? 0 : 8);
+    canvas.width = Math.max(
+      compact ? 96 : 160,
+      ...lines.map(line => Math.ceil(context.measureText(line).width + padding * 2)),
+    );
+    canvas.height = lineHeight * lines.length + padding * 2;
+    context.font = font;
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillStyle = "rgba(3, 9, 22, 0.92)";
+    context.strokeStyle = "rgba(180, 207, 239, 0.7)";
+    context.lineWidth = 2;
+    context.fillRect(1, 1, canvas.width - 2, canvas.height - 2);
+    context.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+    lines.forEach((line, index) => {
+      context.fillStyle = index === 0 ? "#f8fafc" : "#7dd3fc";
+      context.font = index === 0 ? font : `500 ${Math.max(16, fontSize - 4)}px Arial, sans-serif`;
+      context.fillText(line, canvas.width / 2, padding + lineHeight * (index + 0.5));
+    });
+    const next = new THREE.CanvasTexture(canvas);
+    next.colorSpace = THREE.SRGBColorSpace;
+    next.minFilter = THREE.LinearFilter;
+    next.needsUpdate = true;
+    return next;
+  }, [compact, secondary, text]);
+
+  useEffect(() => () => texture?.dispose(), [texture]);
+  if (!texture) return null;
+  const height = width * (texture.image.height / texture.image.width);
+
+  return (
+    <sprite position={position} scale={[width, height, 1]}>
+      <spriteMaterial map={texture} transparent depthTest={false} />
+    </sprite>
+  );
+}
+
 function SunDisc({ url, detail, regions, detectHoles, active, showStatus }: {
   url: string;
   detail: number;
@@ -275,12 +335,12 @@ function SunDisc({ url, detail, regions, detectHoles, active, showStatus }: {
         </mesh>
       )}
       {showStatus && (
-        <Html position={[0, -SUN_R - 0.28, 0.05]} center style={{ pointerEvents: "none" }} zIndexRange={[1, 1]}>
-          <div className={styles.sdoFrameStatus}>
-            {status}
-            {detectHoles && annotations && <span>Blue outlines · candidate coronal holes</span>}
-          </div>
-        </Html>
+        <SpriteLabel
+          position={[0, -SUN_R - 0.4, 0.05]}
+          text={status}
+          secondary={detectHoles && annotations ? "Blue outlines · candidate coronal holes" : undefined}
+          width={4.5}
+        />
       )}
       {texture && regions.map((region) => {
         const latitude = THREE.MathUtils.degToRad(region.latitude_deg);
@@ -290,11 +350,13 @@ function SunDisc({ url, detail, regions, detectHoles, active, showStatus }: {
         const x = radius * Math.cos(latitude) * Math.sin(longitude);
         const y = radius * Math.sin(latitude) + 0.1;
         return (
-          <Html key={region.number} position={[x, y, 0.05]} center style={{ pointerEvents: "none" }} zIndexRange={[1, 1]}>
-            <span className={styles.solarRegionNumber} role="img" aria-label={`NOAA active region ${region.number}`}>
-              {region.number}
-            </span>
-          </Html>
+          <SpriteLabel
+            key={region.number}
+            position={[x, y, 0.05]}
+            text={String(region.number)}
+            width={0.65}
+            compact
+          />
         );
       })}
     </>
@@ -768,50 +830,6 @@ function Magnetosphere({
   );
 }
 
-function SceneLabel({ name, caption, position, anchor }: {
-  name: string;
-  caption: string;
-  position: [number, number, number];
-  anchor: [number, number, number];
-}) {
-  const { gl, invalidate } = useThree();
-  const label = useRef<HTMLSpanElement>(null);
-  const projected = useMemo(() => new THREE.Vector3(), []);
-  const leader = useMemo(() => [new THREE.Vector3(...position), new THREE.Vector3(...anchor)], [position, anchor]);
-
-  useEffect(() => {
-    const container = gl.domElement.parentElement;
-    if (!container) return;
-    const callout = document.createElement("span");
-    const title = document.createElement("strong");
-    const description = document.createElement("span");
-    callout.className = styles.sceneCallout;
-    callout.hidden = true;
-    title.textContent = name;
-    description.textContent = caption;
-    callout.append(title, description);
-    container.append(callout);
-    label.current = callout;
-    invalidate();
-    return () => {
-      label.current = null;
-      callout.remove();
-    };
-  }, [caption, gl, invalidate, name]);
-
-  useFrame(({ camera, size }) => {
-    if (!label.current) return;
-    projected.copy(leader[0]).project(camera);
-    label.current.hidden = projected.z < -1 || projected.z > 1
-      || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1;
-    const x = Math.round((projected.x + 1) * size.width / 2);
-    const y = Math.round((1 - projected.y) * size.height / 2);
-    label.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-  });
-
-  return <Line points={leader} color="#b8c9df" lineWidth={1} transparent opacity={0.72} depthWrite={false} />;
-}
-
 function SceneBody(props: SceneProps) {
   const { camera, size, invalidate } = useThree();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
@@ -963,14 +981,14 @@ function SceneBody(props: SceneProps) {
       )}
       {showDiagramLabels && (
         <>
-          <SceneLabel
+          <ObservatorySceneLabel
             name="Solar flare (radiation)"
             caption="Live GOES X-ray response"
             position={[-4.35, 2.35, 0.3]}
             anchor={[SUN_X + SUN_R * 0.55, SUN_R * 0.42, 0.12]}
           />
           {props.showSolarWind && (
-            <SceneLabel
+            <ObservatorySceneLabel
               name="Solar wind (particles & plasma)"
               caption={speed == null ? "Waiting for live wind" : `${Math.round(speed)} km/s`}
               position={[-1.05, 1.75, 0.3]}
@@ -978,14 +996,14 @@ function SceneBody(props: SceneProps) {
             />
           )}
           {props.showMagnetosphere && (
-            <SceneLabel
+            <ObservatorySceneLabel
               name="Magnetosphere (Earth's magnetic shield)"
               caption={standoff == null ? "Waiting for standoff" : `R₀ ${standoff.toFixed(1)} R_E`}
               position={[7.45, 2.85, 0.3]}
               anchor={[6, 1.7, 0.1]}
             />
           )}
-          <SceneLabel
+          <ObservatorySceneLabel
             name="Ionosphere (upper atmosphere)"
             caption="Live Zimbabwe VTEC region"
             position={[3.35, -2.15, 0.3]}

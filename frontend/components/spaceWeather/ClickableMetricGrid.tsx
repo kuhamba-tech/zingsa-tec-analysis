@@ -42,7 +42,7 @@ import VisibleSolarDisk from "./VisibleSolarDisk";
 import SunNowCarousel from "./SunNowCarousel";
 import { MetricCardIcon, MetricDetailIcon } from "./MetricCardIcons";
 import CorsConnectedDetail from "./CorsConnectedDetail";
-import type { EkfPoint, IonoVtecPairResponse, TimelinePoint } from "@/lib/types";
+import type { EkfPoint, IonoVtecPairResponse, ObservatoryMetric, SunEarthObservatoryResponse, TimelinePoint } from "@/lib/types";
 
 interface Props {
   sw: SpaceWeatherCurrent | null;
@@ -52,6 +52,8 @@ interface Props {
   loading?: boolean;
   solar?: SolarActivityFull | null;
   liveMeanVtec?: number | null;
+  observatory?: SunEarthObservatoryResponse | null;
+  observatoryVtec?: ObservatoryMetric | null;
   solarLoading?: boolean;
   now?: number;
   refreshFailed?: boolean;
@@ -451,6 +453,7 @@ function ExplanationPanel({
   sw,
   solar,
   liveMeanVtec,
+  detailRows,
   corsPoints,
   corsEkfPoints,
   counts,
@@ -468,6 +471,7 @@ function ExplanationPanel({
   sw: SpaceWeatherCurrent | null;
   solar?: SolarActivityFull | null;
   liveMeanVtec?: number | null;
+  detailRows?: MetricDetailRow[];
   corsPoints?: TimelinePoint[] | null;
   corsEkfPoints?: EkfPoint[] | null;
   counts?: LiveStationCounts | null;
@@ -678,34 +682,11 @@ function ExplanationPanel({
           <SolarWindClassMonitor solar={solar ?? null} points={windPoints} />
         </div>
       )}
-      {metricKey === "solar_wind" && solar?.solar_wind && (
+      {metricKey === "solar_wind" && Boolean(detailRows?.length) && (
         <div className="sw-metric-explain-body" style={{ marginTop: "0.65rem" }}>
           <div className="sw-metric-explain-heading">Expanded details</div>
           <ul style={{ margin: "0.35rem 0 0", paddingLeft: "1.1rem" }}>
-            <li>
-              Speed:{" "}
-              {solar.solar_wind.speed != null
-                ? `${Math.round(solar.solar_wind.speed)} km/s`
-                : "Updating…"}
-            </li>
-            <li>
-              Density:{" "}
-              {solar.solar_wind.density != null
-                ? `${solar.solar_wind.density.toFixed(1)} p/cm³`
-                : "Updating…"}
-            </li>
-            <li>
-              Proton Temp.:{" "}
-              {solar.solar_wind.temperature != null
-                ? `${Math.round(solar.solar_wind.temperature).toLocaleString()} K`
-                : "Updating…"}
-            </li>
-            <li>
-              Dynamic pressure:{" "}
-              {solar.solar_wind.dynamic_pressure != null
-                ? `${solar.solar_wind.dynamic_pressure.toFixed(1)} nPa`
-                : "Updating…"}
-            </li>
+            {detailRows?.map((row) => <li key={row.label}>{row.label}: {row.value}</li>)}
           </ul>
         </div>
       )}
@@ -753,6 +734,8 @@ export default function ClickableMetricGrid({
   loading = false,
   solar = null,
   liveMeanVtec = null,
+  observatory = null,
+  observatoryVtec = null,
   solarLoading = false,
   now,
   refreshFailed = false,
@@ -771,6 +754,8 @@ export default function ClickableMetricGrid({
     liveStationCounts,
     solar,
     liveMeanVtec,
+    observatory,
+    observatoryVtec,
     solarLoading,
     indicesLoading: loading,
     now,
@@ -854,7 +839,8 @@ export default function ClickableMetricGrid({
           metricKey={selectedCard.key}
           sw={sw}
           solar={solar}
-          liveMeanVtec={liveMeanVtec}
+          liveMeanVtec={observatoryVtec?.value ?? liveMeanVtec}
+          detailRows={selectedCard.detailRows}
           corsPoints={corsPoints}
           corsEkfPoints={corsEkfPoints}
           counts={liveStationCounts}

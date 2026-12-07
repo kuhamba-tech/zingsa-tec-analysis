@@ -46,3 +46,51 @@ def test_metrics_attachment_skips_non_image_response(monkeypatch):
     key, page, label = dashboard_snapshot._MESSAGE_VIEWS[0]
     assert dashboard_snapshot._publish_view(key, page, label, None, "test") is None
     store.assert_not_called()
+
+
+def test_tec_attachment_skips_until_measured_map_ready(monkeypatch):
+    capture = Mock(side_effect=AssertionError("must not screenshot empty TEC"))
+    store = Mock()
+    monkeypatch.setattr(dashboard_snapshot, "wait_for_current_tec_map", Mock(return_value=False))
+    monkeypatch.setattr(dashboard_snapshot, "_capture_png", capture)
+    monkeypatch.setattr(dashboard_snapshot, "_store_png", store)
+
+    key, page, label = dashboard_snapshot._MESSAGE_VIEWS[2]
+    assert key == "tec"
+    assert dashboard_snapshot._publish_view(key, page, label, None, "test") is None
+    capture.assert_not_called()
+    store.assert_not_called()
+
+
+def test_tec_attachment_captures_after_measured_map_ready(monkeypatch):
+    png = b"\x89PNG\r\n\x1a\n" + (b"x" * 25_000)
+    capture = Mock(return_value=png)
+    store = Mock(return_value="https://example.com/tec.png")
+    monkeypatch.setattr(dashboard_snapshot, "wait_for_current_tec_map", Mock(return_value=True))
+    monkeypatch.setattr(dashboard_snapshot, "_capture_png", capture)
+    monkeypatch.setattr(dashboard_snapshot, "_store_png", store)
+
+    key, page, label = dashboard_snapshot._MESSAGE_VIEWS[2]
+    assert dashboard_snapshot._publish_view(key, page, label, None, "ready") == (
+        "6 · Current TEC map · Zimbabwe",
+        "https://example.com/tec.png",
+    )
+    capture.assert_called_once()
+    assert capture.call_args.kwargs.get("wait_seconds") == 22
+
+
+def test_field_has_measured_grid_rejects_empty_placeholder():
+    assert dashboard_snapshot._field_has_measured_grid(None) is False
+    assert dashboard_snapshot._field_has_measured_grid({"available": False, "grid": [[1.0]]}) is False
+    assert dashboard_snapshot._field_has_measured_grid({
+        "available": True,
+        "lat0": -18.0,
+        "lon0": 30.0,
+        "grid": [],
+    }) is False
+    assert dashboard_snapshot._field_has_measured_grid({
+        "available": True,
+        "lat0": -18.0,
+        "lon0": 30.0,
+        "grid": [[12.5, None], [None, 14.0]],
+    }) is True

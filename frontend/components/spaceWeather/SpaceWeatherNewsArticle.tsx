@@ -20,8 +20,12 @@ import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArt
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import FlareAnnotatedSolarDisk from "./FlareAnnotatedSolarDisk";
 import LiveRadioBlackout from "./LiveRadioBlackout";
-import ZimbabweIonoTecMaps from "./ZimbabweIonoTecMaps";
 import styles from "./SpaceWeatherNewsArticle.module.css";
+
+const ZimbabweIonoTecMaps = dynamic(() => import("./ZimbabweIonoTecMaps"), {
+  ssr: false,
+  loading: () => <p role="status">Loading measured TEC maps…</p>,
+});
 
 function useNarrowViewport(query = "(max-width: 640px)") {
   return useSyncExternalStore(
@@ -461,6 +465,7 @@ export default function SpaceWeatherNewsArticle({
                   src={heroSrc || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"}
                   alt={hero?.title || "Earth-facing Sun"}
                   liveLatest={!archived}
+                  priority
                   onError={() => heroSrc && markFailed(heroSrc)}
                 />
               ) : (

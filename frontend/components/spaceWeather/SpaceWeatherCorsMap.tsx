@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { getStations } from "@/lib/api";
-import { ensureLiveTecHeatmap, peekTecHeatmap, subscribeTecHeatmap } from "@/lib/tecHeatmapStore";
+import { ensureLiveTecHeatmap, peekTecHeatmap, releaseLiveTecHeatmap, subscribeTecHeatmap } from "@/lib/tecHeatmapStore";
 import { getLoadProfile, scheduleSecondary } from "@/lib/loadBudget";
 import { loadCorsMapWithLayers } from "@/lib/loadCorsMapWithLayers";
 import {
@@ -124,8 +124,11 @@ export default function SpaceWeatherCorsMap({ height: preferredHeight = 440, sho
 
     // Station markers use /cors/stations. TEC grid is optional overlay — defer
     // until after first paint so a slow heatmap cannot starve the map chunk.
+    let heatRetained = false;
     const cancelHeat = scheduleSecondary(() => {
-      if (!cancelled) ensureLiveTecHeatmap();
+      if (cancelled) return;
+      ensureLiveTecHeatmap();
+      heatRetained = true;
     }, getLoadProfile());
     const unsubscribeHeatmap = subscribeTecHeatmap((next) => {
       if (!cancelled && next) setHeatmap(next);
@@ -139,6 +142,7 @@ export default function SpaceWeatherCorsMap({ height: preferredHeight = 440, sho
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", pull);
       cancelHeat();
+      if (heatRetained) releaseLiveTecHeatmap();
       unsubscribeHeatmap();
     };
   }, [retry]);

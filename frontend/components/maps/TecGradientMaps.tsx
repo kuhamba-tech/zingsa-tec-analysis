@@ -653,8 +653,8 @@ export default function TecGradientMaps() {
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Fetch measurements and the map code in parallel, rather than serially.
-    void loadOpenLayers().catch(() => {});
+    // OpenLayers loads when each map panel intersects the viewport — do not
+    // preload the chunk here ahead of those observers.
     if (lastCompletedMaps && recent(lastCompletedMaps)) setMaps({ ...lastCompletedMaps, cached: true });
     const load = async () => {
       let delay = 10_000;

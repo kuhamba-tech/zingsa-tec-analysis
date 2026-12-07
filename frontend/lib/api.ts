@@ -250,12 +250,12 @@ export async function getWithRetry<T>(
   }
 }
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function post<T>(path: string, body: unknown, timeoutMs = FETCH_TIMEOUT_MS): Promise<T> {
   const res = await fetchWithTimeout(apiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(KEY ? { "X-API-Key": KEY } : {}) },
     body: JSON.stringify(body),
-  });
+  }, timeoutMs);
   if (!res.ok) throw new Error(`API POST ${path} → ${res.status}`);
   return res.json();
 }
@@ -1874,6 +1874,14 @@ export const getUnderstandingTec = async (): Promise<UnderstandingTecPayload> =>
 // ── Chat ──────────────────────────────────────────────────────────────────────
 export const sendChat = (messages: ChatMessage[], station?: string) =>
   post<ChatResponse>("/chat", { messages, station });
+
+export type SpaceWeatherGraph = "wind" | "bz" | "pressure" | "dst" | "xray";
+export type SpaceWeatherAnalysis =
+  | { kind: "graph"; hours: 1 | 24 | 168; metric: SpaceWeatherGraph }
+  | { kind: "stations"; hours: 1 | 24 | 168; first: string; second: string };
+
+export const askSpaceWeather = (question: string, analysis?: SpaceWeatherAnalysis) =>
+  post<{ reply: string; evidence: string[]; generated: boolean }>("/chat/space-weather", { question, analysis }, 50_000);
 
 // ── GIC Monitor ───────────────────────────────────────────────────────────────
 export const getGicNetwork = () => getWithRetry<GicNetwork>("/gic/network", { _ts: Date.now() });

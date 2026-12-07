@@ -7,7 +7,7 @@ import DeferredMount from "./DeferredMount";
 import SpaceWeatherCorsMap from "./SpaceWeatherCorsMap";
 import SwSectionBanner from "./SwSectionBanner";
 import dynamic from "next/dynamic";
-import { getHeliosphericMonitor, getTimelines } from "@/lib/api";
+import { getHeliosphericMonitor, getTimelines, type SpaceWeatherGraph } from "@/lib/api";
 import { getLoadProfile } from "@/lib/loadBudget";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import {
@@ -84,6 +84,7 @@ function Panel({
   analysis,
   open,
   onToggle,
+  explainMetric,
 }: {
   title: string;
   subtitle: string;
@@ -91,6 +92,7 @@ function Panel({
   analysis: ChartAnalysisBlock;
   open: boolean;
   onToggle: () => void;
+  explainMetric?: SpaceWeatherGraph;
 }) {
   return (
     <div
@@ -117,6 +119,22 @@ function Panel({
         {subtitle}
       </div>
       <div onClick={(e) => e.stopPropagation()}>{children}</div>
+      {explainMetric && (
+        <a
+          className="btn"
+          href="/space-weather/#ask-space-weather"
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (!document.getElementById("ask-space-weather")) return;
+            event.preventDefault();
+            window.dispatchEvent(new CustomEvent("space-weather:explain-graph", { detail: explainMetric }));
+            document.getElementById("ask-space-weather")?.scrollIntoView();
+          }}
+        >
+          Explain this metric
+        </a>
+      )}
       {open && <ChartAnalysisBox block={analysis} title="Scientific interpretation" />}
     </div>
   );
@@ -622,6 +640,7 @@ export default function CauseEffectTimelineStack({
                 title="1 · GOES X-ray flux"
                 subtitle="Solar flares · logarithmic W/m² · C/M/X thresholds"
                 analysis={analyses.xray}
+                explainMetric="xray"
                 open={openPanel === "xray"}
                 onToggle={() => setOpenPanel((p) => (p === "xray" ? null : "xray"))}
               >
@@ -656,6 +675,7 @@ export default function CauseEffectTimelineStack({
                 title={`${nWind} · Solar wind speed + density + proton temp.`}
                 subtitle="L1 RTSW · km/s, cm⁻³ and K · oldest → newest · toggle series in the legend"
                 analysis={analyses.wind}
+                explainMetric="wind"
                 open={openPanel === "wind"}
                 onToggle={() => setOpenPanel((p) => (p === "wind" ? null : "wind"))}
               >
@@ -705,6 +725,7 @@ export default function CauseEffectTimelineStack({
                 title={`${nImf} · IMF Bz + Bt`}
                 subtitle="L1 magnetometer · clear 0 nT line · southward Bz drives storms"
                 analysis={analyses.imf}
+                explainMetric="bz"
                 open={openPanel === "imf"}
                 onToggle={() => setOpenPanel((p) => (p === "imf" ? null : "imf"))}
               >
@@ -733,6 +754,7 @@ export default function CauseEffectTimelineStack({
                 title={`${nGeo} · Geomagnetic activity`}
                 subtitle="Live NOAA Kp / Kyoto Dst — same UTC window as solar wind & IMF"
                 analysis={analyses.geo}
+                explainMetric={geoTab === "dst" ? "dst" : undefined}
                 open={openPanel === "geo"}
                 onToggle={() => setOpenPanel((p) => (p === "geo" ? null : "geo"))}
               >
