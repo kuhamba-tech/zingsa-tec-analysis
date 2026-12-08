@@ -43,16 +43,22 @@ const LineChart = dynamic(() => loadLineChart().then(module => module.default), 
 const NEWS_PATH = "/space-weather/?tab=news";
 const NEWS_URL = `${PUBLIC_SITE_ORIGIN}${NEWS_PATH}`;
 
-const IMPACT_ARTWORK = [
-  "satellite", "farm", "grid", "radio", "mobile",
-] as const satisfies readonly ScienceArtworkKind[];
+const IMPACT_ARTWORK_BY_TITLE = [
+  [/^mobile phones\b/i, "navigation"],
+  [/^surveyors\b/i, "surveying"],
+  [/^farmers\b/i, "agriculture"],
+  [/^mining\b/i, "construction"],
+  [/^electricity\b/i, "electricity"],
+  [/^telecommunications\b/i, "telecom"],
+  [/^aviation\b/i, "flight"],
+] as const satisfies readonly (readonly [RegExp, ScienceArtworkKind])[];
 
 const IMPACT_ARTWORK_BY_ICON = {
-  survey: "satellite",
-  agriculture: "farm",
-  power: "grid",
-  aviation: "radio",
-  mobile: "mobile",
+  survey: "surveying",
+  agriculture: "agriculture",
+  power: "electricity",
+  aviation: "flight",
+  mobile: "navigation",
 } as const satisfies Record<string, ScienceArtworkKind>;
 
 const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean; eduKey?: SolarWindEduKey }> = {
@@ -628,14 +634,18 @@ export default function SpaceWeatherNewsArticle({
           )}
           {section.id === "impacts" && section.cards && (
             <div className={styles.impactGrid}>
-              {section.cards.map((card, index) => (
+              {section.cards.map((card) => (
                 <article
                   className={styles.impactCard}
                   key={card.title}
                   style={{ ["--impact-accent" as string]: card.accent || "#4dbbff" }}
                 >
                   <div className={styles.impactArtwork}>
-                    <ScienceArtwork kind={(card.icon && IMPACT_ARTWORK_BY_ICON[card.icon]) ?? IMPACT_ARTWORK[index] ?? "satellite"} />
+                    <ScienceArtwork kind={
+                      IMPACT_ARTWORK_BY_TITLE.find(([title]) => title.test(card.title.trim()))?.[1]
+                      ?? (card.icon && IMPACT_ARTWORK_BY_ICON[card.icon])
+                      ?? "satellite"
+                    } />
                   </div>
                   <div className={styles.impactCopy}>
                     {card.kicker && <span className={styles.impactKicker}>{card.kicker}</span>}

@@ -1,12 +1,102 @@
 import { useId } from "react";
 import styles from "./SpaceWeatherIntro.module.css";
 
-export type ScienceArtworkKind = "flare" | "cme" | "particles" | "satellite" | "radio" | "grid" | "research" | "farm" | "mobile";
+const SECTOR_COLORS = {
+  navigation: ["#54d8ff", "#103c65"],
+  surveying: ["#c4b5fd", "#302353"],
+  agriculture: ["#90ecab", "#174838"],
+  construction: ["#ffc576", "#503219"],
+  electricity: ["#fce48c", "#49331b"],
+  telecom: ["#f5a3dc", "#482242"],
+  flight: ["#a7dbff", "#18365e"],
+} as const;
+
+export type ScienceArtworkKind =
+  | "flare" | "cme" | "particles" | "satellite" | "radio" | "grid" | "research" | "farm" | "mobile"
+  | keyof typeof SECTOR_COLORS;
+
+function SectorArtwork({ kind, id }: { kind: keyof typeof SECTOR_COLORS; id: string }) {
+  const [accent, ground] = SECTOR_COLORS[kind];
+  return (
+    <svg className={styles.artwork} viewBox="0 0 140 150" aria-hidden="true" focusable="false">
+      <defs>
+        <radialGradient id={id} cx=".64" cy=".28" r=".78">
+          <stop stopColor={ground} />
+          <stop offset="1" stopColor="#06101e" />
+        </radialGradient>
+      </defs>
+      <rect width="140" height="150" fill={`url(#${id})`} />
+      <g fill="none" stroke={accent} opacity=".23">
+        <circle cx="70" cy="72" r="51" strokeDasharray="2 5" />
+        <path d="M19 72H26M114 72H121M70 21V28M70 116V123" />
+        <ellipse cx="70" cy="130" rx="42" ry="7" fill={accent} fillOpacity=".2" stroke="none" />
+      </g>
+      <g fill="none" stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        {kind === "navigation" && <>
+          <rect x="31" y="29" width="59" height="97" rx="9" fill="#071a2d" />
+          <path d="M37 55L60 44L84 52M37 83L57 90L84 77M51 47L57 90M73 50L66 102" opacity=".45" strokeWidth="2" />
+          <path d="M46 97L60 83L60 64L76 54" stroke="#ecfbff" strokeDasharray="3 5" strokeWidth="2.5" />
+          <path d="M67 56a9 9 0 1 1 18 0c0 6-9 15-9 15s-9-9-9-15Z" fill={accent} stroke="none" />
+          <circle cx="76" cy="55" r="3" fill="#09213a" stroke="none" />
+          <path d="M55 114H66M96 73Q112 66 114 51M100 83Q122 75 125 57" />
+        </>}
+        {kind === "surveying" && <>
+          <path d="M46 119L64 66M70 67L88 119M67 66V112M37 119H54M81 119H98" />
+          <rect x="51" y="46" width="34" height="23" rx="4" fill={ground} />
+          <path d="M60 45V35H76V45M86 51L99 48V63L86 61M29 117L49 108M99 103L119 95" />
+          <circle cx="66" cy="57" r="5" fill={accent} />
+          <path d="M99 55H113M117 45V65M107 55H127" stroke="#f5f0ff" strokeWidth="2" />
+          <circle cx="117" cy="55" r="9" strokeWidth="1.5" />
+        </>}
+        {kind === "agriculture" && <>
+          <path d="M5 119Q44 93 69 113Q101 94 135 110M18 142L53 118M47 145L69 122M88 145L92 118M121 139L110 115" opacity=".65" />
+          <path d="M38 96V62H66L81 81H106V103H37Z" fill={ground} />
+          <path d="M47 67H64L74 81H47ZM94 80V70" />
+          <circle cx="49" cy="103" r="16" fill="#09251e" />
+          <circle cx="99" cy="103" r="10" fill="#09251e" />
+          <circle cx="49" cy="103" r="5" fill={accent} stroke="none" />
+          <circle cx="99" cy="103" r="3" fill={accent} stroke="none" />
+          <path d="M54 49Q62 41 70 49M46 41Q62 25 78 41M40 33Q62 11 84 33" strokeWidth="2" />
+        </>}
+        {kind === "construction" && <>
+          <path d="M17 118L35 111M113 120L127 111M110 43L116 37M27 65L34 59" opacity=".65"/>
+          <rect x="25" y="102" width="73" height="17" rx="8" fill="#21170e" />
+          <path d="M36 111H87" strokeDasharray="3 6" />
+          <path d="M31 101V75H56L70 98ZM58 99V85H84V103" fill={ground} />
+          <path d="M39 94V82H52L59 94ZM70 84L83 52L111 60L120 90L111 94L102 67L87 64L80 85" />
+          <path d="M111 94L105 104Q112 112 123 104L128 94L120 90Z" fill={accent} />
+          <circle cx="84" cy="59" r="3" fill={accent} />
+        </>}
+        {kind === "electricity" && <>
+          <path d="M69 35L40 123M69 35L97 123M49 95H88M55 78H83M61 61H77M45 110L89 98M91 110L50 97M61 62L85 78M77 62L54 78" />
+          <path d="M28 70H108L69 48ZM34 94H104M13 78Q24 81 31 71M107 71Q115 81 128 78" strokeWidth="2" />
+          <path d="M99 27L88 48H99L95 63L114 40H104L111 27Z" fill={accent} stroke="#fff2be" strokeWidth="1" />
+        </>}
+        {kind === "telecom" && <>
+          <path d="M23 105H116M54 105L63 86L77 105" />
+          <path d="M39 55Q65 61 80 87Q53 101 35 79Q26 68 39 55Z" fill={ground} />
+          <path d="M30 59Q44 82 80 87M61 71L83 49" />
+          <circle cx="84" cy="48" r="4" fill={accent} />
+          <path d="M83 34Q98 35 98 50M86 25Q108 27 108 48M88 16Q119 19 118 48" />
+          <path d="M32 116H93M99 116H107" opacity=".55" strokeWidth="2" />
+        </>}
+        {kind === "flight" && <>
+          <path d="M17 109Q33 98 48 113T86 111T124 103" strokeDasharray="4 6" opacity=".72" />
+          <path d="M70 32Q66 26 63 33L62 56L35 72L34 82L62 72L64 88L54 96V101L70 97L86 101V96L76 88L78 72L106 82L105 72L78 56L77 33Q74 26 70 32Z" fill={accent} stroke="#eaf6ff" strokeWidth="1.5" transform="rotate(27 70 69)" />
+          <circle cx="19" cy="109" r="3" fill={accent} />
+          <circle cx="123" cy="103" r="4" fill="#061323" />
+          <path d="M24 52H40M31 46H47M95 123H111" opacity=".55" strokeWidth="2" />
+        </>}
+      </g>
+    </svg>
+  );
+}
 
 export default function ScienceArtwork({ kind }: { kind: ScienceArtworkKind }) {
   const id = useId();
   const backgroundId = id + "-background";
   const metalId = id + "-metal";
+  if (kind in SECTOR_COLORS) return <SectorArtwork kind={kind as keyof typeof SECTOR_COLORS} id={backgroundId} />;
   if (kind === "flare" || kind === "cme") {
     return <div aria-hidden="true" className={`${styles.artwork} ${styles.solarArt} ${kind === "cme" ? styles.cmeArt : ""}`}><span /></div>;
   }
