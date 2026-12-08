@@ -13,7 +13,9 @@ import {
 } from "chart.js";
 import { Chart } from "react-chartjs-2";
 import { getFlareFrequencies } from "@/lib/api";
+import { analyzeFlareFrequencyChart } from "@/lib/flareChartAnalysis";
 import type { FlareFrequenciesResponse } from "@/lib/types";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import styles from "./SolarFlareFrequencyChart.module.css";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, Tooltip, Legend);
@@ -141,8 +143,15 @@ export default function SolarFlareFrequencyChart() {
 
   const updated = stamp(payload?.updated_utc);
   const loading = !payload && !failed;
+  const analysis = useMemo(() => analyzeFlareFrequencyChart(payload), [payload]);
 
   return (
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label="Solar flare frequencies"
+      enabled={points.length > 0}
+      revision={`${points.length}:${points.at(-1)?.year ?? ""}:${points.at(-1)?.c_count ?? ""}:${points.at(-1)?.m_count ?? ""}`}
+    >
     <section className={styles.panel} aria-label="Solar flare frequencies">
       <header className={styles.header}>
         <div className={styles.titleRow}>
@@ -265,5 +274,6 @@ export default function SolarFlareFrequencyChart() {
         <p className={styles.source}>Source: {payload.source}{payload.note ? ` · ${payload.note}` : ""}</p>
       ) : null}
     </section>
+    </AnalysisExplainPanel>
   );
 }

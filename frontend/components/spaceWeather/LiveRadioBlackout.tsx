@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getRadioBlackout } from "@/lib/api";
+import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import type { RadioBlackoutResponse } from "@/lib/types";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./LiveRadioBlackout.module.css";
+
+const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
 
 const REFRESH_MS = 60_000;
 const FALLBACK_MAP = "https://services.swpc.noaa.gov/images/d-rap/global.png";
@@ -14,11 +19,57 @@ function rLevelElevated(level: string | null | undefined) {
   return /^R[1-5]$/i.test(level.trim());
 }
 
+function zimbabweImpact(haf: number | null | undefined): string {
+  if (haf == null || !Number.isFinite(haf)) {
+    return "Zimbabwe impact cannot be judged until the HAF sample near 19°S, 30°E is available.";
+  }
+  if (haf <= 0) {
+    return "D-RAP reports no positive highest affected frequency near the Zimbabwe sample point.";
+  }
+  return `Near the Zimbabwe sample point, D-RAP estimates about 1 dB of absorption at ${haf.toFixed(1)} MHz. Lower frequencies can experience greater absorption. Actual link performance depends on the path and operating frequency.`;
+}
+
+function analyzeRadioBlackout(data: RadioBlackoutResponse | null): ChartAnalysisBlock {
+  const rLevel = data?.goes_r_scale?.r_level ?? null;
+  const flux = data?.goes_r_scale?.flux_wm2;
+  const haf = data?.zimbabwe_haf_mhz ?? null;
+  const valid = data?.product_valid_at;
+  const xray = data?.xray_message?.trim() || null;
+  const proton = data?.proton_message?.trim() || null;
+  const recovery = data?.estimated_recovery?.trim() || null;
+
+  const lead =
+    "This diagram is the NOAA SWPC D-Region Absorption Prediction (D-RAP). Colour shows the highest frequency affected by about 1 dB absorption on Earth’s sunlit ionosphere. Purple/low values mean only the lowest HF bands are touched. Red/high values mean higher HF frequencies are absorbed. The GOES R scale (R0–R5) is the operational radio-blackout rating from soft X-ray flux. This product is not a geomagnetic storm, Kp, or Zimbabwe TEC forecast.";
+
+  const bullets: string[] = [
+    rLevel
+      ? `Current GOES radio-blackout level is ${rLevel}${
+          flux != null && Number.isFinite(flux) ? ` at ${flux.toExponential(2)} W/m²` : ""
+        }. R0 means no blackout; R1 begins near the M1 flare threshold.`
+      : "The live GOES R-scale reading is unavailable for this refresh.",
+    zimbabweImpact(haf),
+    xray
+      ? `SWPC X-ray message: ${xray}.`
+      : "No SWPC X-ray status line is available for this product cycle.",
+    proton
+      ? `SWPC proton message: ${proton}. Proton events can add polar-path absorption; mid-latitude Zimbabwe is mainly X-ray driven on this map.`
+      : "No SWPC proton status line is available for this product cycle.",
+    valid
+      ? `Product valid at ${valid}${recovery ? ` · recovery note: ${recovery}` : ""}.`
+      : "Product validity time is still updating.",
+    "For Zimbabwe, check D-RAP along the radio path. Use the GOES R scale for the larger dayside event and CORS TEC and S4 for local ionospheric conditions relevant to navigation.",
+  ];
+
+  return { lead, bullets };
+}
+
 export default function LiveRadioBlackout() {
   const [data, setData] = useState<RadioBlackoutResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [bust, setBust] = useState(() => Date.now());
   const [imgFailed, setImgFailed] = useState(false);
+  const [explainOpen, setExplainOpen] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -47,11 +98,16 @@ export default function LiveRadioBlackout() {
     return `${base}${base.includes("?") ? "&" : "?"}t=${bust}`;
   }, [data?.images?.global, bust]);
 
+  const analysis = useMemo(() => analyzeRadioBlackout(data), [data]);
+  useAutoOpenOnView(panelRef, explainOpen, setExplainOpen, {
+    enabled: Boolean(data || error),
+  });
+
   const rLevel = data?.goes_r_scale?.r_level ?? null;
   const haf = data?.zimbabwe_haf_mhz;
 
   return (
-    <section className={styles.panel} aria-label="Live radio blackout update">
+    <section ref={panelRef} className={styles.panel} aria-label="Live radio blackout update">
       <div className={styles.header}>
         <div className={styles.titleBlock}>
           <h3 className={styles.title}>Live radio blackout · NOAA D-RAP</h3>
@@ -122,6 +178,22 @@ export default function LiveRadioBlackout() {
       </figure>
 
       {error && <p className={styles.status} role="status">{error}</p>}
+
+      <button
+        type="button"
+        className={styles.explainBtn}
+        aria-expanded={explainOpen}
+        onClick={() => setExplainOpen((open) => !open)}
+      >
+        {explainOpen ? "Hide explanation" : "What does this graph mean?"}
+      </button>
+      {explainOpen && (
+        <ChartAnalysisBox
+          block={analysis}
+          title="What does this graph mean?"
+          afterLeadTitle="Scientific interpretation · Zimbabwe impact"
+        />
+      )}
 
       <div className={styles.footer}>
         <span>Source: {data?.source || "NOAA SWPC D-RAP"}</span>

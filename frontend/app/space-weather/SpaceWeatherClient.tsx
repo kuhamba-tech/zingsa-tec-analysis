@@ -301,9 +301,21 @@ function TimelineCard({
   const chrono = timeDomain
     ? chronoAll.filter((p) => p.ms >= timeDomain.min && p.ms <= timeDomain.max)
     : chronoAll;
+  const useLowCadenceContext = graphId === "f107" && chrono.length < 2 && chronoAll.length > 1;
+  const contextEnd = timeDomain?.max ?? chronoAll.at(-1)?.ms;
+  const lowCadencePlot = useLowCadenceContext && contextEnd != null
+    ? chronoAll
+        .filter((point) => point.ms <= contextEnd && point.ms >= contextEnd - 72 * ONE_H_MS)
+        .slice(-12)
+    : [];
+  const showLowCadenceContext = lowCadencePlot.length >= 2;
   // If a shared domain clipped everything (e.g. timelines still loading), fall
   // back to the raw series so we never flash "feed unavailable" with live points.
-  const plot = chrono.length > 0 ? chrono : chronoAll;
+  const plot = showLowCadenceContext
+    ? lowCadencePlot
+    : chrono.length > 0
+      ? chrono
+      : chronoAll;
   const labels = plot.map((p) => p.t);
   const epochs = plot.map((p) => p.ms);
   const data = plot.map((p) => p.v);
@@ -318,7 +330,7 @@ function TimelineCard({
   const ekfFlatZero = ekf.data.every((v) => v == null || v === 0);
   const showEkf = hasEkf && !(graphId.startsWith("cors-online") && observedOnline && ekfFlatZero);
   const domain =
-    (chrono.length > 0 ? timeDomain : null) ??
+    (!showLowCadenceContext && chrono.length > 0 ? timeDomain : null) ??
     sharedTimeDomain([epochs]) ??
     (epochs.length
       ? alignTimeDomain(epochs[0] - ONE_H_MS, epochs[epochs.length - 1] + ONE_H_MS)
@@ -406,6 +418,7 @@ function TimelineCard({
           />
           <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
             {source} · {plot.length} points{showEkf ? " · EKF overlay" : ""} · synced UTC axis.
+            {showLowCadenceContext && " F10.7 is sampled less frequently, so the chart includes up to 72 hours of earlier observations."}
           </div>
           <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
             {explainOpen ? "Hide explanation" : "What does this graph mean?"}

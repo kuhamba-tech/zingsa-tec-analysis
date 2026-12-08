@@ -11,7 +11,9 @@ import {
 } from "chart.js";
 import { Bar } from "react-chartjs-2";
 import { getStormDays } from "@/lib/api";
+import { analyzeStormDaysChart } from "@/lib/flareChartAnalysis";
 import type { StormDaysResponse } from "@/lib/types";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import styles from "./SolarFlareFrequencyChart.module.css";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
@@ -79,8 +81,15 @@ export default function GeomagneticStormDaysChart() {
   }, [years]);
 
   const loading = !payload && !failed;
+  const analysis = useMemo(() => analyzeStormDaysChart(payload), [payload]);
 
   return (
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label="Geomagnetic storm days per year"
+      enabled={years.length > 0}
+      revision={`${years.length}:${years.at(-1)?.year ?? ""}:${years.at(-1)?.g1 ?? ""}:${years.at(-1)?.g5 ?? ""}`}
+    >
     <section className={styles.panel} aria-label="Geomagnetic storm days per year">
       <h2 className={styles.title}>Geomagnetic storm days per year</h2>
       <h3 className={styles.subtitle}>Number of days with a geomagnetic storm per year</h3>
@@ -164,5 +173,6 @@ export default function GeomagneticStormDaysChart() {
       )}
       {payload?.source ? <p className={styles.source}>Source: {payload.source}</p> : null}
     </section>
+    </AnalysisExplainPanel>
   );
 }

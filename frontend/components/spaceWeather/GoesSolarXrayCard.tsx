@@ -9,6 +9,7 @@ import { getGoesXrayArchive } from "@/lib/api";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { FLARE_SCALE, xrayFluxColor } from "@/lib/solarEventColors";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
+import { analyzeGoesXrayExplanation } from "@/lib/heliosphericChartAnalysis";
 import type { GoesXrayTimelinePoint } from "@/lib/types";
 import { nearestReading, OBSERVATION_READOUT_TOLERANCE_MS, type AnalysisPoint } from "@/lib/stormAnalysis";
 import { loadLineChart } from "@/lib/loadLineChart";
@@ -320,8 +321,31 @@ export default function GoesSolarXrayCard({
     return { long: read(chart.longBand), short: read(chart.shortBand) };
   }, [chart, selectedTime]);
 
+  const chartAnalysis = useMemo<ChartAnalysisBlock | undefined>(() => {
+    if (!chart) return analysis;
+    const longs = chart.longBand.filter((value): value is number => value != null && Number.isFinite(value) && value > 0);
+    const latest = longs.at(-1) ?? null;
+    const peak = longs.length ? Math.max(...longs) : null;
+    const fromChart = analyzeGoesXrayExplanation({
+      sampleCount: longs.length || undefined,
+      latest,
+      peak,
+    });
+    if (!analysis) return fromChart;
+    return {
+      lead: fromChart.lead || analysis.lead,
+      bullets: [
+        ...fromChart.bullets,
+        ...analysis.bullets.filter((bullet) => !fromChart.bullets.includes(bullet)),
+      ],
+    };
+  }, [analysis, chart]);
+  const analysisKey = chartAnalysis
+    ? `${chart?.epochs[0] ?? ""}:${chart?.epochs.at(-1) ?? ""}:${chartAnalysis.lead}:${chartAnalysis.bullets.join("|")}`
+    : "none";
+
   const hasData = Boolean(chart);
-  const interactive = Boolean(hasData && onToggle);
+  const interactive = Boolean(hasData && (chartAnalysis || onToggle));
   const cardRef = useRef<HTMLDivElement>(null);
   const [localOpen, setLocalOpen] = useState(false);
   const explainOpen = Boolean(explanationOpen) || localOpen;
@@ -490,11 +514,12 @@ export default function GoesSolarXrayCard({
               {explainOpen ? "Hide explanation" : "What does this graph mean?"}
             </div>
           ) : null}
-          {explainOpen && analysis ? (
+          {explainOpen && chartAnalysis ? (
             <ChartAnalysisBox
-              block={analysis}
+              key={analysisKey}
+              block={chartAnalysis}
               title="What does this graph mean?"
-              afterLeadTitle="Scientific interpretation"
+              afterLeadTitle="Scientific interpretation · Zimbabwe impact"
             />
           ) : null}
         </>

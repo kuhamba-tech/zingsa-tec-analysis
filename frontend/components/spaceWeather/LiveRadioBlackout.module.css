@@ -127,6 +127,19 @@
   color: rgba(255, 255, 255, 0.85);
 }
 
+.explainBtn {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #4dbbff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  width: fit-content;
+}
+
 @media (max-width: 720px) {
   .panel {
     padding: 0.75rem 0.8rem;

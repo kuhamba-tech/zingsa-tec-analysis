@@ -16,7 +16,9 @@ import {
 import { Chart } from "react-chartjs-2";
 import { formatUtcDayShort } from "@/lib/chartTimeAxis";
 import { getFlareMonth, getGfzKpAnalysis } from "@/lib/api";
+import { analyzeDailyStormKpChart, analyzeFlareMonthChart } from "@/lib/flareChartAnalysis";
 import type { FlareMonthDay, FlareMonthResponse, GfzKpDailyPoint } from "@/lib/types";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import styles from "./SolarFlareFrequencyChart.module.css";
 
 ChartJS.register(CategoryScale, LinearScale, BarController, BarElement, LineController, LineElement, PointElement, Tooltip, Legend);
@@ -143,9 +145,16 @@ export default function SolarFlareMonthChart({ showDailyStorms = false, start, e
   );
 
   const loading = !payload && !failed;
+  const analysis = useMemo(() => analyzeFlareMonthChart(days), [days]);
 
   return (
     <>
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label="Solar flares and sunspot number"
+      enabled={hasSolarData}
+      revision={`${start ?? ""}:${end ?? ""}:${days.length}:${days[0]?.date ?? ""}:${days.at(-1)?.date ?? ""}`}
+    >
     <section className={styles.panel} aria-label="Daily solar flares and sunspot number">
       <h2 className={styles.title}>Solar flares and sunspot number</h2>
       <h3 className={styles.subtitle}>{start && end ? `${start} to ${end} UTC` : "Past month"}</h3>
@@ -243,6 +252,7 @@ export default function SolarFlareMonthChart({ showDailyStorms = false, start, e
       )}
       {payload?.source ? <p className={styles.source}>Source: {payload.source}</p> : null}
     </section>
+    </AnalysisExplainPanel>
     {showDailyStorms && days.length > 0 && <DailyStormChart key={`${days[0].date}/${days[days.length - 1].date}`} days={days} />}
     </>
   );
@@ -278,8 +288,16 @@ function DailyStormChart({ days }: { days: FlareMonthDay[] }) {
     const byDate = new Map(rows?.map(row => [row.date, row.kp_peak ?? row.kp]));
     return days.map(day => byDate.get(day.date) ?? null);
   }, [days, rows]);
+  const analysis = useMemo(() => analyzeDailyStormKpChart(days, peaks), [days, peaks]);
+  const hasPeaks = peaks.some(kp => kp != null);
 
   return (
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label="Daily geomagnetic storm activity"
+      enabled={Boolean(rows && hasPeaks)}
+      revision={`${start}:${end}:${peaks.filter((kp) => kp != null).length}:${peaks.reduce<number>((sum, kp) => sum + (kp ?? 0), 0)}`}
+    >
     <section className={styles.panel} aria-label="Daily geomagnetic storm activity">
       <h2 className={styles.title}>Daily geomagnetic storm activity</h2>
       <p className={styles.copy}>Highest observed Kp for each UTC day in the selected window. Blank days have no Kp observations.</p>
@@ -317,5 +335,6 @@ function DailyStormChart({ days }: { days: FlareMonthDay[] }) {
       </div>}
       <p className={styles.source}>Source: GFZ Potsdam Kp index</p>
     </section>
+    </AnalysisExplainPanel>
   );
 }
