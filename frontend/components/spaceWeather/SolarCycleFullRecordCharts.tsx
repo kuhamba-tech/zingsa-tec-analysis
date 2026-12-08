@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import LineChart from "@/components/charts/LineChart";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
 import { getSolarCycleIndices } from "@/lib/api";
@@ -145,8 +145,7 @@ const SolarCyclePlot = memo(function SolarCyclePlot({ plot, model, coverage }: {
 }) {
   const ref = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
-  const setOpenTrue = useCallback(() => setOpen(true), []);
-  useAutoOpenOnView(ref, open, setOpenTrue);
+  useAutoOpenOnView(ref, open, setOpen);
 
   return (
     <section ref={ref} className={styles.plot} aria-label={plot.title}>

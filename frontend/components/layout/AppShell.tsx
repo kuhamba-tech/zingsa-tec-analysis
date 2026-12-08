@@ -1,12 +1,14 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { withTrailingSlash } from "@/lib/withTrailingSlash";
-import AskSpaceWeatherAI from "./AskSpaceWeatherAI";
 import SiteTranslator from "./SiteTranslator";
 import PageErrorBoundary from "./PageErrorBoundary";
+
+const AskSpaceWeatherAI = dynamic(() => import("./AskSpaceWeatherAI"), { ssr: false });
 
 type NavItem = {
   href: string;

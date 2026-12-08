@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Chart as ChartJS,
   LinearScale,
@@ -94,8 +94,7 @@ function Section({
 }) {
   const ref = useRef<HTMLElement>(null);
   const [open, setOpen] = useState(false);
-  const setOpenTrue = useCallback(() => setOpen(true), []);
-  useAutoOpenOnView(ref, open, setOpenTrue);
+  useAutoOpenOnView(ref, open, setOpen);
   const toggle = () => setOpen((value) => !value);
 
   return (

@@ -129,11 +129,21 @@ def fill_plasma_history(stored, *, start: datetime, stop: datetime, now: datetim
     step = timedelta(minutes=15)
     days = [start.date() + timedelta(days=i) for i in range((stop.date() - start.date()).days + 1)]
     missing_days = []
+    recent_start = (stop - timedelta(days=3)).date()
     for day in days:
         buckets = _expected_buckets(day, start, stop)
         if not buckets:
             continue
-        if any(sum(bucket in existing[metric] for bucket in buckets) < len(buckets) * 0.8 for metric in metrics):
+        coverage_gaps = any(
+            sum(bucket in existing[metric] for bucket in buckets) < len(buckets)
+            for metric in metrics
+        )
+        sparse_history = any(
+            sum(bucket in existing[metric] for bucket in buckets) < len(buckets) * 0.8
+            for metric in metrics
+        )
+        completed_recent_day = recent_start <= day < stop.date()
+        if sparse_history or (completed_recent_day and coverage_gaps):
             missing_days.append(day)
     hour = int(now.timestamp() // 3600)
 

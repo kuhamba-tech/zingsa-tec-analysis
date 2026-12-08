@@ -132,7 +132,6 @@ def snapshot_rows(row: dict[str, Any]):
     fields = {
         "kp": row.get("kp"),
         "dst": row.get("dst"),
-        "f107": row.get("f107"),
         "solar_wind": row.get("plasma_speed"),
         "s4": row.get("s4"),
         "gnss_risk": row.get("gnss_risk_score"),

@@ -1063,7 +1063,7 @@ function SceneBody(props: SceneProps) {
           <ObservatorySceneLabel
             name="Solar flare (radiation)"
             caption="Live GOES X-ray response"
-            position={[-4.35, 2.35, 0.3]}
+            position={[-5.35, 3.45, 0.3]}
             anchor={[SUN_X + SOLAR_FLARE_LOCAL[0], SOLAR_FLARE_LOCAL[1], SOLAR_FLARE_LOCAL[2]]}
             anchorRef={flareTip}
           />
@@ -1071,22 +1071,22 @@ function SceneBody(props: SceneProps) {
             <ObservatorySceneLabel
               name="Solar wind (particles & plasma)"
               caption={windCaption}
-              position={[-1.05, 1.75, 0.3]}
-              anchor={[-0.5, 0.54, 0.15]}
+              position={[0.35, 3.15, 0.3]}
+              anchor={[-0.35, 0.48, 0.15]}
             />
           )}
           {props.showMagnetosphere && (
             <ObservatorySceneLabel
               name="Magnetosphere (Earth's magnetic shield)"
               caption={standoff == null ? "Waiting for standoff" : `R₀ ${standoff.toFixed(1)} R_E`}
-              position={[7.45, 2.85, 0.3]}
+              position={[7.55, 3.85, 0.3]}
               anchor={[6, 1.7, 0.1]}
             />
           )}
           <ObservatorySceneLabel
             name="Ionosphere (upper atmosphere)"
             caption="Live Zimbabwe VTEC region"
-            position={[3.35, -2.15, 0.3]}
+            position={[3.55, -2.55, 0.3]}
             anchor={[4.74, -0.98, 0.26]}
           />
         </>

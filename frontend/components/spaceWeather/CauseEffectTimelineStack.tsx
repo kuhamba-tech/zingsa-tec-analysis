@@ -1,11 +1,10 @@
 "use client";
 import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDateRange";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useContext, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useContext, type ReactNode } from "react";
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import LocalIonosphereObservations from "./LocalIonosphereObservations";
 import DeferredMount from "./DeferredMount";
-import SpaceWeatherCorsMap from "./SpaceWeatherCorsMap";
 import SwSectionBanner from "./SwSectionBanner";
 import dynamic from "next/dynamic";
 import { getHeliosphericMonitor, getTimelines, type SpaceWeatherGraph } from "@/lib/api";
@@ -38,6 +37,10 @@ const LineChart = dynamic(() => loadLineChart().then((m) => m.default), {
 });
 const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), {
   ssr: false,
+});
+const SpaceWeatherCorsMap = dynamic(() => import("./SpaceWeatherCorsMap"), {
+  ssr: false,
+  loading: () => <p role="status">Loading Zimbabwe CORS map…</p>,
 });
 const GoesXrayLastDayChart = dynamic(() => import("./GoesXrayLastDayChart"), {
   ssr: false,
@@ -93,8 +96,7 @@ function Panel({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const setOpenTrue = useCallback(() => setOpen(true), []);
-  useAutoOpenOnView(ref, open, setOpenTrue);
+  useAutoOpenOnView(ref, open, setOpen);
   return (
     <div
       ref={ref}

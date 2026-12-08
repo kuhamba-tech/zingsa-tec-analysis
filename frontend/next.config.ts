@@ -41,8 +41,15 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
-    // Tree-shake heavy chart/map barrels so mobile chunks stay smaller.
-    optimizePackageImports: ["chart.js", "react-chartjs-2", "ol"],
+    // Tree-shake heavy chart/map/3D barrels so mobile chunks stay smaller.
+    optimizePackageImports: [
+      "chart.js",
+      "react-chartjs-2",
+      "ol",
+      "three",
+      "@react-three/fiber",
+      "@react-three/drei",
+    ],
     // The 7-day TEC history query can take about a minute when the database is busy.
     proxyTimeout: 120_000,
   },
@@ -109,6 +116,14 @@ const nextConfig: NextConfig = {
               name: "chartjs",
               chunks: "all",
               priority: 35,
+              enforce: true,
+              reuseExistingChunk: true,
+            },
+            three: {
+              test: /[\\/]node_modules[\\/](three|@react-three[\\/]fiber|@react-three[\\/]drei)[\\/]/,
+              name: "three",
+              chunks: "async",
+              priority: 38,
               enforce: true,
               reuseExistingChunk: true,
             },

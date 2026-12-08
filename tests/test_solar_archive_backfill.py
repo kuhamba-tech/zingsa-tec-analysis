@@ -79,6 +79,28 @@ class SolarArchiveBackfillTests(unittest.TestCase):
 
         load.assert_not_called()
 
+    def test_recent_plasma_gap_reloads_day_for_genuine_archive_fill(self) -> None:
+        start = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        stop = start + timedelta(days=1)
+        stamps = [start + timedelta(minutes=15 * index) for index in range(96)]
+        missing = stamps[10]
+        stored = {
+            metric: [(stamp, 1.0) for stamp in stamps if stamp != missing]
+            for metric in (
+                "solar_wind_speed",
+                "solar_wind_density",
+                "solar_wind_temperature",
+                "solar_wind_pressure",
+            )
+        }
+        archive = {"solar_wind_speed": [(missing, 420.0)]}
+
+        with patch("zgiis.space_weather.solar_plasma_archive._daily_bins", return_value=archive) as load:
+            fill_plasma_history(stored, start=start, stop=stop, now=stop)
+
+        load.assert_called_once()
+        self.assertIn((missing, 420.0), stored["solar_wind_speed"])
+
     def test_archive_pressure_replaces_corroborated_isolated_spike(self) -> None:
         start = datetime(2026, 6, 18, tzinfo=timezone.utc)
         stamps = [start + timedelta(minutes=15 * i) for i in range(4)]
@@ -119,6 +141,25 @@ class SolarArchiveBackfillTests(unittest.TestCase):
             fill_imf_history(stored, start=start, stop=stop, now=stop)
 
         load.assert_not_called()
+
+    def test_recent_magnetic_gap_reloads_day_for_genuine_archive_fill(self) -> None:
+        start = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        stop = start + timedelta(days=1)
+        stamps = [start + timedelta(minutes=15 * index) for index in range(96)]
+        missing = stamps[10]
+        stored = {
+            metric: [(stamp, 1.0) for stamp in stamps if stamp != missing]
+            for metric in ("imf_bt", "imf_by", "imf_bz")
+        }
+
+        with patch(
+            "zgiis.space_weather.solar_magnetic_archive._daily_bins",
+            return_value={"imf_bz": [(missing, -3.0)]},
+        ) as load:
+            fill_imf_history(stored, start=start, stop=stop, now=stop)
+
+        load.assert_called_once()
+        self.assertIn((missing, -3.0), stored["imf_bz"])
 
 
 if __name__ == "__main__":

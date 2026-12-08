@@ -19,10 +19,8 @@ import {
 import { peekSpaceWeather, subscribeSpaceWeather } from "@/lib/spaceWeatherStore";
 import { peekSolarActivity, subscribeSolarActivity } from "@/lib/solarActivityStore";
 import { peekStations, subscribeStations } from "@/lib/stationsStore";
-import ClickableMetricGrid from "@/components/spaceWeather/ClickableMetricGrid";
-import IndexScaleReference from "@/components/spaceWeather/IndexScaleReference";
-import AdvancedScientificIndices from "@/components/spaceWeather/AdvancedScientificIndices";
-import StormWatchLog from "@/components/spaceWeather/StormWatchLog";
+import { getLoadProfile, scheduleSecondary } from "@/lib/loadBudget";
+import DeferredMount from "@/components/spaceWeather/DeferredMount";
 import { DashboardHeaderClocks } from "@/components/dashboard/DashboardClocks";
 import type { GicTimelineBundle } from "@/components/dashboard/GicLiveTimelinePanel";
 import StormWarningAlarm from "@/components/dashboard/StormWarningAlarm";
@@ -51,6 +49,13 @@ import type {
   StationStatusLogStatus,
 } from "@/lib/types";
 
+const ClickableMetricGrid = dynamic(() => import("@/components/spaceWeather/ClickableMetricGrid"), {
+  ssr: false,
+  loading: () => <p role="status">Loading live metrics…</p>,
+});
+const IndexScaleReference = dynamic(() => import("@/components/spaceWeather/IndexScaleReference"), { ssr: false });
+const AdvancedScientificIndices = dynamic(() => import("@/components/spaceWeather/AdvancedScientificIndices"), { ssr: false });
+const StormWatchLog = dynamic(() => import("@/components/spaceWeather/StormWatchLog"), { ssr: false });
 const LineChart = dynamic(() => import("@/components/charts/LineChart"));
 const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"));
 const GicLiveTimelinePanel = dynamic(() => import("@/components/dashboard/GicLiveTimelinePanel"));
@@ -314,20 +319,22 @@ export default function DashboardPage() {
       setSourceHealth((previous) => ({ ...previous, current: "ok" }));
       setFeedStatus("ok");
       setLoading(false);
-      getTimelines()
-        .then((data) => {
-          setTl(data);
-          setSourceHealth((previous) => ({ ...previous, timelines: "ok" }));
-        })
-        .catch(() => {
-          setSourceHealth((previous) => ({ ...previous, timelines: "error" }));
-        });
-      void loadSecondary();
-      if (opts?.refreshEkf) {
-        getEkfStatusWithRetry()
-          .then(setEkf)
-          .catch(() => null);
-      }
+      scheduleSecondary(() => {
+        getTimelines()
+          .then((data) => {
+            setTl(data);
+            setSourceHealth((previous) => ({ ...previous, timelines: "ok" }));
+          })
+          .catch(() => {
+            setSourceHealth((previous) => ({ ...previous, timelines: "error" }));
+          });
+        void loadSecondary();
+        if (opts?.refreshEkf) {
+          getEkfStatusWithRetry()
+            .then(setEkf)
+            .catch(() => null);
+        }
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "The live API request failed.";
       setApiError(message);
@@ -353,8 +360,19 @@ export default function DashboardPage() {
 
   useEffect(() => {
     load();
-    const id = window.setInterval(load, 60000);
-    return () => window.clearInterval(id);
+    const pollMs = getLoadProfile().pollIntervalMs;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      void load();
+    }, pollMs);
+    const onVisible = () => {
+      if (!document.hidden) void load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   const currentTimestamp = sw?.updated_utc ?? null;
@@ -468,111 +486,112 @@ export default function DashboardPage() {
         solar={solar}
         solarLoading={!solar && (loading || apiStatus === "Connecting")}
       />
-      <AdvancedScientificIndices sw={sw} solar={solar} />
+      <DeferredMount minHeight={180} rootMargin="120px 0px" fallback={<p role="status">Loading scientific indices…</p>}>
+        <AdvancedScientificIndices sw={sw} solar={solar} />
+        <IndexScaleReference />
+        <SpaceWeatherReportsPanel ekf={ekf} />
+      </DeferredMount>
 
-      <IndexScaleReference />
+      <DeferredMount minHeight={320} rootMargin="160px 0px" fallback={<p role="status">Loading timelines…</p>}>
+        {kpPoints.length > 0 && (
+          <div className="card operations-chart-card" id="dashboard-timelines">
+            <div className="operations-chart-title">7-Day Index Timelines (dual axis)</div>
+            <LineChart
+              labels={timelineLabels(kpPoints)}
+              datasets={[
+                { label: "Kp (Observed)", data: timelineValues(kpPoints), color: "#168bd2", yAxisId: "y" },
+                { label: "Dst (Observed, nT)", data: timelineValues(dstPoints), color: "#ff8c00", yAxisId: "y2" },
+                ...(hasKpEkf
+                  ? [{ label: "Kp (EKF)", data: kpEkfCombined.data, color: "#168bd2", dashed: true, meta: kpEkfCombined.meta, yAxisId: "y" as const }]
+                  : []),
+                ...(hasDstEkf
+                  ? [{ label: "Dst (EKF)", data: dstEkfCombined.data, color: "#ffb347", dashed: true, meta: dstEkfCombined.meta, yAxisId: "y2" as const }]
+                  : []),
+              ]}
+              yLabel="Kp"
+              secondaryYLabel="Dst (nT)"
+              height={260}
+              tooltipDetails={conditionsForSeries(timelineValues(kpPoints), "kp")}
+              tooltipDetailLabel="Geomagnetic (Kp)"
+            />
+            <ChartAnalysisBox
+              block={analyzeKpDstTimeline(kpPoints, dstPoints, hasKpEkf, hasDstEkf)}
+            />
+            <p className="operations-source">{liveSource("Source: /space-weather/timelines Kp and Dst API feed.", kpPoints)}</p>
+          </div>
+        )}
 
-      <SpaceWeatherReportsPanel ekf={ekf} />
-
-      {kpPoints.length > 0 && (
-        <div className="card operations-chart-card" id="dashboard-timelines">
-          <div className="operations-chart-title">7-Day Index Timelines (dual axis)</div>
-          <LineChart
-            labels={timelineLabels(kpPoints)}
-            datasets={[
-              { label: "Kp (Observed)", data: timelineValues(kpPoints), color: "#168bd2", yAxisId: "y" },
-              { label: "Dst (Observed, nT)", data: timelineValues(dstPoints), color: "#ff8c00", yAxisId: "y2" },
-              ...(hasKpEkf
-                ? [{ label: "Kp (EKF)", data: kpEkfCombined.data, color: "#168bd2", dashed: true, meta: kpEkfCombined.meta, yAxisId: "y" as const }]
-                : []),
-              ...(hasDstEkf
-                ? [{ label: "Dst (EKF)", data: dstEkfCombined.data, color: "#ffb347", dashed: true, meta: dstEkfCombined.meta, yAxisId: "y2" as const }]
-                : []),
-            ]}
-            yLabel="Kp"
-            secondaryYLabel="Dst (nT)"
-            height={260}
-            tooltipDetails={conditionsForSeries(timelineValues(kpPoints), "kp")}
-            tooltipDetailLabel="Geomagnetic (Kp)"
+        <section className="operations-timelines">
+          <TimelinePanel
+            title="Live NOAA F10.7 Solar Flux Timeline"
+            points={f107Points}
+            color="#168bd2"
+            yLabel="F10.7 (sfu)"
+            source={liveSource("Source: /space-weather/timelines NOAA SWPC F10.7 cm flux API feed.", f107Points)}
+            empty="Live NOAA F10.7 solar flux feed is unavailable."
+            ekfPoints={ekf?.series.f107?.points}
+            analysis={analyzeF107Timeline(f107Points)}
           />
-          <ChartAnalysisBox
-            block={analyzeKpDstTimeline(kpPoints, dstPoints, hasKpEkf, hasDstEkf)}
+          <TimelinePanel
+            title="Live NOAA Solar Wind Timeline"
+            points={solarWindPoints}
+            color="#168bd2"
+            yLabel="Speed (km/s)"
+            source={liveSource("Source: /space-weather/timelines NOAA SWPC solar-wind plasma API feed.", solarWindPoints)}
+            empty="Live NOAA solar-wind plasma feed is unavailable."
+            ekfPoints={ekf?.series.solar_wind?.points}
+            analysis={analyzeSolarWindTimeline(solarWindPoints)}
           />
-          <p className="operations-source">{liveSource("Source: /space-weather/timelines Kp and Dst API feed.", kpPoints)}</p>
-        </div>
-      )}
+          <TimelinePanel
+            title="Network Mean TEC Timeline"
+            points={tecPoints}
+            color="#00ff88"
+            yLabel="TECU"
+            source={liveSource("Source: archived network mean VTEC from CORS processing (/space-weather/timelines).", tecPoints)}
+            empty="No mean TEC history in the archive yet — requires logged VTEC samples."
+            ekfPoints={ekf?.series.mean_vtec?.points}
+            conditionKind="tec"
+            analysis={analyzeTecTimeline(tecPoints)}
+          />
+          <GicLiveTimelinePanel data={gicBundle} />
+          <TimelinePanel
+            title="Live Scintillation S4 Timeline"
+            points={s4Points}
+            color="#168bd2"
+            yLabel="S4 Index"
+            source={liveSource("Source: /space-weather/timelines ZINGSA CORS S4 live/backfilled API feed.", s4Points)}
+            empty="Live scintillation S4 telemetry is unavailable."
+            ekfPoints={ekf?.series.s4?.points}
+            conditionKind="s4"
+            analysis={analyzeS4Timeline(s4Points)}
+          />
+          <TimelinePanel
+            title="GNSS Risk Score Timeline"
+            points={gnssPoints}
+            color="#a78bfa"
+            yLabel="Risk score"
+            source={liveSource("Source: composite GNSS risk score from archived dashboard snapshots.", gnssPoints)}
+            empty="GNSS risk timeline unavailable — archive needs more samples."
+            ekfPoints={ekf?.series.gnss_risk?.points}
+            analysis={analyzeGnssRiskTimeline(gnssPoints)}
+          />
+          <TimelinePanel
+            title="CORS Connected Timeline"
+            points={stationsOnlinePoints}
+            color="#00ff88"
+            yLabel="CORS Connected"
+            yMin={0}
+            yMax={ZINGSA_STATION_TOTAL}
+            source={liveSource("Source: ZINGSA CORS network (19 stations). Surveyor General sites are excluded.", stationsOnlinePoints)}
+            empty="Live CORS telemetry is unavailable - no station count timeline."
+            ekfPoints={ekf?.series.stations_online?.points}
+            analysis={analyzeStationsOnlineTimeline(stationsOnlinePoints)}
+          />
+        </section>
 
-      <section className="operations-timelines">
-        <TimelinePanel
-          title="Live NOAA F10.7 Solar Flux Timeline"
-          points={f107Points}
-          color="#168bd2"
-          yLabel="F10.7 (sfu)"
-          source={liveSource("Source: /space-weather/timelines NOAA SWPC F10.7 cm flux API feed.", f107Points)}
-          empty="Live NOAA F10.7 solar flux feed is unavailable."
-          ekfPoints={ekf?.series.f107?.points}
-          analysis={analyzeF107Timeline(f107Points)}
-        />
-        <TimelinePanel
-          title="Live NOAA Solar Wind Timeline"
-          points={solarWindPoints}
-          color="#168bd2"
-          yLabel="Speed (km/s)"
-          source={liveSource("Source: /space-weather/timelines NOAA SWPC solar-wind plasma API feed.", solarWindPoints)}
-          empty="Live NOAA solar-wind plasma feed is unavailable."
-          ekfPoints={ekf?.series.solar_wind?.points}
-          analysis={analyzeSolarWindTimeline(solarWindPoints)}
-        />
-        <TimelinePanel
-          title="Network Mean TEC Timeline"
-          points={tecPoints}
-          color="#00ff88"
-          yLabel="TECU"
-          source={liveSource("Source: archived network mean VTEC from CORS processing (/space-weather/timelines).", tecPoints)}
-          empty="No mean TEC history in the archive yet — requires logged VTEC samples."
-          ekfPoints={ekf?.series.mean_vtec?.points}
-          conditionKind="tec"
-          analysis={analyzeTecTimeline(tecPoints)}
-        />
-        <GicLiveTimelinePanel data={gicBundle} />
-        <TimelinePanel
-          title="Live Scintillation S4 Timeline"
-          points={s4Points}
-          color="#168bd2"
-          yLabel="S4 Index"
-          source={liveSource("Source: /space-weather/timelines ZINGSA CORS S4 live/backfilled API feed.", s4Points)}
-          empty="Live scintillation S4 telemetry is unavailable."
-          ekfPoints={ekf?.series.s4?.points}
-          conditionKind="s4"
-          analysis={analyzeS4Timeline(s4Points)}
-        />
-        <TimelinePanel
-          title="GNSS Risk Score Timeline"
-          points={gnssPoints}
-          color="#a78bfa"
-          yLabel="Risk score"
-          source={liveSource("Source: composite GNSS risk score from archived dashboard snapshots.", gnssPoints)}
-          empty="GNSS risk timeline unavailable — archive needs more samples."
-          ekfPoints={ekf?.series.gnss_risk?.points}
-          analysis={analyzeGnssRiskTimeline(gnssPoints)}
-        />
-        <TimelinePanel
-          title="CORS Connected Timeline"
-          points={stationsOnlinePoints}
-          color="#00ff88"
-          yLabel="CORS Connected"
-          yMin={0}
-          yMax={ZINGSA_STATION_TOTAL}
-          source={liveSource("Source: ZINGSA CORS network (19 stations). Surveyor General sites are excluded.", stationsOnlinePoints)}
-          empty="Live CORS telemetry is unavailable - no station count timeline."
-          ekfPoints={ekf?.series.stations_online?.points}
-          analysis={analyzeStationsOnlineTimeline(stationsOnlinePoints)}
-        />
-      </section>
-
-      <NetworkUptimePanel />
-
-      <StormWatchLog compact hours={24} />
+        <NetworkUptimePanel />
+        <StormWatchLog compact hours={24} />
+      </DeferredMount>
 
       {loading && <p style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>Loading live data...</p>}
     </div>

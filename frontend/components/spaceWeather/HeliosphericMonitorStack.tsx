@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 import { getHeliosphericMonitor, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
@@ -80,8 +80,7 @@ function PanelShell({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const setOpenTrue = useCallback(() => setOpen(true), []);
-  useAutoOpenOnView(ref, open, setOpenTrue);
+  useAutoOpenOnView(ref, open, setOpen);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -133,8 +132,7 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
   const [retry, setRetry] = useState(0);
   const [overviewOpen, setOverviewOpen] = useState(false);
   const overviewRef = useRef<HTMLDivElement>(null);
-  const setOverviewOpenTrue = useCallback(() => setOverviewOpen(true), []);
-  useAutoOpenOnView(overviewRef, overviewOpen, setOverviewOpenTrue);
+  useAutoOpenOnView(overviewRef, overviewOpen, setOverviewOpen);
 
   useEffect(() => {
     let cancelled = false;

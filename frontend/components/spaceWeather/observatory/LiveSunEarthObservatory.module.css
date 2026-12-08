@@ -350,7 +350,10 @@
   z-index: 1;
   display: grid;
   gap: 0.12rem;
-  min-width: max-content;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 11.5rem;
+  min-width: 0;
   padding: 0.34rem 0.55rem;
   border: 1px solid rgb(180 207 239 / 55%);
   border-radius: 0.45rem;
@@ -359,6 +362,7 @@
   font-size: 0.68rem;
   line-height: 1.18;
   text-align: center;
+  white-space: normal;
   pointer-events: none;
 }
 

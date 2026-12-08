@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
+import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import {
   Chart as ChartJS,
   Legend,
@@ -292,7 +292,6 @@ export default function ZimbabweMeanDiurnalTec({
   const [region, setRegion] = useState<RegionChoice>(analysisDomain ? "all" : null);
   const [explainOpen, setExplainOpen] = useState(false);
   const explainRef = useRef<HTMLElement | null>(null);
-  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -578,7 +577,7 @@ export default function ZimbabweMeanDiurnalTec({
     };
   }, [globalRows, globalStats, period, regionNote, regionTitle, stats, visibleBands]);
 
-  useAutoOpenOnView(explainRef, explainOpen, setExplainOpenTrue, {
+  useAutoOpenOnView(explainRef, explainOpen, setExplainOpen, {
     enabled: Boolean(rows && plottedDatasets.length),
   });
 

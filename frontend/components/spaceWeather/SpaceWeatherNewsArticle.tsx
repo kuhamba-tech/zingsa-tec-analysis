@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { HourlyScience, SeriesPoint, SolarGalleryImage } from "@/lib/hourlyScience";
 import { utcTimeAxisProps } from "@/lib/chartTimeAxis";
@@ -194,7 +194,6 @@ function SeriesChart({ seriesKey, points, overlay, edu }: {
   const narrow = useNarrowViewport();
   const panelRef = useRef<HTMLElement | null>(null);
   const [explainOpen, setExplainOpen] = useState(false);
-  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
   const samples = useMemo(() => parseSeries(points), [points]);
   const overlaySamples = useMemo(() => parseSeries(overlay), [overlay]);
   const eduNote = meta?.eduKey ? edu?.byKey[meta.eduKey] : undefined;
@@ -205,7 +204,7 @@ function SeriesChart({ seriesKey, points, overlay, edu }: {
   const askGraph = ASK_GRAPH_BY_SERIES[seriesKey];
   const canExplain = Boolean(meta && samples.length >= 2 && analysis);
 
-  useAutoOpenOnView(panelRef, explainOpen, setExplainOpenTrue, { enabled: canExplain });
+  useAutoOpenOnView(panelRef, explainOpen, setExplainOpen, { enabled: canExplain });
 
   if (!meta || samples.length < 2) return null;
   const domain = { min: samples[0].time, max: samples[samples.length - 1].time };

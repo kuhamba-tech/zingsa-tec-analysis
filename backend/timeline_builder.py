@@ -275,9 +275,24 @@ def build_timelines(sw: dict) -> SpaceWeatherTimelines:
             return live
         return archive if archive else live
 
+    def _source_observation_timeline(metric: str, live: list[TimelinePoint]) -> list[TimelinePoint]:
+        """Merge only source-timestamped observations, never hourly scalar snapshots."""
+        try:
+            from backend.timeline_cache import read_timeline, upsert_timeline
+
+            upsert_timeline(metric, live)
+            points = {point.t: point for point in read_timeline(metric)}
+        except Exception:
+            points = {}
+        points.update({point.t: point for point in live if point.t})
+        return list(sorted(points.values(), key=lambda point: point.t))[-2000:]
+
     kp = merge_timeline("kp", _pts_kp(sw.get("kp_history")))
     dst = merge_timeline("dst", _pts_keyed(sw.get("dst_history"), "dst"))
-    f107 = merge_timeline("f107", _pts_keyed(sw.get("f107_history"), "flux"))
+    f107 = _source_observation_timeline(
+        "f107",
+        _pts_keyed(sw.get("f107_history"), "flux"),
+    )
     solar_wind = merge_timeline(
         "solar_wind",
         _pts_keyed(sw.get("solar_wind_history"), "speed"),

@@ -325,8 +325,11 @@ export default function GoesSolarXrayCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const [localOpen, setLocalOpen] = useState(false);
   const explainOpen = Boolean(explanationOpen) || localOpen;
-  const setLocalOpenTrue = useCallback(() => setLocalOpen(true), []);
-  useAutoOpenOnView(cardRef, explainOpen, setLocalOpenTrue, { enabled: interactive });
+  const setExplainFromView = useCallback((next: boolean) => {
+    setLocalOpen(next);
+    if (!next && explanationOpen) onToggle?.();
+  }, [explanationOpen, onToggle]);
+  useAutoOpenOnView(cardRef, explainOpen, setExplainFromView, { enabled: interactive });
   const toggle = () => {
     if (!interactive) return;
     setLocalOpen((value) => !value);

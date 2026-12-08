@@ -320,10 +320,14 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
     publishBoot(initialSw);
   }, [initialSw]);
 
-  // Kick OpenLayers/Leaflet compile as soon as metrics hydrate so the CORS map
-  // is ready on desktop and CleverTouch Chrome panels alike.
+  // Warm OpenLayers only after first paint, and skip on constrained/mobile so
+  // metric cards win the main thread before the map chunk downloads.
   useEffect(() => {
-    void loadCorsMapWithLayers().catch(() => null);
+    const profile = getLoadProfile();
+    if (profile.lightPayload) return;
+    return scheduleSecondary(() => {
+      void loadCorsMapWithLayers().catch(() => null);
+    }, profile);
   }, []);
 
   useEffect(() => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
@@ -16,8 +16,7 @@ export default function MatambaChartPanel({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const setOpenTrue = useCallback(() => setOpen(true), []);
-  useAutoOpenOnView(ref, open, setOpenTrue);
+  useAutoOpenOnView(ref, open, setOpen);
   const toggle = () => setOpen((value) => !value);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {

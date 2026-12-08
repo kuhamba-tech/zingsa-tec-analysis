@@ -1,24 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import type { LiveStationCounts } from "@/lib/liveStationStatus";
 import { FLARE_SCALE } from "@/lib/solarEventColors";
 import { flareLetterOf } from "@/lib/flareEruption";
-import FlareClassMonitor from "./FlareClassMonitor";
-import FlareActivityTable from "./FlareActivityTable";
-import ActiveRegionInspector from "./ActiveRegionInspector";
-import SolarFlareFrequencyChart from "./SolarFlareFrequencyChart";
-import SolarFlareMonthChart from "./SolarFlareMonthChart";
-import CmeClassMonitor from "./CmeClassMonitor";
-import SolarWindClassMonitor from "./SolarWindClassMonitor";
-import ImfBzClassMonitor from "./ImfBzClassMonitor";
-import DstClassMonitor from "./DstClassMonitor";
-import KpGeomagneticClassMonitor from "./KpGeomagneticClassMonitor";
-import GeomagneticStormClassMonitor from "./GeomagneticStormClassMonitor";
-import GeomagneticStormDaysChart from "./GeomagneticStormDaysChart";
-import GnssRiskClassMonitor from "./GnssRiskClassMonitor";
 import { BARUAH_2024 } from "@/lib/scientistBulletin";
 import {
   METRIC_EXPLANATIONS,
@@ -35,14 +23,30 @@ import {
   type MetricDetailRow,
   type MetricKey,
 } from "@/lib/spaceWeatherMetrics";
-import TecPrimerBlock from "./TecPrimerBlock";
-import ZimbabweIonoTecMaps, { zimbabweIonoMeasuredText } from "./ZimbabweIonoTecMaps";
-import EarthsideSolarNews from "./EarthsideSolarNews";
-import VisibleSolarDisk from "./VisibleSolarDisk";
-import SunNowCarousel from "./SunNowCarousel";
 import { MetricCardIcon, MetricDetailIcon } from "./MetricCardIcons";
-import CorsConnectedDetail from "./CorsConnectedDetail";
 import type { EkfPoint, IonoVtecPairResponse, ObservatoryMetric, SunEarthObservatoryResponse, TimelinePoint } from "@/lib/types";
+
+const detailLoading = () => <p role="status" style={{ margin: "0.65rem 0 0", fontSize: "0.78rem", color: "var(--text-muted)" }}>Loading detail…</p>;
+
+const FlareClassMonitor = dynamic(() => import("./FlareClassMonitor"), { ssr: false, loading: detailLoading });
+const FlareActivityTable = dynamic(() => import("./FlareActivityTable"), { ssr: false, loading: detailLoading });
+const ActiveRegionInspector = dynamic(() => import("./ActiveRegionInspector"), { ssr: false, loading: detailLoading });
+const SolarFlareFrequencyChart = dynamic(() => import("./SolarFlareFrequencyChart"), { ssr: false, loading: detailLoading });
+const SolarFlareMonthChart = dynamic(() => import("./SolarFlareMonthChart"), { ssr: false, loading: detailLoading });
+const CmeClassMonitor = dynamic(() => import("./CmeClassMonitor"), { ssr: false, loading: detailLoading });
+const SolarWindClassMonitor = dynamic(() => import("./SolarWindClassMonitor"), { ssr: false, loading: detailLoading });
+const ImfBzClassMonitor = dynamic(() => import("./ImfBzClassMonitor"), { ssr: false, loading: detailLoading });
+const DstClassMonitor = dynamic(() => import("./DstClassMonitor"), { ssr: false, loading: detailLoading });
+const KpGeomagneticClassMonitor = dynamic(() => import("./KpGeomagneticClassMonitor"), { ssr: false, loading: detailLoading });
+const GeomagneticStormClassMonitor = dynamic(() => import("./GeomagneticStormClassMonitor"), { ssr: false, loading: detailLoading });
+const GeomagneticStormDaysChart = dynamic(() => import("./GeomagneticStormDaysChart"), { ssr: false, loading: detailLoading });
+const GnssRiskClassMonitor = dynamic(() => import("./GnssRiskClassMonitor"), { ssr: false, loading: detailLoading });
+const TecPrimerBlock = dynamic(() => import("./TecPrimerBlock"), { ssr: false, loading: detailLoading });
+const ZimbabweIonoTecMaps = dynamic(() => import("./ZimbabweIonoTecMaps"), { ssr: false, loading: detailLoading });
+const EarthsideSolarNews = dynamic(() => import("./EarthsideSolarNews"), { ssr: false, loading: detailLoading });
+const VisibleSolarDisk = dynamic(() => import("./VisibleSolarDisk"), { ssr: false, loading: detailLoading });
+const SunNowCarousel = dynamic(() => import("./SunNowCarousel"), { ssr: false, loading: detailLoading });
+const CorsConnectedDetail = dynamic(() => import("./CorsConnectedDetail"), { ssr: false, loading: detailLoading });
 
 interface Props {
   sw: SpaceWeatherCurrent | null;
@@ -485,7 +489,23 @@ function ExplanationPanel({
 }) {
   const [ionoPair, setIonoPair] = useState<IonoVtecPairResponse | null>(null);
   const [ionoFailed, setIonoFailed] = useState(false);
+  const [ionoExplain, setIonoExplain] = useState(METRIC_EXPLANATIONS.zimbabwe_iono);
   const networkVtec = liveMeanVtec ?? sw?.mean_vtec ?? null;
+
+  useEffect(() => {
+    if (metricKey !== "zimbabwe_iono") return;
+    let cancelled = false;
+    void import("./ZimbabweIonoTecMaps").then(({ zimbabweIonoMeasuredText }) => {
+      if (cancelled) return;
+      setIonoExplain(
+        zimbabweIonoMeasuredText(networkVtec, sw?.updated_utc ?? null, ionoPair, ionoFailed),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ionoFailed, ionoPair, metricKey, networkVtec, sw?.updated_utc]);
+
   return (
     <div className="sw-metric-explain" ref={panelRef}>
       <div className="sw-metric-explain-title">{label}</div>
@@ -530,9 +550,7 @@ function ExplanationPanel({
       )}
       <div className="sw-metric-explain-heading">Explanation</div>
       <p className="sw-metric-explain-body">
-        {metricKey === "zimbabwe_iono"
-          ? zimbabweIonoMeasuredText(networkVtec, sw?.updated_utc ?? null, ionoPair, ionoFailed)
-          : METRIC_EXPLANATIONS[metricKey]}
+        {metricKey === "zimbabwe_iono" ? ionoExplain : METRIC_EXPLANATIONS[metricKey]}
       </p>
       {metricKey === "solar_flare" && (
         <>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import {
   BarElement,
@@ -96,7 +96,6 @@ export default function ZimbabweIonoResponseFigures({
   const [retry, setRetry] = useState(0);
   const [explainOpen, setExplainOpen] = useState(false);
   const explainRef = useRef<HTMLDivElement>(null);
-  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -236,7 +235,7 @@ export default function ZimbabweIonoResponseFigures({
     };
   }, [data, kpChart, start, end]);
 
-  useAutoOpenOnView(explainRef, explainOpen, setExplainOpenTrue, {
+  useAutoOpenOnView(explainRef, explainOpen, setExplainOpen, {
     enabled: Boolean(data && kpChart),
   });
 

@@ -340,8 +340,11 @@ function TimelineCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const [localOpen, setLocalOpen] = useState(false);
   const explainOpen = expanded || localOpen;
-  const setLocalOpenTrue = useCallback(() => setLocalOpen(true), []);
-  useAutoOpenOnView(cardRef, explainOpen, setLocalOpenTrue, { enabled: pts.length > 0 });
+  const setExplainFromView = useCallback((next: boolean) => {
+    setLocalOpen(next);
+    if (!next && expanded) onToggle(graphId);
+  }, [expanded, graphId, onToggle]);
+  useAutoOpenOnView(cardRef, explainOpen, setExplainFromView, { enabled: pts.length > 0 });
   const toggle = () => {
     if (pts.length === 0) return;
     setLocalOpen((value) => !value);

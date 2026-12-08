@@ -115,9 +115,10 @@ export default function SpaceWeatherCorsMap({ height: preferredHeight = 440, sho
     };
     pull();
     // Registry dots stay up immediately. Replace them once Spider/NTRIP answers.
+    const pollMs = Math.max(60_000, getLoadProfile().pollIntervalMs);
     const liveTimer = window.setInterval(() => {
       if (!document.hidden) pull();
-    }, 15_000);
+    }, pollMs);
     const onVisible = () => { if (!document.hidden) pull(); };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", pull);

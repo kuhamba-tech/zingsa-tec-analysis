@@ -10,10 +10,21 @@ from zgiis.space_weather.graph_archive import (
     extend_monitor_payload,
     iter_monitor_rows,
     prepare_monitor_payload,
+    snapshot_rows,
 )
 
 
 class GraphArchiveTests(unittest.TestCase):
+    def test_scalar_snapshot_does_not_retimestamp_daily_f107(self) -> None:
+        rows = list(snapshot_rows({
+            "time": "2026-12-08T10:00:00Z",
+            "f107": 125.0,
+            "kp": 2.0,
+        }))
+
+        self.assertIn(("kp", "2026-12-08T10:00:00Z", 2.0), rows)
+        self.assertFalse(any(metric == "f107" for metric, _, _ in rows))
+
     def test_dst_keeps_hourly_samples_across_archive_and_live_window(self) -> None:
         start = datetime(2026, 10, 26, tzinfo=timezone.utc)
         stamps = [start + timedelta(hours=i) for i in range(30 * 24)]
