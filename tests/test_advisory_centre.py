@@ -1,5 +1,25 @@
 """Advisory Centre classification tests — documented expected scientific outcomes."""
+import threading
+import time
+
 from zgiis.space_weather.advisory_centre import assess_advisory
+from zgiis.space_weather.advisory_centre_service import _call_with_timeout
+
+
+def test_advisory_timeout_does_not_wait_for_blocked_worker():
+    started = threading.Event()
+
+    def blocked():
+        started.set()
+        time.sleep(0.5)
+        return "late"
+
+    begun = time.monotonic()
+    result = _call_with_timeout("test", blocked, 0.02, "fallback")
+
+    assert started.wait(0.1)
+    assert result == "fallback"
+    assert time.monotonic() - begun < 0.2
 
 
 def test_wind_over_500_without_storm_is_yellow_not_orange():
@@ -78,6 +98,26 @@ def test_aviation_disclaimer_always_present():
     result = assess_advisory(kp=1.0)
     aviation = next(s for s in result["stakeholders"] if s["id"] == "aviation")
     assert "does not replace approved aviation" in aviation["advice"].lower()
+
+
+def test_sector_stakeholders_include_focus_and_levels():
+    result = assess_advisory(kp=5.0, dst=-55, mean_vtec=55, s4=0.4, gnss_risk="high")
+    ids = [s["id"] for s in result["stakeholders"]]
+    assert ids == [
+        "surveying",
+        "gnss_pnt",
+        "aviation",
+        "hf",
+        "telecom",
+        "satellite",
+        "power",
+        "agriculture",
+    ]
+    surveying = next(s for s in result["stakeholders"] if s["id"] == "surveying")
+    power = next(s for s in result["stakeholders"] if s["id"] == "power")
+    assert surveying["sector_level"] == result["tracks"]["zimbabwe_gnss"]["level"]
+    assert power["sector_level"] == result["tracks"]["geomagnetic"]["level"]
+    assert surveying["focus"] == "zimbabwe_gnss"
 
 
 def test_statement_has_reference_and_cat_time():

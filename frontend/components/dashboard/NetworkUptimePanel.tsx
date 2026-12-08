@@ -15,9 +15,15 @@ import NetworkUpDownChart from "@/components/charts/NetworkUpDownChart";
 import SiteAvailabilityRibbon from "@/components/charts/SiteAvailabilityRibbon";
 import StationActivityBoard from "@/components/charts/StationActivityBoard";
 import StationStatusBarChart from "@/components/charts/StationStatusBarChart";
-import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
+import AnalysisExplainPanel from "@/components/spaceWeather/AnalysisExplainPanel";
 import CorsMapWithLayers, { BASE_MAP_LAYERS } from "@/components/maps/CorsMapWithLayers";
 import { analyzeStationUptime } from "@/lib/dashboardChartAnalysis";
+import {
+  analyzeUptimeOutages,
+  analyzeUptimeOverview,
+  analyzeUptimeTimeline,
+  analyzeUptimeUpDown,
+} from "@/lib/uptimeReportAnalysis";
 import { downloadStationDowntimePdf, downloadUptimeReportPdf } from "@/lib/reportPdf";
 import { countLiveStationStatuses } from "@/lib/liveStationStatus";
 import { peekStations } from "@/lib/stationsStore";
@@ -468,88 +474,123 @@ export default function NetworkUptimePanel({
 
       {analysis && hasAnyData && (activeTab === "overview" || activeTab === "reports" || activeTab === "incidents") && (
         <>
-          {(activeTab === "overview" || activeTab === "reports") && <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(9.5rem, 1fr))",
-              gap: "0.65rem",
-              marginBottom: "1rem",
-            }}
-          >
-            <MetricCard label="Scope" value={scopeLabel} />
-            <MetricCard
-              label={station ? "Station uptime" : "Network mean uptime"}
-              value={`${analysis.online_pct.toFixed(1)}%`}
-            />
-            {station && (
-              <MetricCard
-                label="Network mean (all sites)"
-                value={`${analysis.network_online_pct.toFixed(1)}%`}
-              />
-            )}
-            <MetricCard label="Offline share" value={`${analysis.offline_pct.toFixed(1)}%`} />
-            <MetricCard label="Unknown share" value={`${analysis.unknown_pct.toFixed(1)}%`} />
-            <MetricCard label="Samples" value={String(analysis.samples)} />
-            <MetricCard
-              label={`Outages (≥${analysis.outage_min_minutes ?? 10} min)`}
-              value={String(analysis.outage_events)}
-            />
-            <MetricCard label="Short drops" value={String(analysis.short_drops ?? 0)} />
-            <MetricCard label="Bucket" value={`${analysis.bucket_minutes} min`} />
-          </div>}
+          {(activeTab === "overview" || activeTab === "reports") && (
+            <AnalysisExplainPanel
+              analysis={analyzeUptimeOverview(analysis, scopeLabel)}
+              label="Station uptime overview"
+              revision={`${analysis.hours}:${station || "network"}:${analysis.samples}:${analysis.online_pct}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(9.5rem, 1fr))",
+                  gap: "0.65rem",
+                  marginBottom: "1rem",
+                }}
+              >
+                <MetricCard label="Scope" value={scopeLabel} />
+                <MetricCard
+                  label={station ? "Station uptime" : "Network mean uptime"}
+                  value={`${analysis.online_pct.toFixed(1)}%`}
+                />
+                {station && (
+                  <MetricCard
+                    label="Network mean (all sites)"
+                    value={`${analysis.network_online_pct.toFixed(1)}%`}
+                  />
+                )}
+                <MetricCard label="Offline share" value={`${analysis.offline_pct.toFixed(1)}%`} />
+                <MetricCard label="Unknown share" value={`${analysis.unknown_pct.toFixed(1)}%`} />
+                <MetricCard label="Samples" value={String(analysis.samples)} />
+                <MetricCard
+                  label={`Outages (≥${analysis.outage_min_minutes ?? 10} min)`}
+                  value={String(analysis.outage_events)}
+                />
+                <MetricCard label="Short drops" value={String(analysis.short_drops ?? 0)} />
+                <MetricCard label="Bucket" value={`${analysis.bucket_minutes} min`} />
+              </div>
+            </AnalysisExplainPanel>
+          )}
 
           {timelineLabels.length > 0 && (activeTab === "overview" || activeTab === "reports") && (
-            <div style={{ marginBottom: "1.25rem" }}>
-              <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
-                At-a-glance availability
+            <AnalysisExplainPanel
+              analysis={analyzeUptimeTimeline(analysis, scopeLabel, formatPeriodLabel(analysis.hours))}
+              label="At-a-glance availability"
+              revision={`${analysis.hours}:${station || "network"}:ribbon:${analysis.timeline.length}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
+              <div style={{ marginBottom: "1.25rem" }}>
+                <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
+                  At-a-glance availability
+                </div>
+                <SiteAvailabilityRibbon
+                  points={analysis.timeline}
+                  label={station ? `${scopeLabel} uptime` : "Network uptime"}
+                />
               </div>
-              <SiteAvailabilityRibbon
-                points={analysis.timeline}
-                label={station ? `${scopeLabel} uptime` : "Network uptime"}
-              />
-            </div>
+            </AnalysisExplainPanel>
           )}
 
           {timelineLabels.length > 0 && activeTab === "reports" && (
-            <div style={{ marginBottom: "1.25rem" }}>
-              <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
-                {station ? "Site up vs down (samples per bucket)" : "Sites up vs down (count per bucket)"}
+            <AnalysisExplainPanel
+              analysis={analyzeUptimeUpDown(analysis, scopeLabel)}
+              label="Sites up versus down"
+              revision={`${analysis.hours}:${station || "network"}:updown:${analysis.timeline.length}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
+              <div style={{ marginBottom: "1.25rem" }}>
+                <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
+                  {station ? "Site up vs down (samples per bucket)" : "Sites up vs down (count per bucket)"}
+                </div>
+                <NetworkUpDownChart points={analysis.timeline} singleStation={Boolean(station)} />
+                <p className="operations-source" style={{ marginTop: "0.45rem" }}>
+                  Stacked bars show how many sites (or samples) were online vs offline in each archive
+                  bucket — easier to spot outages than a percentage line alone.
+                </p>
               </div>
-              <NetworkUpDownChart points={analysis.timeline} singleStation={Boolean(station)} />
-              <p className="operations-source" style={{ marginTop: "0.45rem" }}>
-                Stacked bars show how many sites (or samples) were online vs offline in each archive
-                bucket — easier to spot outages than a percentage line alone.
-              </p>
-            </div>
+            </AnalysisExplainPanel>
           )}
 
           {timelineLabels.length > 0 && activeTab === "reports" && (
-            <div style={{ marginBottom: "1.25rem" }}>
-              <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
-                {station ? "Station uptime over time" : "Network uptime over time"}
+            <AnalysisExplainPanel
+              analysis={analyzeUptimeTimeline(analysis, scopeLabel, formatPeriodLabel(analysis.hours))}
+              label="Uptime over time"
+              revision={`${analysis.hours}:${station || "network"}:timeline:${analysis.online_pct}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
+              <div style={{ marginBottom: "1.25rem" }}>
+                <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
+                  {station ? "Station uptime over time" : "Network uptime over time"}
+                </div>
+                <LineChart
+                  labels={timelineLabels}
+                  datasets={[
+                    {
+                      label: station ? "Station online %" : "Network online %",
+                      data: timelineValues,
+                      color: "#00ff88",
+                      fill: true,
+                    },
+                  ]}
+                  yLabel={range.yLabel}
+                  height={260}
+                />
+                <p className="operations-source">
+                  Source: archived station_status_snapshots · bucket {analysis.bucket_minutes} min ·{" "}
+                  {analysis.timeline.length} points · {scopeLabel}
+                </p>
               </div>
-              <LineChart
-                labels={timelineLabels}
-                datasets={[
-                  {
-                    label: station ? "Station online %" : "Network online %",
-                    data: timelineValues,
-                    color: "#00ff88",
-                    fill: true,
-                  },
-                ]}
-                yLabel={range.yLabel}
-                height={260}
-              />
-              <p className="operations-source">
-                Source: archived station_status_snapshots · bucket {analysis.bucket_minutes} min ·{" "}
-                {analysis.timeline.length} points · {scopeLabel}
-              </p>
-            </div>
+            </AnalysisExplainPanel>
           )}
 
           {analysis.stations.length > 0 && activeTab === "reports" && (
-            <>
+            <AnalysisExplainPanel
+              analysis={analyzeStationUptime(analysis.stations, formatPeriodLabel(analysis.hours))}
+              label="Per-station uptime"
+              revision={`${analysis.hours}:stations:${analysis.stations.length}:${analysis.online_pct}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
               <div className="operations-chart-title" style={{ marginBottom: "0.5rem" }}>
                 Per-station uptime ({formatPeriodLabel(analysis.hours)})
               </div>
@@ -558,14 +599,16 @@ export default function NetworkUptimePanel({
                 height={440}
                 yLabel={`% of samples (${formatPeriodLabel(analysis.hours)})`}
               />
-              <ChartAnalysisBox
-                block={analyzeStationUptime(analysis.stations, formatPeriodLabel(analysis.hours))}
-              />
-            </>
+            </AnalysisExplainPanel>
           )}
 
           {(analysis.outage_intervals?.length ?? 0) > 0 && activeTab === "incidents" && (
-            <>
+            <AnalysisExplainPanel
+              analysis={analyzeUptimeOutages(analysis, formatPeriodLabel(analysis.hours))}
+              label="Outage durations"
+              revision={`${analysis.hours}:outages:${analysis.outage_intervals!.length}`}
+              afterLeadTitle="Scientific interpretation · Zimbabwe operations"
+            >
               <div className="operations-chart-title" style={{ marginTop: "0.5rem", marginBottom: "0.5rem" }}>
                 Outage durations ({formatPeriodLabel(analysis.hours)})
                 {" · "}
@@ -607,7 +650,7 @@ export default function NetworkUptimePanel({
                 </tbody>
               </table>
               </div>
-            </>
+            </AnalysisExplainPanel>
           )}
 
           {events.length > 0 && activeTab === "reports" && (

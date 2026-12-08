@@ -20,6 +20,8 @@ import type {
   NorthSouthTecResearchStation,
   Station,
 } from "@/lib/types";
+import { analyzeNorthSouthSection } from "@/lib/zimbabweIonoChartAnalysis";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import {
   aggregateByCatHour,
   comparisonToCsv,
@@ -119,12 +121,18 @@ function Section({
   title,
   subtitle,
   children,
+  facts = [],
+  revision,
+  enabled = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
+  facts?: string[];
+  revision?: string;
+  enabled?: boolean;
 }) {
-  return (
+  const body = (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
       <div>
         <div className="metric-label" style={{ marginBottom: 4 }}>{title}</div>
@@ -134,6 +142,16 @@ function Section({
       </div>
       {children}
     </section>
+  );
+  return (
+    <AnalysisExplainPanel
+      analysis={analyzeNorthSouthSection(title, subtitle ?? "North–South TEC research panel for Zimbabwe CORS.", facts)}
+      label={title}
+      enabled={enabled}
+      revision={revision ?? title}
+    >
+      {body}
+    </AnalysisExplainPanel>
   );
 }
 
@@ -758,6 +776,11 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="North–South Ionospheric TEC Analysis — CORS selection"
             subtitle="Select individual stations, latitudinal groups, or the suggested transect. Grouping uses actual station latitudes."
+            revision={`stations:${stations.length}:${selected.join(",")}`}
+            facts={[
+              `${stations.length} research stations listed · ${selected.length} selected.`,
+              "Grouping uses measured station latitudes — northern, central, and southern bands.",
+            ]}
           >
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.5rem" }}>
               <button type="button" className="btn" onClick={applyTransect} disabled={!data?.suggested_transect?.length}>
@@ -823,6 +846,13 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="Interactive Zimbabwe CORS map"
             subtitle={`${mapStations.length} CORS sites on the map · ${mapLiveCount} with live measured VTEC (coloured). Click a marker to toggle selection.`}
+            revision={`map:${mapStations.length}:${mapLiveCount}:${selected.join(",")}`}
+            facts={[
+              `${mapStations.length} CORS sites plotted · ${mapLiveCount} with live measured VTEC.`,
+              selected.length
+                ? `${selected.length} station${selected.length === 1 ? "" : "s"} selected for the research plots.`
+                : "No stations selected yet — click markers or use the table to choose a transect.",
+            ]}
           >
             {mapStations.length === 0 ? (
               <div className="banner banner-info" role="status">
@@ -853,6 +883,12 @@ export default function NorthSouthTecResearchLab() {
         <Section
           title="Diurnal Variation of VTEC Across Zimbabwe"
           subtitle="Measured live CORS VTEC. Times shown in CAT (UTC+2). Missing bins are not interpolated."
+          enabled={Boolean(diurnalChart && selectedStations.length)}
+          revision={`diurnal:${hours}:${diurnalMode}:${selected.join(",")}:${aggMin}`}
+          facts={[
+            `Window ${hours} h · aggregation ${aggMin} min · mode ${diurnalMode}.`,
+            `${selectedStations.length} station${selectedStations.length === 1 ? "" : "s"} selected for the diurnal plot.`,
+          ]}
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", alignItems: "center" }}>
             <button type="button" className="btn" onClick={() => setDiurnalMode("regional")} style={{ opacity: diurnalMode === "regional" ? 1 : 0.7 }}>
@@ -903,6 +939,20 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="Latitudinal Distribution of VTEC Across Zimbabwe"
             subtitle={`Snapshot near ${String(snapshotHour).padStart(2, "0")}:00 CAT (±30 min). Regression requires ≥2 valid stations.`}
+            enabled={!latScatter.unavailable && latScatter.pts.length > 0}
+            revision={
+              latScatter.unavailable
+                ? `lat:${snapshotHour}:${latMode}:unavailable`
+                : `lat:${snapshotHour}:${latMode}:${latScatter.pts.length}:${latScatter.reg.rSquared ?? "na"}`
+            }
+            facts={[
+              latScatter.unavailable
+                ? latScatter.reason || "Latitudinal scatter unavailable."
+                : `${latScatter.pts.length} stations in the ${String(snapshotHour).padStart(2, "0")}:00 CAT snapshot.`,
+              !latScatter.unavailable && latScatter.reg.slope != null
+                ? `Regression slope ${latScatter.reg.slope.toFixed(4)} TECU/° · R² ${fmt(latScatter.reg.rSquared, 3)}.`
+                : "No regression fit yet.",
+            ]}
           >
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.4rem" }}>
               {SNAPSHOT_HOURS_CAT.map((h) => (
@@ -1007,6 +1057,11 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="North–South TEC Difference"
             subtitle="ΔVTEC(t) = VTEC_North(t) − VTEC_South(t) using simultaneous observations only."
+            revision={`delta:${northId}:${southId}:${hours}:${aggMin}`}
+            facts={[
+              `North station ${northId ? northId.toUpperCase() : "unset"} · south station ${southId ? southId.toUpperCase() : "unset"}.`,
+              "Only simultaneous observations enter ΔVTEC — gaps stay open.",
+            ]}
           >
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.45rem" }}>
               <label style={{ fontSize: "0.75rem" }}>
@@ -1102,6 +1157,11 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="Temporal Variation of the North–South TEC Gradient"
             subtitle="G_φ(t) = ΔVTEC / Δlatitude (TECU/degree). Pairwise vs multi-station regression are distinguished."
+            revision={`grad:${northId}:${southId}:${hours}:${aggMin}`}
+            facts={[
+              "Gradient units are TECU per degree of latitude.",
+              "Pairwise north–south pairs are distinguished from multi-station regression fits.",
+            ]}
           >
             {!nsPair?.pairs.some((p) => p.gradient != null) ? (
               <div className="banner banner-info">
@@ -1168,6 +1228,11 @@ export default function NorthSouthTecResearchLab() {
           <Section
             title="Latitude–Time Distribution of VTEC"
             subtitle="Observed station values only — empty cells are missing data, not interpolated estimates."
+            revision={`heatmap:${hours}:${selected.join(",")}:${aggMin}`}
+            facts={[
+              "Empty cells are missing observations — not interpolated TEC.",
+              `${selected.length} station${selected.length === 1 ? "" : "s"} contribute to the latitude–time panel.`,
+            ]}
           >
             {!heatmap ? (
               <div className="banner banner-info">Select stations to build the latitude–time heatmap.</div>

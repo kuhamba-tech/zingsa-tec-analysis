@@ -224,21 +224,63 @@ def overall_advisory_level(solar: dict[str, Any], geo: dict[str, Any], gnss: dic
     return combined
 
 
-def stakeholder_advice(level: str, *, gnss: dict[str, Any], geo: dict[str, Any]) -> list[dict[str, str]]:
+def _level_rank(level: str) -> int:
+    return {"GREEN": 0, "YELLOW": 1, "ORANGE": 2, "RED": 3}.get(level, 0)
+
+
+def _max_level(*levels: str) -> str:
+    return max(levels, key=_level_rank)
+
+
+def stakeholder_advice(
+    level: str,
+    *,
+    gnss: dict[str, Any],
+    geo: dict[str, Any],
+    solar: dict[str, Any] | None = None,
+) -> list[dict[str, str]]:
     local = gnss.get("confirmed_local_impact")
     storm = geo.get("observed_storm")
-    base = {
+    solar = solar or {}
+    gnss_level = str(gnss.get("level") or level)
+    geo_level = str(geo.get("level") or level)
+    solar_level = str(solar.get("level") or "GREEN")
+
+    surveying_advice = (
+        "Verify RTK solution quality, monitor correction availability, and perform independent "
+        "positioning checks during disturbed conditions."
+        if gnss_level != "GREEN"
+        else "Continue normal precision operations while monitoring routine space-weather updates."
+    )
+    if local and gnss_level in {"ORANGE", "RED"}:
+        surveying_advice = (
+            "Local GNSS disturbance indicators are elevated. Verify RTK solution quality, monitor correction "
+            "availability, and perform independent positioning checks. Do not assume the disturbance equals a "
+            "global geomagnetic storm unless observed Kp/Dst also support that classification."
+        )
+
+    base: dict[str, dict[str, str]] = {
         "surveying": {
             "title": "Surveying, mining and construction",
+            "focus": "zimbabwe_gnss",
+            "sector_level": gnss_level,
+            "advice": surveying_advice,
+        },
+        "gnss_pnt": {
+            "title": "GNSS / PNT services",
+            "focus": "zimbabwe_gnss",
+            "sector_level": gnss_level,
             "advice": (
-                "Verify RTK solution quality, monitor correction availability, and perform independent "
-                "positioning checks during disturbed conditions."
-                if level != "GREEN"
-                else "Continue normal precision operations while monitoring routine space-weather updates."
+                "Treat the Zimbabwe GNSS reliability track as primary. Elevated S4 or provisional risk labels "
+                "warrant receiver-quality checks; missing S4/VTEC is disclosed, never assumed quiet."
+                if gnss_level != "GREEN"
+                else "No elevated Zimbabwe GNSS reliability contingency is indicated from current measured indices."
             ),
         },
         "aviation": {
             "title": "Aviation",
+            "focus": "combined",
+            "sector_level": _max_level(geo_level, gnss_level, solar_level),
             "advice": (
                 "Use this product for situational awareness only. "
                 "ZINGSA space weather information does not replace approved aviation meteorological information, "
@@ -246,40 +288,63 @@ def stakeholder_advice(level: str, *, gnss: dict[str, Any], geo: dict[str, Any])
                 "aviation authorities."
             ),
         },
-        "satellite": {
-            "title": "Satellite operators",
+        "hf": {
+            "title": "HF communications",
+            "focus": "solar_and_iono",
+            "sector_level": _max_level(solar_level, gnss_level),
             "advice": (
-                "Monitor GNSS-based orbit determination and communication links; atmospheric drag risk rises mainly "
-                "during significant geomagnetic storms (observed G3+ context), not from solar-wind speed alone."
-                if storm or level in {"ORANGE", "RED"}
-                else "No elevated satellite-ops space-weather contingency is indicated from current observed indices."
+                "HF users should watch for absorption or path degradation when solar X-ray or ionospheric "
+                "disturbance indicators are elevated. Confirm with measured solar and ionosphere tracks; do not "
+                "infer HF outages from solar-wind speed alone."
+                if _max_level(solar_level, gnss_level) != "GREEN"
+                else "No elevated HF contingency is indicated from current observed solar and ionosphere indices."
             ),
         },
         "telecom": {
-            "title": "Telecommunications",
+            "title": "Telecommunications & timing",
+            "focus": "gnss_and_geo",
+            "sector_level": _max_level(gnss_level, geo_level),
             "advice": (
-                "HF and GNSS-dependent timing users should watch for degradation and verify timing holdover during "
+                "GNSS-dependent timing users should watch for degradation and verify timing holdover during "
                 "elevated geomagnetic or ionospheric conditions."
-                if level != "GREEN"
-                else "No elevated telecom contingency is indicated from current observed indices."
+                if _max_level(gnss_level, geo_level) != "GREEN"
+                else "No elevated telecom timing contingency is indicated from current observed indices."
+            ),
+        },
+        "satellite": {
+            "title": "Satellite operators",
+            "focus": "geomagnetic",
+            "sector_level": geo_level,
+            "advice": (
+                "Monitor GNSS-based orbit determination and communication links; atmospheric drag risk rises mainly "
+                "during significant geomagnetic storms (observed G3+ context), not from solar-wind speed alone."
+                if storm or geo_level in {"ORANGE", "RED"}
+                else "No elevated satellite-ops space-weather contingency is indicated from current observed indices."
             ),
         },
         "power": {
-            "title": "Power utilities",
+            "title": "Power utilities / GIC",
+            "focus": "geomagnetic",
+            "sector_level": geo_level,
             "advice": (
                 "Geomagnetic disturbance context may elevate GIC interest. Confirmed GIC impacts are not claimed "
                 "without actual GIC measurements or validated modelling."
-                if storm or level in {"ORANGE", "RED"}
+                if storm or geo_level in {"ORANGE", "RED"}
                 else "No confirmed GIC impact is indicated; continue routine monitoring where instruments exist."
             ),
         },
+        "agriculture": {
+            "title": "Agriculture & field GNSS",
+            "focus": "zimbabwe_gnss",
+            "sector_level": gnss_level,
+            "advice": (
+                "Precision agriculture and machine-guidance users should verify GNSS correction quality and "
+                "postpone high-accuracy field work if Zimbabwe GNSS reliability is elevated."
+                if gnss_level != "GREEN"
+                else "No elevated field-GNSS contingency is indicated from current Zimbabwe ionosphere indices."
+            ),
+        },
     }
-    if local and level in {"ORANGE", "RED"}:
-        base["surveying"]["advice"] = (
-            "Local GNSS disturbance indicators are elevated. Verify RTK solution quality, monitor correction "
-            "availability, and perform independent positioning checks. Do not assume the disturbance equals a "
-            "global geomagnetic storm unless observed Kp/Dst also support that classification."
-        )
     return [{"id": key, **value} for key, value in base.items()]
 
 
@@ -480,7 +545,7 @@ def assess_advisory(
         },
         "forecast_note": forecast_note
         or "Forecast products are shown separately from observed conditions when available; forecasts are not confirmed observations.",
-        "stakeholders": stakeholder_advice(level, gnss=gnss, geo=geo),
+        "stakeholders": stakeholder_advice(level, gnss=gnss, geo=geo, solar=solar),
         "confidence": confidence,
         "data_sources": [
             "NOAA SWPC / RTSW (solar wind, IMF) when available",

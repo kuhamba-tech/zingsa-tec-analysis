@@ -30,6 +30,7 @@ import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArt
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import FlareAnnotatedSolarDisk from "./FlareAnnotatedSolarDisk";
 import LiveRadioBlackout from "./LiveRadioBlackout";
+import SunCoronalHoleExplain from "./SunCoronalHoleExplain";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
 const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
@@ -675,6 +676,7 @@ export default function SpaceWeatherNewsArticle({
             <>
               <div className={styles.sunVisuals}>
                 {(!archived || (heroSrc && (hero?.key ?? "aia193") === "aia193")) && (
+                  <SunCoronalHoleExplain>
                   <figure className={styles.featuredSolar}>
                     <AnnotatedSolarDisk
                       src={heroSrc || "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg"}
@@ -689,6 +691,7 @@ export default function SpaceWeatherNewsArticle({
                       {" · "}{hero?.credit || "NASA SDO / GSFC"}
                     </figcaption>
                   </figure>
+                  </SunCoronalHoleExplain>
                 )}
                 <div className={styles.sunFlareChart} aria-label="NASA SDO sun with annotated flare source regions">
                   <FlareAnnotatedSolarDisk periodEnd={data.period_end} />

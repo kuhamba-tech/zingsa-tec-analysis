@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 import { getHeliosphericMonitor, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
@@ -19,14 +19,17 @@ import {
 import {
   analyzeHeliosphericOverview,
   analyzeHeliosphericPanel,
-  type HeliosphericPanelId,
+  analyzeImfPanel,
+  analyzeSolarWindPanel,
 } from "@/lib/heliosphericChartAnalysis";
 import {
   buildSolarWindEducationalAnnotations,
   SOLAR_WIND_EDU_TEXT,
 } from "@/lib/solarWindEducationalAnnotations";
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
+import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import type { HeliosphericMonitorResponse } from "@/lib/types";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 
 /** Shared Chart.js line chunk — do not static-import or this stack balloons to ~2MB. */
 const LineChart = dynamic(
@@ -72,56 +75,56 @@ function PanelShell({
   subtitle,
   children,
   analysis,
+  revision,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
-  analysis: ReturnType<typeof analyzeHeliosphericPanel>;
+  analysis: ChartAnalysisBlock;
+  revision?: string;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  useAutoOpenOnView(ref, open, setOpen);
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      setOpen((value) => !value);
-    }
-  };
-
   return (
-    <div
-      ref={ref}
-      role="button"
-      tabIndex={0}
-      aria-expanded={open}
-      aria-label={title}
-      onClick={() => setOpen((value) => !value)}
-      onKeyDown={onKeyDown}
-      style={{
-        background: open ? "rgba(22, 139, 210, 0.12)" : "#0a1929",
-        border: `1px solid ${open ? "var(--accent)" : "var(--border)"}`,
-        borderRadius: 10,
-        padding: "0.85rem 0.9rem 0.55rem",
-        cursor: "pointer",
-      }}
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label={title}
+      revision={revision ?? `${title}:${analysis.lead.slice(0, 48)}`}
+      afterLeadTitle="Scientific interpretation · Zimbabwe impact"
     >
-      <div style={{ fontWeight: 700, marginBottom: "0.12rem", letterSpacing: "0.02em" }}>{title}</div>
-      <div style={{ fontSize: "0.7rem", color: "#ffffff", marginBottom: "0.55rem" }}>
-        {subtitle}
+      <div
+        style={{
+          background: "#0a1929",
+          border: "1px solid var(--border)",
+          borderRadius: 10,
+          padding: "0.85rem 0.9rem 0.55rem",
+        }}
+      >
+        <div style={{ fontWeight: 700, marginBottom: "0.12rem", letterSpacing: "0.02em" }}>{title}</div>
+        <div style={{ fontSize: "0.7rem", color: "#ffffff", marginBottom: "0.55rem" }}>
+          {subtitle}
+        </div>
+        {children}
       </div>
-      {children}
-      <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
-        {open ? "Hide explanation" : "What does this graph mean?"}
-      </div>
-      {open && (
-        <ChartAnalysisBox
-          block={analysis}
-          title="What does this graph mean?"
-          afterLeadTitle="Scientific interpretation"
-        />
-      )}
-    </div>
+    </AnalysisExplainPanel>
   );
+}
+
+function dstPressureAnalysis(data: HeliosphericMonitorResponse | null): ChartAnalysisBlock {
+  const dstVals = (data?.dst?.dst ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const pressureVals = (data?.solar_wind.pressure ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const trough = dstVals.length ? Math.min(...dstVals) : null;
+  const peakPressure = pressureVals.length ? Math.max(...pressureVals) : null;
+  return {
+    lead: "This graph compares solar-wind dynamic pressure with Kyoto Dst. Pressure rises mark compressions or shocks at Earth; Dst falling through −50 nT marks a ring-current storm. Read them together with Bz — pressure alone is not a Zimbabwe TEC forecast.",
+    bullets: [
+      trough != null
+        ? `Most negative Dst in this live window is ${Math.round(trough)} nT${trough <= -50 ? " — storm-level ring current." : "."}`
+        : "No Dst samples are available in this live window.",
+      peakPressure != null
+        ? `Peak dynamic pressure is ${peakPressure.toFixed(1)} nPa.`
+        : "No dynamic-pressure samples are available in this live window.",
+      "Zimbabwe impact: when Dst is depressed and Bz was south, check CORS network-mean VTEC and S4 in the same UTC window. Quiet Dst with only a pressure blip usually leaves mid-latitude GNSS largely unaffected.",
+    ],
+  };
 }
 
 export default function HeliosphericMonitorStack({ only, showWindBz = false }: { only?: "kp"; showWindBz?: boolean } = {}) {
@@ -246,6 +249,18 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
   }, [data]);
 
   const overview = analyzeHeliosphericOverview();
+  const feedRevision = data?.updated_utc ?? `${data?.protons.labels.length ?? 0}:${data?.imf.labels.length ?? 0}`;
+  const windBzBlock = useMemo(() => analyzeSolarWindPanel(data, brief), [data, brief]);
+  const imfBlock = useMemo(() => analyzeImfPanel(data), [data]);
+  const windCombined: ChartAnalysisBlock = useMemo(() => ({
+    lead: "Solar wind velocity with IMF Bz (GSM) on a shared UTC axis. Speed sets arrival energy; sustained southward Bz couples energy into Earth's magnetosphere.",
+    bullets: [
+      ...windBzBlock.bullets.slice(0, 2),
+      ...imfBlock.bullets.slice(0, 2),
+      "Zimbabwe impact: southward Bz lasting hours with elevated speed is the usual precursor window for ionospheric disturbance — check live TEC and S4 next.",
+    ],
+  }), [windBzBlock, imfBlock]);
+  const dstPressureBlock = useMemo(() => dstPressureAnalysis(data), [data]);
   const hasFeedErrors = Object.values(data?.errors ?? {}).some(Boolean);
   const retryFeeds = () => {
     setError(null);
@@ -380,12 +395,35 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
           for the scientist's reading: Earth-facing flare, then CME direction, then speed and Bz,
           then Kp, then what that means for Zimbabwe TEC.
         </div>
-        {overviewOpen && <ChartAnalysisBox block={overview} title="How to read this timeline stack" />}
+        {overviewOpen && (
+          <ChartAnalysisBox
+            key={`overview:${feedRevision}`}
+            block={overview}
+            title="How to read this timeline stack"
+            afterLeadTitle="Scientific interpretation · Zimbabwe impact"
+          />
+        )}
       </div>
 
       {loading && <div className="banner banner-info">Loading NOAA heliospheric timelines…</div>}
-      {showWindBz && data && <SolarWindBzComparison data={data} brief={brief} />}
-      {showWindBz && data && <DstPressureComparison data={data} brief={brief} />}
+      {showWindBz && data && (
+        <AnalysisExplainPanel
+          analysis={windCombined}
+          label="Solar wind velocity and IMF Bz"
+          revision={`wind-bz:${feedRevision}:${data.solar_wind.labels.length}:${data.imf.labels.length}`}
+        >
+          <SolarWindBzComparison data={data} brief={brief} />
+        </AnalysisExplainPanel>
+      )}
+      {showWindBz && data && (
+        <AnalysisExplainPanel
+          analysis={dstPressureBlock}
+          label="Dst and solar-wind pressure"
+          revision={`dst-psw:${feedRevision}:${data.dst?.labels.length ?? 0}`}
+        >
+          <DstPressureComparison data={data} brief={brief} />
+        </AnalysisExplainPanel>
+      )}
       {error && !loading && <div className="banner banner-warn">{error}</div>}
       {hasFeedErrors && (
         <div className="banner banner-warn" role="status">
@@ -402,6 +440,7 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
             title="GOES proton flux"
             subtitle="Integral channels · last ~3 days · pfu (particles cm⁻² s⁻¹ sr⁻¹)"
             analysis={analyzeHeliosphericPanel("protons", data, brief)}
+            revision={`protons:${feedRevision}:${data.protons.labels.length}`}
           >
             {data.protons.labels.length > 0 ? (
               <>
@@ -432,6 +471,7 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
             title="Interplanetary magnetic field near Sun–Earth L1"
             subtitle="RTSW magnetometer · Bt magnitude · GSM By / Bz · nT"
             analysis={analyzeHeliosphericPanel("imf", data, brief)}
+            revision={`imf:${feedRevision}:${data.imf.labels.length}`}
           >
             {data.imf.labels.length > 0 ? (
               <InterplanetaryMagneticFieldChart data={data.imf} />
@@ -446,6 +486,7 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
             title="Solar wind near Sun–Earth L1"
             subtitle="RTSW plasma · proton speed · density · temperature"
             analysis={analyzeHeliosphericPanel("solar_wind", data, brief)}
+            revision={`solar-wind:${feedRevision}:${data.solar_wind.labels.length}`}
           >
             {data.solar_wind.labels.length > 0 ? (() => {
               const speeds = data.solar_wind.speed.filter((v): v is number => v != null && Number.isFinite(v));
@@ -504,6 +545,7 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
             title="GFZ / NOAA planetary Kp · observed & forecast"
             subtitle="NOAA planetary K-index forecast · observed (green) · estimated (amber) · predicted (cyan) · Kyoto Dst (white line, right axis) · live hourly Dst ring current plotted underneath · time axis UTC"
             analysis={analyzeHeliosphericPanel("kp", data, brief)}
+            revision={`kp:${feedRevision}:${data.kp.labels.length}`}
           >
             {data.kp.labels.length > 0 ? (
               <>

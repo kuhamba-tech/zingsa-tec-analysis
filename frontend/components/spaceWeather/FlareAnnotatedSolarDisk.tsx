@@ -8,7 +8,9 @@ import {
   type SolarBriefResponse,
   type SolarMonitorRegion,
 } from "@/lib/api";
+import { analyzeWeeklySunDevelopment } from "@/lib/sunWeekChartAnalysis";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import styles from "./FlareAnnotatedSolarDisk.module.css";
 
 type ArchiveFrame = SolarArchiveDay["frames"][number];
@@ -254,8 +256,22 @@ export default function FlareAnnotatedSolarDisk({
   }, [archives, focusTime, liveFrame]);
 
   const showImage = Boolean(frame && failedUrl !== frame.url);
+  const weekAnalysis = useMemo(
+    () =>
+      analyzeWeeklySunDevelopment({
+        brief,
+        peaks: flares.map((flare) => ({ x: Date.parse(flare.time), label: flare.flare_class })),
+      }),
+    [brief, flares],
+  );
+  const revision = `${brief?.updated_utc ?? ""}:${flares.map((flare) => `${flare.flare_class}:${flare.time}`).join("|")}:${frame?.time ?? ""}`;
 
   return (
+    <AnalysisExplainPanel
+      analysis={weekAnalysis}
+      label="Flare-annotated solar disk · weekly development"
+      revision={revision}
+    >
     <figure className={styles.figure} aria-label="NASA SDO sun with annotated flare positions">
       <div className={styles.disk}>
         {showImage && frame ? (
@@ -323,5 +339,6 @@ export default function FlareAnnotatedSolarDisk({
           : " No located C/M/X flares with disk positions in the latest NOAA reports."}
       </figcaption>
     </figure>
+    </AnalysisExplainPanel>
   );
 }

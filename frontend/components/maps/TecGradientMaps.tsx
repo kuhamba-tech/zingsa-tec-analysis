@@ -7,6 +7,7 @@ import { getTecGradients } from "@/lib/api";
 import { ELEVATION_MIN_DEG } from "@/lib/elevationMask";
 import { loadOpenLayers } from "@/lib/loadOpenLayers";
 import type { TecGradientMapsResponse } from "@/lib/types";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import {
   cellIntersectsZimbabwe,
   isInlandZimbabweReading,
@@ -649,6 +650,10 @@ export default function TecGradientMaps() {
   const [retry, setRetry] = useState(0);
   const [pendingMessage, setPendingMessage] = useState("");
   const [explainOpen, setExplainOpen] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  useAutoOpenOnView(panelRef, explainOpen, setExplainOpen, {
+    enabled: Boolean(maps?.available),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -754,7 +759,7 @@ export default function TecGradientMaps() {
     : undefined;
 
   return (
-    <section className="tec-gradient-maps" aria-label="TEC spatial and temporal gradients">
+    <section ref={panelRef} className="tec-gradient-maps" aria-label="TEC spatial and temporal gradients">
       <h2>TEC spatial and temporal gradients</h2>
       <p>
         Following <a href="https://doi.org/10.1029/2021SW003013" target="_blank" rel="noreferrer">Matamba and Danskin (2022), Figures 3–4</a>,
@@ -858,9 +863,10 @@ export default function TecGradientMaps() {
               </button>
               {explainOpen && (
                 <ChartAnalysisBox
+                  key={`${maps.generated_at ?? ""}:${maps.ipp_count}:${analysis.lead.slice(0, 48)}`}
                   block={analysis}
                   title="What does this graph mean?"
-                  afterLeadTitle="Scientific explanation"
+                  afterLeadTitle="Scientific interpretation · Zimbabwe impact"
                 />
               )}
             </>

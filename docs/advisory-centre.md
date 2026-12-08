@@ -8,8 +8,11 @@ Operational advisory product that separates:
 2. **Zimbabwe GNSS reliability** (measured VTEC / S4 / provisional risk label)
 3. **Solar-wind / IMF watch** screening (never storm confirmation by itself)
 4. **Forecast vs observed** wording
+5. **Sector-specific impact lenses** with native AI explanations (surveying, GNSS/PNT, aviation, HF, telecom, satellite, power/GIC, agriculture)
 
 Route: `/space-weather/advisory-centre/`
+
+Sector panels keep the national GREEN–RED product as the shared colour scale, but each sector carries its own `sector_level` derived from the track that matters most for that audience. Aviation wording remains situational awareness only.
 
 ## Classification (preliminary, configurable)
 

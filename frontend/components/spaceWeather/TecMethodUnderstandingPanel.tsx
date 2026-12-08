@@ -15,6 +15,8 @@ import {
   TEC_TYPICAL_VALUES,
   TEC_UNIT,
 } from "@/lib/tecPrimer";
+import { analyzeTecMethodGuide } from "@/lib/zimbabweIonoChartAnalysis";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 
 /**
  * Teaching panel: what TEC is, how to classify TEC quantities, and how
@@ -24,6 +26,7 @@ export default function TecMethodUnderstandingPanel() {
   const [open, setOpen] = useState(true);
 
   return (
+    <AnalysisExplainPanel analysis={analyzeTecMethodGuide()} label="TEC method teaching guide" revision="tec-method-guide">
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
       <div>
         <div className="metric-label" style={{ marginBottom: 4 }}>
@@ -308,5 +311,6 @@ export default function TecMethodUnderstandingPanel() {
         </>
       )}
     </section>
+    </AnalysisExplainPanel>
   );
 }

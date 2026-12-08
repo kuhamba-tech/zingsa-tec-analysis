@@ -8,6 +8,8 @@ import { scientificEvents, scientificSnapshot, utcLabel } from "@/lib/scientific
 import { bulletinZimbabweReading, type SwpcBulletin } from "@/lib/swpcBulletin";
 import { observationEpoch } from "@/lib/monitoringStatus";
 import { ZIMBABWE_TRANSLATION } from "@/lib/scientistBulletin";
+import { analyzeScientificUpdates } from "@/lib/solarActivityChartAnalysis";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./ScientificSpaceWeatherUpdates.module.css";
 
@@ -106,7 +108,10 @@ export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarA
   }, [solar]);
   const shown = bulletins.slice(0, BULLETIN_CAP);
   const stale = discussion?.status !== "current" || !discussion.issued_at || now-Date.parse(discussion.issued_at)>18*3600_000;
-  return <section className={`card ${styles.panel}`} aria-labelledby="scientific-updates-title">
+  const analysis = analyzeScientificUpdates(solar, bulletins.length, discussion?.status ?? null);
+  const revision = `${solar?.updated ?? ""}:${bulletins.length}:${discussion?.issued_at ?? ""}:${discussion?.status ?? ""}`;
+  return <AnalysisExplainPanel analysis={analysis} label="Scientific space-weather updates" revision={revision}>
+  <section className={`card ${styles.panel}`} aria-labelledby="scientific-updates-title">
     <SwSectionBanner
       title="Scientific space-weather updates"
       titleId="scientific-updates-title"
@@ -190,5 +195,6 @@ export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarA
       <a href="https://solarham.com/news_current_month.htm" target="_blank" rel="noopener noreferrer">SolarHam updates · independent commentary</a>
     </nav>
     <p className={styles.meta}>SolarHam informed the dated-update format. These notes use the measurements and official guidance identified above; SolarHam articles are not reproduced or treated as instrument data.</p>
-  </section>;
+  </section>
+  </AnalysisExplainPanel>;
 }

@@ -21,15 +21,21 @@ _DB_TIMEOUT_S = 3.0
 
 
 def _call_with_timeout(label: str, fn: Callable[[], Any], timeout_s: float, default: Any) -> Any:
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(fn)
     try:
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            return pool.submit(fn).result(timeout=timeout_s)
+        return future.result(timeout=timeout_s)
     except FuturesTimeout:
         log.warning("advisory centre %s timed out after %.1fs", label, timeout_s)
+        future.cancel()
         return default
     except Exception as exc:
         log.warning("advisory centre %s failed: %s", label, exc)
         return default
+    finally:
+        # A stalled NOAA/DB call must not hold the request while ThreadPoolExecutor
+        # runs its default blocking shutdown.
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _finite(value: Any) -> float | None:

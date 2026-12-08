@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSolarBrief, type SolarBriefResponse, type SolarMonitorRegion } from "@/lib/api";
+import { analyzeActiveRegionComplexity, analyzeWeeklySunDevelopment } from "@/lib/sunWeekChartAnalysis";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import styles from "./ActiveRegionInspector.module.css";
 
 const CLASSES = [
@@ -87,8 +89,16 @@ export default function ActiveRegionInspector() {
   const chosenLocation = chosen ? heliographicLocation(chosen.latitude, chosen.longitude) : null;
   const chosenPotential = chosen ? flarePotential(chosen.magnetic_class) : null;
   const loading = !brief && !failed;
+  const complexityAnalysis = useMemo(() => analyzeActiveRegionComplexity(brief), [brief]);
+  const weekAnalysis = useMemo(() => analyzeWeeklySunDevelopment({ brief }), [brief]);
+  const revision = `${brief?.updated_utc ?? ""}:${brief?.monitor_issued ?? ""}:${regions.length}:${selected ?? "none"}`;
 
   return (
+    <AnalysisExplainPanel
+      analysis={selected != null ? complexityAnalysis : weekAnalysis}
+      label="Active region and weekly solar development"
+      revision={revision}
+    >
     <section className={styles.panel} aria-label="Active region and sunspot inspector">
       <h2 className={styles.title}>Active Region &amp; Sunspot Inspector</h2>
       <h3 className={styles.section}>Magnetic complexity</h3>
@@ -157,5 +167,6 @@ export default function ActiveRegionInspector() {
         </div>
       ) : null}
     </section>
+    </AnalysisExplainPanel>
   );
 }

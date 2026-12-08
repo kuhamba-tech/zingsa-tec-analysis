@@ -13,8 +13,16 @@ import {
 import { Line, Scatter } from "react-chartjs-2";
 import { getZimbabweScientificPlots } from "@/lib/api";
 import { getLoadProfile } from "@/lib/loadBudget";
+import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import type { SciPercentileSeries, ZimbabweScientificPlotsResponse } from "@/lib/types";
+import {
+  analyzeDiurnalLatBands,
+  analyzeModipTransect,
+  analyzeQuietDisturbed,
+  analyzeSeasonalDiurnal,
+} from "@/lib/zimbabweIonoChartAnalysis";
 import { ZIMBABWE_LAT_BANDS } from "@/lib/zimbabweLatBands";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 
 ChartJS.register(LinearScale, PointElement, LineElement, Tooltip, Legend, Filler);
 ChartJS.defaults.color = "#ffffff";
@@ -132,6 +140,8 @@ function PlotCard({
   note,
   children,
   empty,
+  analysis,
+  revision,
 }: {
   title: string;
   subtitle: string;
@@ -139,8 +149,10 @@ function PlotCard({
   note?: string;
   children: ReactNode;
   empty?: string | null;
+  analysis?: ChartAnalysisBlock;
+  revision?: string;
 }) {
-  return (
+  const body = (
     <section
       className="card"
       style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}
@@ -165,6 +177,17 @@ function PlotCard({
         <p className="sw-supporting-text" style={{ margin: 0, fontSize: "0.75rem" }}>{note}</p>
       )}
     </section>
+  );
+  if (!analysis) return body;
+  return (
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label={title}
+      enabled={!empty}
+      revision={revision}
+    >
+      {body}
+    </AnalysisExplainPanel>
   );
 }
 
@@ -494,6 +517,8 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
         subtitle="Median VTEC by UT hour with IQR bands from live CORS stations in each latitude band."
         uncertainty={diurnal?.uncertainty}
         note={diurnal?.note}
+        analysis={analyzeDiurnalLatBands(diurnal, selectedDay)}
+        revision={`diurnal:${selectedDay ?? "latest"}:${diurnal?.sample_count ?? 0}:${data?.generated_at ?? ""}`}
         empty={
           !diurnal || diurnal.sample_count === 0
             ? loading
@@ -531,6 +556,12 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
       </PlotCard>}
 
       {showClimatology && (
+      <AnalysisExplainPanel
+        analysis={analyzeSeasonalDiurnal(seasonal)}
+        label="Seasonal diurnal TEC"
+        enabled={Boolean(seasonal?.seasons?.some((season) => season.available))}
+        revision={`seasonal:${seasonalYears}:${seasonal?.seasons?.map((season) => season.sample_count).join(",") ?? ""}`}
+      >
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
         <div>
           <div className="metric-label" style={{ marginBottom: 4 }}>2 · Seasonal diurnal TEC — equinox and solstice{seasonalYears ? ` · ${seasonalYears}` : ""}</div>
@@ -606,6 +637,7 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
           <p className="sw-supporting-text" style={{ margin: 0, fontSize: "0.75rem" }}>{seasonal.note}</p>
         )}
       </section>
+      </AnalysisExplainPanel>
       )}
       {showClimatology && seasonal?.seasons?.length ? (
         <div className="sw-supporting-text" style={{ marginTop: "-0.35rem", fontSize: "0.75rem" }}>
@@ -625,6 +657,8 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
         subtitle="Station-mean live VTEC vs approximate MODIP (geographic lat − 5° Africa offset). Whiskers show per-station IQR."
         uncertainty={transect?.uncertainty}
         note={transect?.note}
+        analysis={analyzeModipTransect(transect)}
+        revision={`transect:${transect?.points?.length ?? 0}:${data?.generated_at ?? ""}`}
         empty={
           !transect?.points?.length
             ? loading
@@ -674,6 +708,8 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
         subtitle={`Composite diurnal VTEC when nearest NOAA Kp is quiet (Kp < ${qd?.kp_threshold ?? 3}) versus disturbed (Kp ≥ ${qd?.kp_threshold ?? 3}).`}
         uncertainty={qd?.uncertainty}
         note={qd?.note}
+        analysis={analyzeQuietDisturbed(qd)}
+        revision={`qd:${qd?.quiet_sample_count ?? 0}:${qd?.disturbed_sample_count ?? 0}:${data?.generated_at ?? ""}`}
         empty={
           !qd?.available
             ? loading

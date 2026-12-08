@@ -1,8 +1,10 @@
 "use client";
 
-import { memo, useEffect, useState } from "react";
-import { getSolarArchiveDay, type SolarArchiveDay } from "@/lib/api";
+import { memo, useEffect, useMemo, useState } from "react";
+import { getSolarArchiveDay, getSolarBrief, type SolarArchiveDay, type SolarBriefResponse } from "@/lib/api";
+import { analyzeWeeklySunDevelopment } from "@/lib/sunWeekChartAnalysis";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 
 type FlarePeak = { x: number; label: string };
 type ArchiveFrame = SolarArchiveDay["frames"][number];
@@ -99,6 +101,7 @@ export default function AnalysisSolarDisk({ time, peaks, selectedFlare, onPick, 
 }) {
   const day = new Date(time).toISOString().slice(0, 10);
   const [result, setResult] = useState<{ day: string; data: SolarArchiveDay | null } | null>(null);
+  const [brief, setBrief] = useState<SolarBriefResponse | null>(null);
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
@@ -121,18 +124,49 @@ export default function AnalysisSolarDisk({ time, peaks, selectedFlare, onPick, 
     return () => { active = false; stopPolling(); };
   }, [day, onArchive, retry]);
 
+  useEffect(() => {
+    let cancelled = false;
+    getSolarBrief()
+      .then((payload) => {
+        if (!cancelled) setBrief(payload);
+      })
+      .catch(() => {
+        if (!cancelled) setBrief(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [day]);
+
   const archive = result?.day === day ? result.data : null;
   const frame131 = nearestFrame(archive?.frames, time);
   const frame193 = nearestFrame(archive?.frames_193, time);
   const status = result?.day !== day ? "Loading the SDO archive for this UTC day…"
     : archive ? "No SDO frame is available within 25 minutes of the selected time."
     : "The SDO archive could not be loaded.";
-  const archivedPeaks = (archive?.flare_regions ?? []).filter(report => /^[MX]/i.test(report.flare_class)).map(report => ({
-    x: Date.parse(report.time), label: report.flare_class,
-  }));
-  const buttons = [...peaks, ...archivedPeaks.filter(peak => !peaks.some(other =>
-    other.label === peak.label && Math.abs(other.x - peak.x) <= 2 * 60_000,
-  ))].sort((a, b) => a.x - b.x);
+  const archivedPeaks = useMemo(
+    () =>
+      (archive?.flare_regions ?? [])
+        .filter((report) => /^[MX]/i.test(report.flare_class))
+        .map((report) => ({
+          x: Date.parse(report.time),
+          label: report.flare_class,
+        })),
+    [archive],
+  );
+  const buttons = useMemo(
+    () =>
+      [
+        ...peaks,
+        ...archivedPeaks.filter(
+          (peak) =>
+            !peaks.some(
+              (other) => other.label === peak.label && Math.abs(other.x - peak.x) <= 2 * 60_000,
+            ),
+        ),
+      ].sort((a, b) => a.x - b.x),
+    [peaks, archivedPeaks],
+  );
   const activeFlare = selectedFlare ?? archivedPeaks.reduce<FlarePeak | null>((closest, peak) => {
     const offset = Math.abs(peak.x - time);
     if (offset > 5 * 60_000) return closest;
@@ -142,10 +176,29 @@ export default function AnalysisSolarDisk({ time, peaks, selectedFlare, onPick, 
     report.flare_class === activeFlare.label && Math.abs(Date.parse(report.time) - activeFlare.x) <= 2 * 60_000,
   );
 
+  const weekAnalysis = useMemo(
+    () =>
+      analyzeWeeklySunDevelopment({
+        brief,
+        peaks: buttons,
+        archive,
+        selectedDay: day,
+      }),
+    [brief, buttons, archive, day],
+  );
+  const revision = `${day}:${buttons.map((peak) => `${peak.label}:${peak.x}`).join("|")}:${brief?.updated_utc ?? ""}:${brief?.monitor_issued ?? ""}:${activeFlare?.label ?? "none"}`;
+
   return (
+    <AnalysisExplainPanel
+      analysis={weekAnalysis}
+      label="Weekly solar disk, flares and coronal holes"
+      revision={revision}
+    >
     <section className="card" aria-label="Archived SDO solar disk" style={{ margin: "0 0 1rem", minWidth: 0 }}>
       <strong>NASA SDO solar disk</strong>
-      <p style={{ fontSize: ".85rem", margin: ".35rem 0" }}>Selected {utcLabel(new Date(time).toISOString())}</p>
+      <p style={{ fontSize: ".85rem", margin: ".35rem 0" }}>
+        Selected {utcLabel(new Date(time).toISOString())}. AIA 131 Å shows flare-hot plasma; AIA 193 Å shows the corona and darker candidate coronal holes. Use the native AI explanation for the past-week flare and Earth-facing hole reading.
+      </p>
       {buttons.length > 0 && (
         <div role="group" aria-label="Jump to an M- or X-class flare peak" style={{ display: "flex", flexWrap: "wrap", gap: ".4rem", margin: ".6rem 0" }}>
           {buttons.map(peak => (
@@ -171,5 +224,6 @@ export default function AnalysisSolarDisk({ time, peaks, selectedFlare, onPick, 
         <button type="button" className="btn" onClick={() => { setResult(null); setRetry(attempt => attempt + 1); }}>Retry SDO archive</button>
       )}
     </section>
+    </AnalysisExplainPanel>
   );
 }

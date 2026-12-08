@@ -5,6 +5,9 @@ import { getSolarBrief, type SolarBriefImage, type SolarBriefResponse, type Sola
 import type { SolarActivityFull } from "@/lib/types";
 import { kpConditionFromValue } from "@/lib/homeSpaceWeather";
 import { solarWindColor, solarWindDensityColor, imfBtColor, imfBzColor, flareProbabilityColor } from "@/lib/spaceWeatherMetrics";
+import { analyzeEarthsideSolarNews } from "@/lib/solarActivityChartAnalysis";
+import { analyzeWeeklySunDevelopment } from "@/lib/sunWeekChartAnalysis";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./EarthsideSolarNews.module.css";
 
@@ -160,7 +163,7 @@ export default function EarthsideSolarNews({
         style={{ background: "#07111c", color: "#e8eef5", padding: "1rem", maxWidth: "760px" }}
       >
         {shown.length > 0 && brief ? (
-          <SolarDiskBoard images={shown} regions={brief.monitor_regions ?? []} issued={brief.monitor_issued} />
+          <SolarDiskBoard images={shown} regions={brief.monitor_regions ?? []} issued={brief.monitor_issued} brief={brief} />
         ) : (
           <p>{failed ? "Solar activity image unavailable." : "Loading the latest solar disk…"}</p>
         )}
@@ -168,7 +171,28 @@ export default function EarthsideSolarNews({
     );
   }
 
+  const snapshotAnalysis = analyzeEarthsideSolarNews(solar, brief, kp);
+  const weekAnalysis = analyzeWeeklySunDevelopment({ brief });
+  const analysis = {
+    lead: weekAnalysis.lead,
+    bullets: [...weekAnalysis.bullets.slice(0, 8), ...snapshotAnalysis.bullets.slice(-2)],
+  };
+  const revision = [
+    solar?.updated ?? "",
+    solar?.flare_class ?? "",
+    brief?.monitor_issued ?? "",
+    brief?.updated_utc ?? "",
+    String(brief?.earth_facing_region_count ?? ""),
+    String(brief?.coronal_hole_stream ?? ""),
+    String(kp ?? ""),
+  ].join(":");
+
   return (
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label="Earth-facing solar news · weekly sun development"
+      revision={revision}
+    >
     <section className="card" aria-label="Earth-facing solar news">
       <SwSectionBanner
         title="Earth-facing solar news"
@@ -244,7 +268,7 @@ export default function EarthsideSolarNews({
       </div>
 
       {brief && (brief.monitor_images?.length ?? 0) > 0 && (
-        <SolarDiskBoard images={brief.monitor_images} regions={brief.monitor_regions} issued={brief.monitor_issued} />
+        <SolarDiskBoard images={brief.monitor_images} regions={brief.monitor_regions} issued={brief.monitor_issued} brief={brief} />
       )}
 
       {brief && brief.images.length > 0 && (
@@ -255,6 +279,7 @@ export default function EarthsideSolarNews({
         </div>
       )}
     </section>
+    </AnalysisExplainPanel>
   );
 }
 
@@ -315,16 +340,25 @@ function SolarDiskBoard({
   images,
   regions,
   issued,
+  brief,
 }: {
   images: SolarBriefImage[];
   regions: SolarMonitorRegion[];
   issued: string | null;
+  brief: SolarBriefResponse | null;
 }) {
+  const diskAnalysis = analyzeWeeklySunDevelopment({ brief });
   return (
+    <AnalysisExplainPanel
+      analysis={diskAnalysis}
+      label="Solar disk · flares and coronal holes"
+      revision={`disk:${issued ?? ""}:${brief?.updated_utc ?? ""}:${regions.length}`}
+    >
     <div className={styles.block}>
       <h4>Solar disk</h4>
       <p>
-        Newest SDO frames with NOAA region numbers. A region just past the limb stays on the edge.
+        Newest SDO frames with NOAA region numbers. AIA 131 Å highlights flare-hot plasma; AIA 193 Å
+        shows darker candidate coronal holes. A region just past the limb stays on the edge.
         {issued ? ` Summary issued ${issued}.` : ""} The view refreshes about every five minutes.
       </p>
       <div className={styles.images}>
@@ -372,6 +406,7 @@ function SolarDiskBoard({
         assigns that X-ray event to the region. Today stays partial until the UTC day ends.
       </p>
     </div>
+    </AnalysisExplainPanel>
   );
 }
 

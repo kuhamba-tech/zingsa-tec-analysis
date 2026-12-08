@@ -913,7 +913,13 @@ export type AdvisoryCentreAssessment = {
     note: string;
   };
   observations: Record<string, number | string | null | undefined>;
-  stakeholders: { id: string; title: string; advice: string }[];
+  stakeholders: {
+    id: string;
+    title: string;
+    advice: string;
+    focus?: string;
+    sector_level?: string;
+  }[];
   confidence: { label: string; rationale: string };
   statement: {
     title: string;

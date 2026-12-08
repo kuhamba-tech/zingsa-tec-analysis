@@ -203,6 +203,71 @@
 .badgeORANGE { background: rgba(249, 115, 22, 0.2); color: #fdba74; }
 .badgeRED { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
 
+.sectorBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.sectorTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  border: 1px solid #244d73;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 0.4rem 0.75rem;
+  cursor: pointer;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.sectorTabActive {
+  border-color: var(--accent, #168bd2);
+  background: rgba(22, 139, 210, 0.18);
+  outline: 1px solid rgba(22, 139, 210, 0.45);
+}
+
+.sectorTabLabel {
+  letter-spacing: 0.01em;
+}
+
+.sectorGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+.sectorCard {
+  border: 1px solid #1e3a55;
+  border-radius: 8px;
+  padding: 0.85rem 1rem;
+  background: #0a1929;
+  height: 100%;
+}
+
+.sectorCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.sectorCardHead h4 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+@media (max-width: 960px) {
+  .sectorGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 768px) {
   .card,
   .levelCard {

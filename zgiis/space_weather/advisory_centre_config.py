@@ -43,10 +43,13 @@ LEVEL_LABEL = {
 
 STAKEHOLDER_IDS = (
     "surveying",
+    "gnss_pnt",
     "aviation",
-    "satellite",
+    "hf",
     "telecom",
+    "satellite",
     "power",
+    "agriculture",
 )
 
 

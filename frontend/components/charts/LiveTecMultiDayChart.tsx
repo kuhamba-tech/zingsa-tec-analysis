@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { getLiveVtecByStation } from "@/lib/api";
 import type { LiveStationVtecSeries } from "@/lib/types";
 import LineChart from "@/components/charts/LineChart";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
 import { isSurveyorGeneral } from "@/lib/liveStationStatus";
 import { formatUtcAxisTick, startOfUtcDay } from "@/lib/chartTimeAxis";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 
 const LOOKBACK_HOURS = 168;
 const BIN_MINUTES = 30;
@@ -59,6 +60,8 @@ export default function LiveTecMultiDayChart() {
   const [rows, setRows] = useState<LiveStationVtecSeries[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [explainOpen, setExplainOpen] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  useAutoOpenOnView(panelRef, explainOpen, setExplainOpen, { enabled: Boolean(rows?.length) });
 
   useEffect(() => {
     let cancelled = false;
@@ -164,7 +167,7 @@ export default function LiveTecMultiDayChart() {
   }, [rows]);
 
   return (
-    <section className="station-vtec-plots" aria-label="Live TEC across days" suppressHydrationWarning>
+    <section ref={panelRef} className="station-vtec-plots" aria-label="Live TEC across days" suppressHydrationWarning>
       <div className="station-vtec-plots-header">
         <div>
           <h2 className="metric-label" style={{ marginBottom: 4, whiteSpace: "normal", overflow: "visible" }} suppressHydrationWarning>
@@ -229,9 +232,10 @@ export default function LiveTecMultiDayChart() {
           </button>
           {explainOpen && (
             <ChartAnalysisBox
+              key={`${rows?.length ?? 0}:${analysis.lead.slice(0, 40)}`}
               block={analysis}
               title="What does this graph mean?"
-              afterLeadTitle="Scientific explanation"
+              afterLeadTitle="Scientific interpretation · Zimbabwe impact"
             />
           )}
         </>

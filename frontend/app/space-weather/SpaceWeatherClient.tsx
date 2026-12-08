@@ -47,10 +47,18 @@ import {
 } from "@/lib/dashboardChartAnalysis";
 import { analyzeGoesXrayExplanation } from "@/lib/heliosphericChartAnalysis";
 import {
+  analyzeCmeCatalogue,
+  analyzeFlareCatalogue,
+  analyzeOperationalImpact,
+  analyzeRadioBurstTable,
+  analyzeSolarActivityLevels,
+} from "@/lib/solarActivityChartAnalysis";
+import {
   FLARE_BEAT,
   WIND_BEAT,
   ZIMBABWE_TRANSLATION,
 } from "@/lib/scientistBulletin";
+import AnalysisExplainPanel from "@/components/spaceWeather/AnalysisExplainPanel";
 import {
   ONE_H_MS,
   SIX_H_MS,
@@ -1490,7 +1498,7 @@ export default function SpaceWeatherClient({
             rootMargin="200px 0px"
             fallback={sectionFallback}
           >
-            <HeliosphericMonitorStack />
+            <HeliosphericMonitorStack showWindBz />
           </DeferredMount>
 
           <p style={{ fontSize: "0.82rem", color: "var(--text-muted)", margin: 0 }}>
@@ -1500,6 +1508,11 @@ export default function SpaceWeatherClient({
 
           {/* Active Regions + CME table side by side */}
           <div className="sw-double-grid">
+            <AnalysisExplainPanel
+              analysis={analyzeFlareCatalogue(sa)}
+              label="Flare-associated sources catalogue"
+              revision={`flares:${sa?.updated ?? ""}:${activeRegionRows.length}:${donkiFlares.length}`}
+            >
             <div className="card">
               <div style={{ display: "flex", gap: "0.7rem", alignItems: "center", marginBottom: "0.7rem" }}>
                 {/* Mini sun icon */}
@@ -1523,7 +1536,13 @@ export default function SpaceWeatherClient({
                 </div>
               )}
             </div>
+            </AnalysisExplainPanel>
 
+            <AnalysisExplainPanel
+              analysis={analyzeCmeCatalogue(sa)}
+              label="Coronal Mass Ejections"
+              revision={`cme:${sa?.updated ?? ""}:${cmeTableRows.length}`}
+            >
             <div className="card">
               <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Coronal Mass Ejections (CME)</div>
               <DataTable
@@ -1537,9 +1556,15 @@ export default function SpaceWeatherClient({
                 </div>
               )}
             </div>
+            </AnalysisExplainPanel>
           </div>
 
           {/* Solar Radio Bursts */}
+          <AnalysisExplainPanel
+            analysis={analyzeRadioBurstTable(radioBurstRows.length)}
+            label="Solar radio observations"
+            revision={`radio:${sa?.updated ?? ""}:${radioBurstRows.length}`}
+          >
           <div className="card">
             <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Solar radio observations</div>
             <DataTable
@@ -1551,8 +1576,20 @@ export default function SpaceWeatherClient({
               NOAA GOES X-ray · proxy from {donkiLive ? eventFeedName : "solar flare events"}
             </div>
           </div>
+          </AnalysisExplainPanel>
 
           {/* Impact on GNSS & CORS Networks (detailed row) */}
+          <AnalysisExplainPanel
+            analysis={analyzeOperationalImpact({
+              flareClass,
+              kp,
+              s4,
+              rtk: impact.rtk,
+              scint: impact.scint,
+            })}
+            label="Estimated operational context"
+            revision={`impact:${flareClass}:${kp ?? "na"}:${s4 ?? "na"}:${impact.rtk}`}
+          >
           <div className="card">
             <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Estimated operational context — provisional</div>
             <div className="sw-triple-grid sw-triple-grid--tight">
@@ -1575,8 +1612,15 @@ export default function SpaceWeatherClient({
               <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{impact.cors}</div>
             </div>
           </div>
+          </AnalysisExplainPanel>
 
-          <SolarActivityLevels />
+          <AnalysisExplainPanel
+            analysis={analyzeSolarActivityLevels(flareClass, kp)}
+            label="Solar activity levels"
+            revision={`levels:${flareClass}:${kp ?? "na"}`}
+          >
+            <SolarActivityLevels />
+          </AnalysisExplainPanel>
 
         </div>
       )}

@@ -1,11 +1,11 @@
 "use client";
 import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDateRange";
 
-import { useEffect, useMemo, useRef, useState, useContext, type ReactNode } from "react";
-import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
+import { useEffect, useMemo, useState, useContext, type ReactNode } from "react";
 import LocalIonosphereObservations from "./LocalIonosphereObservations";
 import DeferredMount from "./DeferredMount";
 import SwSectionBanner from "./SwSectionBanner";
+import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import dynamic from "next/dynamic";
 import { getHeliosphericMonitor, getTimelines, type SpaceWeatherGraph } from "@/lib/api";
 import { getLoadProfile } from "@/lib/loadBudget";
@@ -34,9 +34,6 @@ const LineChart = dynamic(() => loadLineChart().then((m) => m.default), {
       Loading chart…
     </div>
   ),
-});
-const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), {
-  ssr: false,
 });
 const SpaceWeatherCorsMap = dynamic(() => import("./SpaceWeatherCorsMap"), {
   ssr: false,
@@ -87,70 +84,53 @@ function Panel({
   children,
   analysis,
   explainMetric,
+  revision,
 }: {
   title: string;
   subtitle: string;
   children: React.ReactNode;
   analysis: ChartAnalysisBlock;
   explainMetric?: SpaceWeatherGraph;
+  revision?: string;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  useAutoOpenOnView(ref, open, setOpen);
   return (
-    <div
-      ref={ref}
-      role="button"
-      tabIndex={0}
-      aria-expanded={open}
-      onClick={() => setOpen((value) => !value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          setOpen((value) => !value);
-        }
-      }}
-      style={{
-        background: open ? "rgba(22, 139, 210, 0.1)" : "#0a1929",
-        border: `1px solid ${open ? "var(--accent)" : "var(--border)"}`,
-        borderRadius: 10,
-        padding: "0.75rem 0.85rem 0.45rem",
-        cursor: "pointer",
-      }}
+    <AnalysisExplainPanel
+      analysis={analysis}
+      label={title}
+      revision={revision ?? `${title}:${analysis.lead.slice(0, 48)}`}
+      afterLeadTitle="Scientific interpretation · Zimbabwe impact"
     >
-      <div style={{ fontWeight: 700, fontSize: "0.82rem", marginBottom: 2 }}>{title}</div>
-      <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "0.45rem" }}>
-        {subtitle}
+      <div
+        style={{
+          background: "#0a1929",
+          border: "1px solid var(--border)",
+          borderRadius: 10,
+          padding: "0.75rem 0.85rem 0.45rem",
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: "0.82rem", marginBottom: 2 }}>{title}</div>
+        <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "0.45rem" }}>
+          {subtitle}
+        </div>
+        {children}
+        {explainMetric && (
+          <a
+            className="btn"
+            href="/space-weather/?ask=1"
+            onClick={(event) => {
+              event.stopPropagation();
+              const handled = !window.dispatchEvent(new CustomEvent("space-weather:explain-graph", {
+                detail: explainMetric,
+                cancelable: true,
+              }));
+              if (handled) event.preventDefault();
+            }}
+          >
+            AskSpaceWeather AI
+          </a>
+        )}
       </div>
-      <div onClick={(e) => e.stopPropagation()}>{children}</div>
-      <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
-        {open ? "Hide explanation" : "What does this graph mean?"}
-      </div>
-      {explainMetric && (
-        <a
-          className="btn"
-          href="/space-weather/?ask=1"
-          onKeyDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            const handled = !window.dispatchEvent(new CustomEvent("space-weather:explain-graph", {
-              detail: explainMetric,
-              cancelable: true,
-            }));
-            if (handled) event.preventDefault();
-          }}
-        >
-          AskSpaceWeather AI
-        </a>
-      )}
-      {open && (
-        <ChartAnalysisBox
-          block={analysis}
-          title="What does this graph mean?"
-          afterLeadTitle="Scientific interpretation"
-        />
-      )}
-    </div>
+    </AnalysisExplainPanel>
   );
 }
 
@@ -527,46 +507,90 @@ export default function CauseEffectTimelineStack({
     [timeDomain, rangeHours],
   );
 
-  const analyses: Record<string, ChartAnalysisBlock> = {
-    xray: {
-      lead: "GOES X-ray flux. This is the flare beat of the bulletin, about 8 minutes from the Sun.",
-      bullets: [
-        FLARE_BEAT,
-        "Horizontal lines mark C (10⁻⁶), M (10⁻⁵) and X (10⁻⁴) W/m². If Zimbabwe TEC jumps in the same UTC minute, write a dayside flare response, not a geomagnetic storm.",
-      ],
-    },
-    wind: {
-      lead: "Solar wind at L1. Name the C/M/X flares, Earth-facing regions and CME status, then read Bz.",
-      bullets: [
-        WIND_BEAT,
-        "When speed, density and temperature jump together at L1, write the measured shock or CME-sheath sentence and pair it with which Earth-facing region erupted or carries high M/X probability — not a generic coronal-hole guess.",
-      ],
-    },
-    imf: {
-      lead: "IMF Bz at L1. Duration matters more than a single negative spike.",
-      bullets: [BZ_BEAT],
-    },
-    geo: {
-      lead: "Kp is the planetary summary. Dst is the ring current. Write both, then look at Zimbabwe.",
-      bullets: [KP_BEAT, DST_BEAT, ZIMBABWE_TRANSLATION],
-    },
-    vtec: {
-      lead: "Mean daily TEC for northern, central and southern Zimbabwe. This is the local sentence after the solar and geomagnetic beats.",
-      bullets: [
-        TEC_BEAT,
-        "Blue is northern Zimbabwe (north of −18.2°), orange is central (north of −20.2°), and yellow is southern. Solid lines are observed hourly means; bars are the sample standard deviation; dashed lines are DLR global TEC at the same stations.",
-        "A rise after sunrise that repeats every day is the EUV curve. A rise that lines up with southward Bz and Kp ≥ 5 is the storm departure from the regional diurnal shape.",
-      ],
-    },
-    gnss: {
-      lead: "S4 and the GNSS risk label are the local quality line. They do not, by themselves, prove a positioning outage.",
-      bullets: [
-        "S4 above about 0.5 is strong fading on the GNSS link. At Zimbabwe's latitude that is the scintillation sentence, read next to TEC, Bz and Kp.",
-        ZIMBABWE_TRANSLATION,
-        "The risk score is provisional. Live station-mean ROTI is not on this panel; PRN Explorer holds archive ROTI for research events.",
-      ],
-    },
-  };
+  const analyses = useMemo(() => {
+    const finite = (values: (number | null)[] | undefined) =>
+      (values ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const xrayVals = finite(xrayPanel?.series.flux);
+    const windVals = finite(windPanel?.series.speed);
+    const bzVals = finite(imfPanel?.series.bz);
+    const kpVals = finite(kpPanel?.series.observed);
+    const dstVals = finite(dstPanel?.series.dst);
+    const s4Vals = finite(gnssHourly?.s4);
+    const peak = (vals: number[]) => (vals.length ? Math.max(...vals) : null);
+    const trough = (vals: number[]) => (vals.length ? Math.min(...vals) : null);
+    const latest = (vals: number[]) => (vals.length ? vals[vals.length - 1] : null);
+    const xrayPeak = peak(xrayVals);
+    const windPeak = peak(windVals);
+    const bzMin = trough(bzVals);
+    const kpPeak = peak(kpVals);
+    const dstMin = trough(dstVals);
+    const s4Peak = peak(s4Vals);
+    return {
+      xray: {
+        lead: "GOES X-ray flux. This is the flare beat of the bulletin, about 8 minutes from the Sun.",
+        bullets: [
+          FLARE_BEAT,
+          xrayPeak != null
+            ? `Peak long-channel flux in this window is ${xrayPeak.toExponential(2)} W/m² (${xrayVals.length} samples).`
+            : "No GOES X-ray samples are available in this window yet.",
+          "Horizontal lines mark C (10⁻⁶), M (10⁻⁵) and X (10⁻⁴) W/m². If Zimbabwe TEC jumps in the same UTC minute, write a dayside flare response, not a geomagnetic storm.",
+        ],
+      },
+      wind: {
+        lead: "Solar wind at L1. Name the C/M/X flares, Earth-facing regions and CME status, then read Bz.",
+        bullets: [
+          WIND_BEAT,
+          windPeak != null
+            ? `Peak speed ${Math.round(windPeak)} km/s · latest ${latest(windVals) != null ? `${Math.round(latest(windVals)!)} km/s` : "n/a"}.`
+            : "No solar-wind speed samples are available in this window yet.",
+          "When speed, density and temperature jump together at L1, write the measured shock or CME-sheath sentence — not a generic coronal-hole guess.",
+        ],
+      },
+      imf: {
+        lead: "IMF Bz at L1. Duration matters more than a single negative spike.",
+        bullets: [
+          BZ_BEAT,
+          bzMin != null
+            ? `Most southward Bz in this window is ${bzMin.toFixed(1)} nT${bzMin <= -5 ? " — strong coupling potential." : "."}`
+            : "No IMF Bz samples are available in this window yet.",
+        ],
+      },
+      geo: {
+        lead: "Kp is the planetary summary. Dst is the ring current. Write both, then look at Zimbabwe.",
+        bullets: [
+          KP_BEAT,
+          DST_BEAT,
+          kpPeak != null ? `Peak observed Kp ${kpPeak.toFixed(1)}.` : "No Kp samples in this window yet.",
+          dstMin != null
+            ? `Most negative Dst ${Math.round(dstMin)} nT${dstMin <= -50 ? " — storm-level ring current." : "."}`
+            : "No Dst samples in this window yet.",
+          ZIMBABWE_TRANSLATION,
+        ],
+      },
+      vtec: {
+        lead: "Mean daily TEC for northern, central and southern Zimbabwe. This is the local sentence after the solar and geomagnetic beats.",
+        bullets: [
+          TEC_BEAT,
+          `Shared UTC window: ${rangeHours === 720 ? "30 days" : rangeHours === 168 ? "7 days" : `${rangeHours} hours`}.`,
+          "Blue is northern Zimbabwe, orange is central, and yellow is southern. Solid lines are observed hourly means; bars are the sample standard deviation; dashed lines are DLR global TEC.",
+          "A rise after sunrise that repeats every day is the EUV curve. A rise that lines up with southward Bz and Kp ≥ 5 is the storm departure from the regional diurnal shape.",
+        ],
+      },
+      gnss: {
+        lead: "S4 and the GNSS risk label are the local quality line. They do not, by themselves, prove a positioning outage.",
+        bullets: [
+          s4Peak != null
+            ? `Peak S4 in this window is ${s4Peak.toFixed(2)}${s4Peak >= 0.5 ? " — strong fading territory." : "."}`
+            : "No S4 samples are available in this window yet.",
+          "S4 above about 0.5 is strong fading on the GNSS link. At Zimbabwe's latitude that is the scintillation sentence, read next to TEC, Bz and Kp.",
+          ZIMBABWE_TRANSLATION,
+          "The risk score is provisional. Live station-mean ROTI is not on this panel; PRN Explorer holds archive ROTI for research events.",
+        ],
+      },
+    } satisfies Record<string, ChartAnalysisBlock>;
+  }, [xrayPanel, windPanel, imfPanel, kpPanel, dstPanel, gnssHourly, rangeHours]);
+
+  const analysisRevision = `${rangeHours}:${calendar?.day ?? "live"}:${xrayPanel?.labels.length ?? 0}:${windPanel?.labels.length ?? 0}:${imfPanel?.labels.length ?? 0}:${kpPanel?.labels.length ?? 0}:${dstPanel?.labels.length ?? 0}:${gnssHourly?.labels.length ?? 0}`;
 
   const bannerTitle =
     variant === "drivers"
@@ -654,6 +678,7 @@ export default function CauseEffectTimelineStack({
                 subtitle="Solar flares · logarithmic W/m² · C/M/X thresholds"
                 analysis={analyses.xray}
                 explainMetric="xray"
+                revision={`xray:${analysisRevision}`}
               >
                 {xrayPanel ? (
                   <LineChart
@@ -687,6 +712,7 @@ export default function CauseEffectTimelineStack({
                 subtitle="L1 RTSW · km/s, cm⁻³ and K · oldest → newest · toggle series in the legend"
                 analysis={analyses.wind}
                 explainMetric="wind"
+                revision={`wind:${analysisRevision}`}
               >
                 {windPanel ? (
                   <LineChart
@@ -735,6 +761,7 @@ export default function CauseEffectTimelineStack({
                 subtitle="L1 magnetometer · clear 0 nT line · southward Bz drives storms"
                 analysis={analyses.imf}
                 explainMetric="bz"
+                revision={`imf:${analysisRevision}`}
               >
                 {imfPanel ? (
                   <LineChart
@@ -762,6 +789,7 @@ export default function CauseEffectTimelineStack({
                 subtitle="Live NOAA Kp / Kyoto Dst — same UTC window as solar wind & IMF"
                 analysis={analyses.geo}
                 explainMetric={geoTab === "dst" ? "dst" : undefined}
+                revision={`geo:${geoTab}:${analysisRevision}`}
               >
                 <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
                   {(["kp", "dst"] as const).map((tab) => (
@@ -830,6 +858,7 @@ export default function CauseEffectTimelineStack({
                 title={`${nVtec} · Mean daily TEC — northern, central and southern Zimbabwe`}
                 subtitle="Hourly GOPI regional means · observed ± std · dashed DLR global TEC"
                 analysis={analyses.vtec}
+                revision={`vtec:${analysisRevision}`}
               >
                 <ZimbabweMeanDiurnalTec embedded />
               </Panel>
@@ -840,6 +869,7 @@ export default function CauseEffectTimelineStack({
                 title={`${nGnss} · Scintillation observations and estimated GNSS risk`}
                 subtitle="S4 archive + provisional risk estimate · local positioning impact not verified"
                 analysis={analyses.gnss}
+                revision={`gnss:${analysisRevision}`}
               >
                 {gnssHourly ? (
                   <LineChart

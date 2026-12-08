@@ -5,9 +5,17 @@ import Link from "next/link";
 import styles from "./SpaceWeatherReportsPanel.module.css";
 import LineChart from "@/components/charts/LineChart";
 import ScientificKnowledgeAssistant from "@/components/dashboard/ScientificKnowledgeAssistant";
+import AnalysisExplainPanel from "@/components/spaceWeather/AnalysisExplainPanel";
 import { getSpaceWeatherReport } from "@/lib/api";
 import { downloadSpaceWeatherReportPdf } from "@/lib/reportPdf";
 import { conditionsForSeries } from "@/lib/spaceWeatherMetrics";
+import {
+  analyzeReportChart,
+  analyzeReportDiurnal,
+  analyzeReportIndicators,
+  analyzeReportOverview,
+  analyzeReportSection,
+} from "@/lib/spaceWeatherReportAnalysis";
 import type {
   EkfStatus,
   SpaceWeatherReport,
@@ -156,54 +164,74 @@ export default function SpaceWeatherReportsPanel({
     const kpConditions = conditionsForSeries(kp, "kp");
     const dstConditions = conditionsForSeries(dst, "dst");
     const tecConditions = conditionsForSeries(tec, "tec");
+    const revision = `${report.period}:${report.window_start}:${report.window_end}:${report.generated_utc}`;
+    const chartPeriod = periodLabel.replace(/ Report.*/, "") || report.period_label || report.period;
 
     return (
       <div className="sw-report-charts">
-        <div className="sw-report-mini-chart">
-          <div className="sw-report-mini-title">Kp Index</div>
-          <LineChart
-            labels={labels}
-            datasets={[
-              { label: "Kp (Observed)", data: kp, color: "#a78bfa" },
-            ]}
-            yLabel="Kp"
-            height={120}
-            tooltipDetails={kpConditions}
-            tooltipDetailLabel="Geomagnetic condition"
-            compact
-          />
-        </div>
-        <div className="sw-report-mini-chart">
-          <div className="sw-report-mini-title">Dst Index (nT)</div>
-          <LineChart
-            labels={labels}
-            datasets={[
-              { label: "Dst (Observed)", data: dst, color: "#168bd2" },
-            ]}
-            yLabel="nT"
-            height={120}
-            tooltipDetails={dstConditions}
-            tooltipDetailLabel="Geomagnetic condition"
-            compact
-          />
-        </div>
-        <div className="sw-report-mini-chart">
-          <div className="sw-report-mini-title">TEC (TECU)</div>
-          <LineChart
-            labels={labels}
-            datasets={[
-              { label: "TEC (Observed)", data: tec, color: "#00ff88" },
-            ]}
-            yLabel="TECU"
-            height={120}
-            tooltipDetails={tecConditions}
-            tooltipDetailLabel="Ionospheric condition"
-            compact
-          />
-        </div>
+        <AnalysisExplainPanel
+          analysis={analyzeReportChart("kp", labels, kp, chartPeriod)}
+          label="Kp Index report chart"
+          revision={`${revision}:kp`}
+        >
+          <div className="sw-report-mini-chart">
+            <div className="sw-report-mini-title">Kp Index</div>
+            <LineChart
+              labels={labels}
+              datasets={[
+                { label: "Kp (Observed)", data: kp, color: "#a78bfa" },
+              ]}
+              yLabel="Kp"
+              height={120}
+              tooltipDetails={kpConditions}
+              tooltipDetailLabel="Geomagnetic condition"
+              compact
+            />
+          </div>
+        </AnalysisExplainPanel>
+        <AnalysisExplainPanel
+          analysis={analyzeReportChart("dst", labels, dst, chartPeriod)}
+          label="Dst Index report chart"
+          revision={`${revision}:dst`}
+        >
+          <div className="sw-report-mini-chart">
+            <div className="sw-report-mini-title">Dst Index (nT)</div>
+            <LineChart
+              labels={labels}
+              datasets={[
+                { label: "Dst (Observed)", data: dst, color: "#168bd2" },
+              ]}
+              yLabel="nT"
+              height={120}
+              tooltipDetails={dstConditions}
+              tooltipDetailLabel="Geomagnetic condition"
+              compact
+            />
+          </div>
+        </AnalysisExplainPanel>
+        <AnalysisExplainPanel
+          analysis={analyzeReportChart("tec", labels, tec, chartPeriod)}
+          label="TEC report chart"
+          revision={`${revision}:tec`}
+        >
+          <div className="sw-report-mini-chart">
+            <div className="sw-report-mini-title">TEC (TECU)</div>
+            <LineChart
+              labels={labels}
+              datasets={[
+                { label: "TEC (Observed)", data: tec, color: "#00ff88" },
+              ]}
+              yLabel="TECU"
+              height={120}
+              tooltipDetails={tecConditions}
+              tooltipDetailLabel="Ionospheric condition"
+              compact
+            />
+          </div>
+        </AnalysisExplainPanel>
       </div>
     );
-  }, [report]);
+  }, [periodLabel, report]);
 
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -320,85 +348,110 @@ export default function SpaceWeatherReportsPanel({
               <p>{fmtUtc(report.window_start)} to {fmtUtc(report.window_end)}</p>
               <div className={styles.metadata}><span>Issued {fmtUtc(report.generated_utc)}</span><span>{report.sample_count.toLocaleString()} archived records</span><span>Automated assessment / scientist review not recorded</span></div>
             </header>
-            <section className={styles.summary} aria-labelledby="report-summary-heading">
-              <span className={styles.kicker}>01 / Overview</span>
-              <h4 id="report-summary-heading">Assessment at a glance</h4>
-              <p>
-                {report.sections?.length
-                  ? report.executive_summary
-                  : "This archive contains the parameter records shown below. Regenerate with the updated reporting service for the structured scientific assessment; local operational impacts have not been independently established."}
-              </p>
-              <p className={styles.scope}>
-                Retrospective assessment of available records. Local impacts and future conditions require
-                additional evidence.
-              </p>
-            </section>
+            <AnalysisExplainPanel
+              analysis={analyzeReportOverview(report)}
+              label="Report overview"
+              revision={`${report.period}:${report.generated_utc}:overview`}
+            >
+              <section className={styles.summary} aria-labelledby="report-summary-heading">
+                <span className={styles.kicker}>01 / Overview</span>
+                <h4 id="report-summary-heading">Assessment at a glance</h4>
+                <p>
+                  {report.sections?.length
+                    ? report.executive_summary
+                    : "This archive contains the parameter records shown below. Regenerate with the updated reporting service for the structured scientific assessment; local operational impacts have not been independently established."}
+                </p>
+                <p className={styles.scope}>
+                  Retrospective assessment of available records. Local impacts and future conditions require
+                  additional evidence.
+                </p>
+              </section>
+            </AnalysisExplainPanel>
 
             {(report.diurnal_cards?.length ?? 0) > 0 && (
-              <section aria-labelledby="report-diurnal-heading">
-                <div className={styles.summary} style={{ borderBottom: "none", paddingBottom: "0.35rem" }}>
-                  <span className={styles.kicker}>02 / Diurnal TEC</span>
-                  <h4 id="report-diurnal-heading">Morning, noon and night versus expected quiet-day values</h4>
-                  <p>
-                    Network-mean TEC in CAT, compared with quiet-day climatological bands used on Live Space
-                    Weather. Colour follows the same severity palette as the live metric cards.
-                  </p>
-                </div>
-                <div className={`${styles.metricGrid} ${styles.metricGridDiurnal}`}>
-                  {report.diurnal_cards!.map((card) => (
-                    <DiurnalMetricCard key={card.id} card={card} />
-                  ))}
-                </div>
-              </section>
+              <AnalysisExplainPanel
+                analysis={analyzeReportDiurnal(report.diurnal_cards!)}
+                label="Diurnal TEC report cards"
+                revision={`${report.period}:${report.generated_utc}:diurnal`}
+              >
+                <section aria-labelledby="report-diurnal-heading">
+                  <div className={styles.summary} style={{ borderBottom: "none", paddingBottom: "0.35rem" }}>
+                    <span className={styles.kicker}>02 / Diurnal TEC</span>
+                    <h4 id="report-diurnal-heading">Morning, noon and night versus expected quiet-day values</h4>
+                    <p>
+                      Network-mean TEC in CAT, compared with quiet-day climatological bands used on Live Space
+                      Weather. Colour follows the same severity palette as the live metric cards.
+                    </p>
+                  </div>
+                  <div className={`${styles.metricGrid} ${styles.metricGridDiurnal}`}>
+                    {report.diurnal_cards!.map((card) => (
+                      <DiurnalMetricCard key={card.id} card={card} />
+                    ))}
+                  </div>
+                </section>
+              </AnalysisExplainPanel>
             )}
 
             {report.parameters.length > 0 && (
-              <section aria-labelledby="report-params-heading">
-                <div className={styles.summary} style={{ borderBottom: "none", paddingBottom: "0.35rem" }}>
-                  <span className={styles.kicker}>03 / Indicators</span>
-                  <h4 id="report-params-heading">Latest archived measurements</h4>
-                  <p>Latest record in the window — not the period maximum. Tile layout matches Alerts Centre index cards.</p>
-                </div>
-                <div className={styles.metricGrid}>
-                  {report.parameters.map((parameter) => {
-                    const color = readableValueColor(parameterColor(parameter.name, parameter.current));
-                    return (
-                      <article
-                        className={styles.metricCard}
-                        key={parameter.name}
-                        style={{ ["--fact-accent" as string]: color }}
-                      >
-                        <span className={styles.metricLabel}>{parameter.name}</span>
-                        <strong className={styles.metricValue} style={{ color }}>
-                          {parameter.current == null
-                            ? "Unavailable"
-                            : `${parameter.current.toFixed(1)}${parameter.unit ? ` ${parameter.unit}` : ""}`}
-                          <span className={styles.metricSubtitle} style={{ color }}>
-                            {" "}
-                            · {parameter.current == null ? "—" : parameter.trend}
-                          </span>
-                        </strong>
-                        <span className={styles.metricNote}>{parameter.interpretation}</span>
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
+              <AnalysisExplainPanel
+                analysis={analyzeReportIndicators(report.parameters)}
+                label="Report indicators"
+                revision={`${report.period}:${report.generated_utc}:indicators`}
+              >
+                <section aria-labelledby="report-params-heading">
+                  <div className={styles.summary} style={{ borderBottom: "none", paddingBottom: "0.35rem" }}>
+                    <span className={styles.kicker}>03 / Indicators</span>
+                    <h4 id="report-params-heading">Latest archived measurements</h4>
+                    <p>Latest record in the window — not the period maximum. Tile layout matches Alerts Centre index cards.</p>
+                  </div>
+                  <div className={styles.metricGrid}>
+                    {report.parameters.map((parameter) => {
+                      const color = readableValueColor(parameterColor(parameter.name, parameter.current));
+                      return (
+                        <article
+                          className={styles.metricCard}
+                          key={parameter.name}
+                          style={{ ["--fact-accent" as string]: color }}
+                        >
+                          <span className={styles.metricLabel}>{parameter.name}</span>
+                          <strong className={styles.metricValue} style={{ color }}>
+                            {parameter.current == null
+                              ? "Unavailable"
+                              : `${parameter.current.toFixed(1)}${parameter.unit ? ` ${parameter.unit}` : ""}`}
+                            <span className={styles.metricSubtitle} style={{ color }}>
+                              {" "}
+                              · {parameter.current == null ? "—" : parameter.trend}
+                            </span>
+                          </strong>
+                          <span className={styles.metricNote}>{parameter.interpretation}</span>
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              </AnalysisExplainPanel>
             )}
 
             {report.sections?.length ? (
               <div className={styles.narrative}>
                 {report.sections.map((section, index) => (
-                  <section key={section.id} id={`report-${section.id}`}>
-                    <span className={styles.kicker}>
-                      {String(index + 4).padStart(2, "0")} /{" "}
-                      {section.id === "methods" ? "Methods" : "Assessment"}
-                    </span>
-                    <h4>{section.title}</h4>
-                    {section.paragraphs.map((paragraph, i) => (
-                      <p key={i}>{paragraph}</p>
-                    ))}
-                  </section>
+                  <AnalysisExplainPanel
+                    key={section.id}
+                    analysis={analyzeReportSection(section, report)}
+                    label={section.title}
+                    revision={`${report.period}:${report.generated_utc}:${section.id}`}
+                  >
+                    <section id={`report-${section.id}`}>
+                      <span className={styles.kicker}>
+                        {String(index + 4).padStart(2, "0")} /{" "}
+                        {section.id === "methods" ? "Methods" : "Assessment"}
+                      </span>
+                      <h4>{section.title}</h4>
+                      {section.paragraphs.map((paragraph, i) => (
+                        <p key={i}>{paragraph}</p>
+                      ))}
+                    </section>
+                  </AnalysisExplainPanel>
                 ))}
               </div>
             ) : null}
