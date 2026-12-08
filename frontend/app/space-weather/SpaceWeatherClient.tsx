@@ -5,6 +5,7 @@ import Link from "next/link";
 import SolarActivityLevels from "@/components/spaceWeather/SolarActivityLevels";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent } from "react";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import { SOLAR_FLUX_GUIDES } from "@/lib/solarFluxGuides";
 import { getSpaceWeather, getSolarActivity, getTimelines, refreshSpaceWeather, getStations, getEkfStatus, getHeliosphericMonitor, getCorsConnected } from "@/lib/api";
 import { peekSpaceWeather, publishSpaceWeather, subscribeSpaceWeather } from "@/lib/spaceWeatherStore";
@@ -336,7 +337,16 @@ function TimelineCard({
   const spanHours = domain ? (domain.max - domain.min) / ONE_H_MS : 6;
   // A 6-hour or 24-hour window labels every hour. Longer windows keep 6-hour marks.
   const hourMarks = spanHours <= 26;
-  const toggle = () => pts.length > 0 && onToggle(graphId);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [localOpen, setLocalOpen] = useState(false);
+  const explainOpen = expanded || localOpen;
+  const setLocalOpenTrue = useCallback(() => setLocalOpen(true), []);
+  useAutoOpenOnView(cardRef, explainOpen, setLocalOpenTrue, { enabled: pts.length > 0 });
+  const toggle = () => {
+    if (pts.length === 0) return;
+    setLocalOpen((value) => !value);
+    onToggle(graphId);
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -345,10 +355,11 @@ function TimelineCard({
   };
   return (
     <div
+      ref={cardRef}
       className="card"
       role={pts.length > 0 ? "button" : undefined}
       tabIndex={pts.length > 0 ? 0 : undefined}
-      aria-expanded={pts.length > 0 ? expanded : undefined}
+      aria-expanded={pts.length > 0 ? explainOpen : undefined}
       aria-label={pts.length > 0 ? title : undefined}
       onClick={toggle}
       onKeyDown={onKeyDown}
@@ -393,7 +404,16 @@ function TimelineCard({
           <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
             {source} · {plot.length} points{showEkf ? " · EKF overlay" : ""} · synced UTC axis.
           </div>
-          {expanded && <ChartAnalysisBox block={analysis} title="Scientific interpretation" />}
+          <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
+            {explainOpen ? "Hide explanation" : "What does this graph mean?"}
+          </div>
+          {explainOpen && (
+            <ChartAnalysisBox
+              block={analysis}
+              title="What does this graph mean?"
+              afterLeadTitle="Scientific interpretation"
+            />
+          )}
         </>
       ) : (
         <div className="banner banner-warn">{emptyMsg ?? "Live data unavailable."}</div>

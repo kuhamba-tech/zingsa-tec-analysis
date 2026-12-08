@@ -28,11 +28,16 @@
   box-sizing: border-box;
   min-height: 44px;
   width: fit-content;
+  margin: .35rem 0 0;
   padding: .65rem .25rem;
+  border: 0;
+  background: transparent;
   color: var(--accent);
   cursor: pointer;
   font-size: .85rem;
+  font-weight: 700;
   line-height: 1.5;
+  text-align: left;
 }
 
 .explanation:focus-visible {

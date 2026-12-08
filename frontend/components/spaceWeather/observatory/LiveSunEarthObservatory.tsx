@@ -258,13 +258,15 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
     if (speedNow == null || bzNow == null || standoffNow == null) {
       return "Waiting for solar-wind, IMF and standoff data.";
     }
-    if (bzNow <= -5 || standoffNow < 9.5) {
-      return "The model indicates a closer dayside boundary or stronger southward IMF.";
+    if (bzNow < 0) {
+      return bzNow <= -5
+        ? "IMF Bz is strongly southward — solar-wind plasma is entering through the polar cusps."
+        : "IMF Bz is southward — solar-wind plasma can enter Earth’s magnetic shield.";
     }
-    if (bzNow < -1.5 || standoffNow < 10.5) {
-      return "The model indicates a somewhat closer boundary or southward IMF.";
+    if (standoffNow < 9.5) {
+      return "IMF Bz is northward, so plasma is deflected around Earth, even though the dayside boundary is closer.";
     }
-    return "Dayside standoff is near or above the model's reference distance.";
+    return "IMF Bz is northward — solar-wind plasma is deflected around Earth’s magnetic shield.";
   })();
 
   return (

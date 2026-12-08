@@ -1,10 +1,17 @@
 "use client";
 
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { HourlyScience, SeriesPoint, SolarGalleryImage } from "@/lib/hourlyScience";
 import { utcTimeAxisProps } from "@/lib/chartTimeAxis";
+import {
+  analyzeDstTimeline,
+  analyzeKpTimeline,
+  analyzeSolarWindTimeline,
+  analyzeTecTimeline,
+} from "@/lib/dashboardChartAnalysis";
 import { loadLineChart } from "@/lib/loadLineChart";
+import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import { PUBLIC_SITE_ORIGIN, whatsAppShareUrl } from "@/lib/advisoryShare";
 import { archiveFigureFreeze, newsSnapshotSpecs, renderNewsSnapshotPng, type NewsSnapshotKind } from "@/lib/newsSnapshot";
 import { resolvePublicArticle } from "@/lib/publicNewsArticle";
@@ -16,11 +23,16 @@ import {
   type SolarWindEducationalAnnotations,
 } from "@/lib/solarWindEducationalAnnotations";
 import { dstColor, formatVtecDisplay, imfBzColor, solarWindColor, vtecColor } from "@/lib/spaceWeatherMetrics";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
+import type { TimelinePoint } from "@/lib/types";
+import type { SpaceWeatherGraph } from "@/lib/api";
 import ScienceArtwork, { type ScienceArtworkKind } from "../dashboard/ScienceArtwork";
 import AnnotatedSolarDisk from "./AnnotatedSolarDisk";
 import FlareAnnotatedSolarDisk from "./FlareAnnotatedSolarDisk";
 import LiveRadioBlackout from "./LiveRadioBlackout";
 import styles from "./SpaceWeatherNewsArticle.module.css";
+
+const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
 
 const ZimbabweIonoTecMaps = dynamic(() => import("./ZimbabweIonoTecMaps"), {
   ssr: false,
@@ -129,6 +141,49 @@ function parseSeries(points: SeriesPoint[] | undefined) {
   }).sort((a, b) => a.time - b.time);
 }
 
+function toTimelinePoints(samples: { time: number; value: number }[]): TimelinePoint[] {
+  return samples.map((sample) => ({
+    t: new Date(sample.time).toISOString(),
+    v: sample.value,
+  }));
+}
+
+const ASK_GRAPH_BY_SERIES: Partial<Record<string, SpaceWeatherGraph>> = {
+  speed: "wind",
+  bz: "bz",
+  bt: "bz",
+  dst: "dst",
+  density: "pressure",
+  temperature: "wind",
+};
+
+function seriesAnalysis(
+  seriesKey: string,
+  label: string,
+  samples: { time: number; value: number }[],
+  eduNote?: { caption: string } | null,
+): ChartAnalysisBlock {
+  const points = toTimelinePoints(samples);
+  if (seriesKey === "speed") return analyzeSolarWindTimeline(points);
+  if (seriesKey === "kp") return analyzeKpTimeline(points);
+  if (seriesKey === "dst") return analyzeDstTimeline(points);
+  if (seriesKey === "vtec") return analyzeTecTimeline(points);
+  const peak = samples.reduce((best, sample) => (sample.value >= best.value ? sample : best), samples[0]);
+  const latest = samples[samples.length - 1];
+  const bullets = [
+    `${label} is plotted from measured NOAA / Kyoto samples in this bulletin window. Gaps stay empty.`,
+  ];
+  if (eduNote?.caption) bullets.push(eduNote.caption);
+  bullets.push(
+    `Peak ${formatNumber(peak.value)} at ${new Date(peak.time).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+    `Latest ${formatNumber(latest.value)} at ${new Date(latest.time).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
+  );
+  return {
+    lead: `What ${label} shows in this news window.`,
+    bullets,
+  };
+}
+
 function SeriesChart({ seriesKey, points, overlay, edu }: {
   seriesKey: string;
   points: SeriesPoint[] | undefined;
@@ -137,13 +192,25 @@ function SeriesChart({ seriesKey, points, overlay, edu }: {
 }) {
   const meta = SERIES_META[seriesKey];
   const narrow = useNarrowViewport();
+  const panelRef = useRef<HTMLElement | null>(null);
+  const [explainOpen, setExplainOpen] = useState(false);
+  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
   const samples = useMemo(() => parseSeries(points), [points]);
   const overlaySamples = useMemo(() => parseSeries(overlay), [overlay]);
+  const eduNote = meta?.eduKey ? edu?.byKey[meta.eduKey] : undefined;
+  const analysis = useMemo(
+    () => (meta && samples.length >= 2 ? seriesAnalysis(seriesKey, meta.label, samples, eduNote) : null),
+    [eduNote, meta, samples, seriesKey],
+  );
+  const askGraph = ASK_GRAPH_BY_SERIES[seriesKey];
+  const canExplain = Boolean(meta && samples.length >= 2 && analysis);
+
+  useAutoOpenOnView(panelRef, explainOpen, setExplainOpenTrue, { enabled: canExplain });
+
   if (!meta || samples.length < 2) return null;
   const domain = { min: samples[0].time, max: samples[samples.length - 1].time };
   const extreme = samples.reduce((best, sample) =>
     !best || (meta.low ? sample.value <= best.value : sample.value >= best.value) ? sample : best, samples[0]);
-  const eduNote = meta.eduKey ? edu?.byKey[meta.eduKey] : undefined;
   const callout = eduNote?.callout ?? { x: extreme.time, y: extreme.value, color: meta.color, label: `${meta.low ? "Low" : "Peak"} ${formatNumber(extreme.value)} ${meta.unit}` };
   const badge = eduNote?.callout?.label
     ?? `${meta.low ? "Low" : "Peak"} ${formatNumber(extreme.value)} ${meta.unit}`;
@@ -155,7 +222,7 @@ function SeriesChart({ seriesKey, points, overlay, edu }: {
     ? (edu?.protonRiseWindow ?? undefined)
     : (edu?.activityWindow ?? undefined);
   return (
-    <article className={styles.chartPanel}>
+    <article ref={panelRef} className={styles.chartPanel}>
       <header>
         <h4 style={{ color: meta.color }}>{meta.label}</h4>
         <span style={{ color: eduNote?.color ?? meta.color }}>{badge}</span>
@@ -211,6 +278,38 @@ function SeriesChart({ seriesKey, points, overlay, edu }: {
         ) : null}
         Observed values only · solid line. Dashed companion series appear when both fields share timestamps.
       </p>
+      <div className={styles.chartExplainBar}>
+        <button
+          type="button"
+          className={styles.chartExplainBtn}
+          aria-expanded={explainOpen}
+          onClick={() => setExplainOpen((open) => !open)}
+        >
+          {explainOpen ? "Hide explanation" : "What does this graph mean?"}
+        </button>
+        {askGraph ? (
+          <a
+            className={styles.chartExplainBtn}
+            href="/space-weather/?ask=1"
+            onClick={(event) => {
+              const handled = !window.dispatchEvent(new CustomEvent("space-weather:explain-graph", {
+                detail: askGraph,
+                cancelable: true,
+              }));
+              if (handled) event.preventDefault();
+            }}
+          >
+            AskSpaceWeather AI
+          </a>
+        ) : null}
+      </div>
+      {explainOpen && analysis ? (
+        <ChartAnalysisBox
+          block={analysis}
+          title="What does this graph mean?"
+          afterLeadTitle="Scientific interpretation"
+        />
+      ) : null}
     </article>
   );
 }

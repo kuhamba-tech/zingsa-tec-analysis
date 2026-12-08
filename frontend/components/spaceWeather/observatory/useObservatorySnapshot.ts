@@ -71,7 +71,7 @@ export function useObservatorySnapshot() {
         const next = await getSunEarthObservatoryContext();
         if (active) setContext(next);
       } catch {
-        // EPIC / VTEC are optional — never block the live Sun–Earth scene on them.
+        // VTEC is optional — never block the live Sun–Earth scene on it.
       }
     }, REFRESH_MS);
 

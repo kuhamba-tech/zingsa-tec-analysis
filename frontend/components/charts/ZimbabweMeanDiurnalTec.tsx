@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useContext } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
 import {
   Chart as ChartJS,
   Legend,
@@ -24,6 +24,7 @@ import {
 } from "@/lib/zimbabweLatBands";
 import { ONE_H_MS, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { reportPlotAreaPlugin, type PlotAreaReporter } from "@/lib/chartPlotArea";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 
 import ChartDateRange, { ChartDateRangeContext } from "./ChartDateRange";
 
@@ -290,6 +291,8 @@ export default function ZimbabweMeanDiurnalTec({
   };
   const [region, setRegion] = useState<RegionChoice>(analysisDomain ? "all" : null);
   const [explainOpen, setExplainOpen] = useState(false);
+  const explainRef = useRef<HTMLElement | null>(null);
+  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -575,8 +578,12 @@ export default function ZimbabweMeanDiurnalTec({
     };
   }, [globalRows, globalStats, period, regionNote, regionTitle, stats, visibleBands]);
 
+  useAutoOpenOnView(explainRef, explainOpen, setExplainOpenTrue, {
+    enabled: Boolean(rows && plottedDatasets.length),
+  });
+
   return (
-    <section className="station-vtec-plots" aria-label="Mean daily TEC by Zimbabwe region">
+    <section ref={explainRef} className="station-vtec-plots" aria-label="Mean daily TEC by Zimbabwe region">
       {!embedded && (
         <div className="station-vtec-plots-header">
           <div>

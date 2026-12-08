@@ -49,34 +49,42 @@ def test_metrics_attachment_skips_non_image_response(monkeypatch):
 
 
 def test_tec_attachment_skips_until_measured_map_ready(monkeypatch):
+    rendered = Mock(side_effect=AssertionError("must not fetch TEC PNG while waiting"))
     capture = Mock(side_effect=AssertionError("must not screenshot empty TEC"))
     store = Mock()
     monkeypatch.setattr(dashboard_snapshot, "wait_for_current_tec_map", Mock(return_value=False))
+    monkeypatch.setattr(dashboard_snapshot, "_rendered_png", rendered)
     monkeypatch.setattr(dashboard_snapshot, "_capture_png", capture)
     monkeypatch.setattr(dashboard_snapshot, "_store_png", store)
 
     key, page, label = dashboard_snapshot._MESSAGE_VIEWS[2]
     assert key == "tec"
     assert dashboard_snapshot._publish_view(key, page, label, None, "test") is None
+    rendered.assert_not_called()
     capture.assert_not_called()
     store.assert_not_called()
 
 
 def test_tec_attachment_captures_after_measured_map_ready(monkeypatch):
     png = b"\x89PNG\r\n\x1a\n" + (b"x" * 25_000)
-    capture = Mock(return_value=png)
+    rendered = Mock(return_value=png)
+    capture = Mock(side_effect=AssertionError("must not screenshot HTML TEC page"))
     store = Mock(return_value="https://example.com/tec.png")
     monkeypatch.setattr(dashboard_snapshot, "wait_for_current_tec_map", Mock(return_value=True))
+    monkeypatch.setattr(dashboard_snapshot, "_rendered_png", rendered)
     monkeypatch.setattr(dashboard_snapshot, "_capture_png", capture)
     monkeypatch.setattr(dashboard_snapshot, "_store_png", store)
 
     key, page, label = dashboard_snapshot._MESSAGE_VIEWS[2]
+    assert key == "tec"
+    assert page.endswith("/api/space-weather-tec-image/")
     assert dashboard_snapshot._publish_view(key, page, label, None, "ready") == (
         "6 · Current TEC map · Zimbabwe",
         "https://example.com/tec.png",
     )
-    capture.assert_called_once()
-    assert capture.call_args.kwargs.get("wait_seconds") == 22
+    rendered.assert_called_once_with(page, label="Current TEC map", timeout=95)
+    capture.assert_not_called()
+    assert store.call_args.args[0] == png
 
 
 def test_field_has_measured_grid_rejects_empty_placeholder():

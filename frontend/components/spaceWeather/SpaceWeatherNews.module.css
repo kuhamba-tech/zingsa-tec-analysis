@@ -1057,6 +1057,19 @@
   line-height: 1.5;
 }
 
+.explainerExplainBtn {
+  display: block;
+  margin: 0.55rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: left;
+}
+
 @media (max-width: 720px) {
   .explainerPanel {
     padding: 0.75rem 0.8rem 0.9rem;

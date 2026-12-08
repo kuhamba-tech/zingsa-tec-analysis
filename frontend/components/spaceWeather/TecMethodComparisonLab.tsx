@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Chart as ChartJS,
   LinearScale,
@@ -17,6 +17,7 @@ import { getTecMethodCmpParams } from "@/lib/tecMethodCompareParams";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import { ELEVATION_MIN_DEG } from "@/lib/elevationMask";
 import { diurnalPercentilesFullDay, hourOfDayUtc, flatLayerStec } from "@/lib/tecTeachingMath";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { LiveObservation, TecMethodComparisonResponse, TecMethodInfo } from "@/lib/types";
 import ZimbabweLatBandTecCharts from "@/components/spaceWeather/ZimbabweLatBandTecCharts";
 
@@ -83,29 +84,32 @@ const GRAPH_HELP: Record<GraphId, ChartAnalysisBlock> = {
 function Section({
   title,
   subtitle,
-  open,
-  onToggle,
   analysis,
   children,
 }: {
   title: string;
   subtitle: string;
-  open: boolean;
-  onToggle: () => void;
   analysis: ChartAnalysisBlock;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
+  const toggle = () => setOpen((value) => !value);
+
   return (
     <section
+      ref={ref}
       className="card"
       role="button"
       tabIndex={0}
       aria-expanded={open}
-      onClick={onToggle}
+      onClick={toggle}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onToggle();
+          toggle();
         }
       }}
       style={{
@@ -144,8 +148,6 @@ export default function TecMethodComparisonLab() {
   const [error, setError] = useState<string | null>(null);
   const [showGopi, setShowGopi] = useState(true);
   const [showGg, setShowGg] = useState(true);
-  const [openGraph, setOpenGraph] = useState<GraphId | null>(null);
-  const toggleGraph = (id: GraphId) => setOpenGraph((c) => (c === id ? null : id));
 
   useEffect(() => {
     let cancelled = false;
@@ -328,8 +330,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C1 · VTEC time series — GOPI vs Gg"
         subtitle="Overlay of calibrated VTEC versus Universal Time for both methods."
-        open={openGraph === "cmp-vtec"}
-        onToggle={() => toggleGraph("cmp-vtec")}
         analysis={GRAPH_HELP["cmp-vtec"]}
       >
         {(vtecSeries.gopi.length || vtecSeries.gg.length) ? (
@@ -388,8 +388,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C2 · STEC / VTEC versus elevation — GOPI vs Gg"
         subtitle="Two panels with both calibrations so elevation mapping differences are visible."
-        open={openGraph === "cmp-elev"}
-        onToggle={() => toggleGraph("cmp-elev")}
         analysis={GRAPH_HELP["cmp-elev"]}
       >
         <div className="sw-double-grid">
@@ -443,8 +441,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C3 · Skyplot — GOPI vs Gg colours"
         subtitle="Azimuth / elevation geometry with method-coloured VTEC samples."
-        open={openGraph === "cmp-sky"}
-        onToggle={() => toggleGraph("cmp-sky")}
         analysis={GRAPH_HELP["cmp-sky"]}
       >
         {sky.length ? (
@@ -468,8 +464,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C4 · ΔVTEC (Gg − GOPI)"
         subtitle="Matched-sample difference highlighting calibration offset."
-        open={openGraph === "cmp-diff"}
-        onToggle={() => toggleGraph("cmp-diff")}
         analysis={GRAPH_HELP["cmp-diff"]}
       >
         {delta.length ? (
@@ -513,8 +507,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C5 · Diurnal distribution — GOPI vs Gg"
         subtitle="Median and percentile bands for each calibration on the current samples."
-        open={openGraph === "cmp-diurnal"}
-        onToggle={() => toggleGraph("cmp-diurnal")}
         analysis={GRAPH_HELP["cmp-diurnal"]}
       >
         <div style={{ background: "#0b1220", borderRadius: 8, padding: "0.65rem 0.5rem 0.35rem", height: 320 }}>
@@ -595,8 +587,6 @@ export default function TecMethodComparisonLab() {
       <Section
         title="C6 · Northern / central / southern Zimbabwe — GOPI & Gg"
         subtitle="Latitudinal diurnal comparison using measured Zimbabwe CORS data for both methods."
-        open={openGraph === "cmp-latband"}
-        onToggle={() => toggleGraph("cmp-latband")}
         analysis={GRAPH_HELP["cmp-latband"]}
       >
         <ZimbabweLatBandTecCharts methodCmp={data} autoload />

@@ -146,7 +146,7 @@ def dispatch_hourly_news_slack(bulletin: dict[str, Any]) -> dict[str, Any]:
             "channel": NEWS_SLACK_CHANNEL,
         }
     text = format_news_slack_message(bulletin)
-    # Give the Current TEC map time to finish before capture/upload.
+    # Wait for measured Current TEC before collecting attachments (rendered PNG, not HTML).
     try:
         from zgiis.space_weather.dashboard_snapshot import wait_for_current_tec_map
 

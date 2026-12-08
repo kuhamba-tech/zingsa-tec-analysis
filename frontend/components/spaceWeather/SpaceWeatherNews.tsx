@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
@@ -9,12 +9,14 @@ import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import type { HourlyScience } from "@/lib/hourlyScience";
 import { getLoadProfile } from "@/lib/loadBudget";
 import { loadLineChart } from "@/lib/loadLineChart";
+import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import {
   buildSolarWindEducationalAnnotations,
   SOLAR_WIND_EDU_TEXT,
   type SolarWindEduKey,
 } from "@/lib/solarWindEducationalAnnotations";
 import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import type { ObservatorySnapshot } from "./observatory/useObservatorySnapshot";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -26,6 +28,7 @@ import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
 const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
+const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
 const LiveSunEarthObservatory = dynamic(
   () => import("./observatory/LiveSunEarthObservatory"),
   {
@@ -248,6 +251,40 @@ function largestSpeedRise(samples: ReturnType<typeof samplesInWindow>) {
   return event;
 }
 
+function ExplainerPanel({
+  analysis,
+  children,
+}: {
+  analysis: ChartAnalysisBlock;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
+
+  return (
+    <article ref={ref} className={styles.explainerPanel}>
+      {children}
+      <button
+        type="button"
+        className={styles.explainerExplainBtn}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "Hide explanation" : "What does this graph mean?"}
+      </button>
+      {open && (
+        <ChartAnalysisBox
+          block={analysis}
+          title="What does this graph mean?"
+          afterLeadTitle="Scientific interpretation"
+        />
+      )}
+    </article>
+  );
+}
+
 function SolarWindExplainer({ monitor, now, ekfPoints }: {
   monitor: Awaited<ReturnType<typeof getHeliosphericMonitor>> | null;
   now: number;
@@ -436,13 +473,26 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
         const chartHeight = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches
           ? 240
           : 320;
+        const analysis: ChartAnalysisBlock = {
+          lead: `This graph means ${panel.name} in the annotated solar-wind window from ${utc(domain.min)} to ${utc(domain.max)} UTC.`,
+          bullets: [
+            panel.meaning,
+            ...(eduNote?.caption ? [eduNote.caption] : []),
+            ...(point && annotation
+              ? [`${annotation}${rise ? ` in ${number(rise.minutes)} min` : ""} at ${utc(point.time)} UTC.`]
+              : ["No extreme sample is marked in this window."]),
+            ...(hasKpEkf
+              ? ["The dashed cyan line is the Extended Kalman Filter Kp forecast made before each observed sample."]
+              : []),
+          ],
+        };
         return <DeferredMount
           key={panel.name}
           minHeight={chartHeight + 72}
           rootMargin="80px 0px"
           fallback={<article className={styles.explainerPanel}><p role="status">Loading {panel.name}…</p></article>}
         >
-          <article className={styles.explainerPanel}>
+          <ExplainerPanel analysis={analysis}>
           <header className={styles.explainerHead}>
             <h4 style={{ color: panel.color }}>{panel.name}</h4>
             {point && <span className={styles.explainerBadge} style={{ color: calloutColor, borderColor: calloutColor }}>{annotation}</span>}
@@ -502,7 +552,7 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
             ) : null}
             {panel.meaning}
           </p>
-        </article>
+          </ExplainerPanel>
         </DeferredMount>;
       })}
     </div>

@@ -1,7 +1,8 @@
 "use client";
 import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDateRange";
 
-import { useEffect, useMemo, useState, useContext, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useContext, type ReactNode } from "react";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import LocalIonosphereObservations from "./LocalIonosphereObservations";
 import DeferredMount from "./DeferredMount";
 import SpaceWeatherCorsMap from "./SpaceWeatherCorsMap";
@@ -82,28 +83,29 @@ function Panel({
   subtitle,
   children,
   analysis,
-  open,
-  onToggle,
   explainMetric,
 }: {
   title: string;
   subtitle: string;
   children: React.ReactNode;
   analysis: ChartAnalysisBlock;
-  open: boolean;
-  onToggle: () => void;
   explainMetric?: SpaceWeatherGraph;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
   return (
     <div
+      ref={ref}
       role="button"
       tabIndex={0}
       aria-expanded={open}
-      onClick={onToggle}
+      onClick={() => setOpen((value) => !value)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onToggle();
+          setOpen((value) => !value);
         }
       }}
       style={{
@@ -119,6 +121,9 @@ function Panel({
         {subtitle}
       </div>
       <div onClick={(e) => e.stopPropagation()}>{children}</div>
+      <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
+        {open ? "Hide explanation" : "What does this graph mean?"}
+      </div>
       {explainMetric && (
         <a
           className="btn"
@@ -133,10 +138,16 @@ function Panel({
             if (handled) event.preventDefault();
           }}
         >
-          Explain this metric
+          AskSpaceWeather AI
         </a>
       )}
-      {open && <ChartAnalysisBox block={analysis} title="Scientific interpretation" />}
+      {open && (
+        <ChartAnalysisBox
+          block={analysis}
+          title="What does this graph mean?"
+          afterLeadTitle="Scientific interpretation"
+        />
+      )}
     </div>
   );
 }
@@ -317,7 +328,6 @@ export default function CauseEffectTimelineStack({
     variant === "local" ? 24 : loadProfile.defaultRangeHours,
   );
   const [now, setNow] = useState(0);
-  const [openPanel, setOpenPanel] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -642,8 +652,6 @@ export default function CauseEffectTimelineStack({
                 subtitle="Solar flares · logarithmic W/m² · C/M/X thresholds"
                 analysis={analyses.xray}
                 explainMetric="xray"
-                open={openPanel === "xray"}
-                onToggle={() => setOpenPanel((p) => (p === "xray" ? null : "xray"))}
               >
                 {xrayPanel ? (
                   <LineChart
@@ -677,8 +685,6 @@ export default function CauseEffectTimelineStack({
                 subtitle="L1 RTSW · km/s, cm⁻³ and K · oldest → newest · toggle series in the legend"
                 analysis={analyses.wind}
                 explainMetric="wind"
-                open={openPanel === "wind"}
-                onToggle={() => setOpenPanel((p) => (p === "wind" ? null : "wind"))}
               >
                 {windPanel ? (
                   <LineChart
@@ -727,8 +733,6 @@ export default function CauseEffectTimelineStack({
                 subtitle="L1 magnetometer · clear 0 nT line · southward Bz drives storms"
                 analysis={analyses.imf}
                 explainMetric="bz"
-                open={openPanel === "imf"}
-                onToggle={() => setOpenPanel((p) => (p === "imf" ? null : "imf"))}
               >
                 {imfPanel ? (
                   <LineChart
@@ -756,8 +760,6 @@ export default function CauseEffectTimelineStack({
                 subtitle="Live NOAA Kp / Kyoto Dst — same UTC window as solar wind & IMF"
                 analysis={analyses.geo}
                 explainMetric={geoTab === "dst" ? "dst" : undefined}
-                open={openPanel === "geo"}
-                onToggle={() => setOpenPanel((p) => (p === "geo" ? null : "geo"))}
               >
                 <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.5rem" }} onClick={(e) => e.stopPropagation()}>
                   {(["kp", "dst"] as const).map((tab) => (
@@ -826,8 +828,6 @@ export default function CauseEffectTimelineStack({
                 title={`${nVtec} · Mean daily TEC — northern, central and southern Zimbabwe`}
                 subtitle="Hourly GOPI regional means · observed ± std · dashed DLR global TEC"
                 analysis={analyses.vtec}
-                open={openPanel === "vtec"}
-                onToggle={() => setOpenPanel((p) => (p === "vtec" ? null : "vtec"))}
               >
                 <ZimbabweMeanDiurnalTec embedded />
               </Panel>
@@ -838,8 +838,6 @@ export default function CauseEffectTimelineStack({
                 title={`${nGnss} · Scintillation observations and estimated GNSS risk`}
                 subtitle="S4 archive + provisional risk estimate · local positioning impact not verified"
                 analysis={analyses.gnss}
-                open={openPanel === "gnss"}
-                onToggle={() => setOpenPanel((p) => (p === "gnss" ? null : "gnss"))}
               >
                 {gnssHourly ? (
                   <LineChart

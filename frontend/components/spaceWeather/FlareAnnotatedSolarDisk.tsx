@@ -51,6 +51,17 @@ function formatPeakTime(iso: string) {
   };
 }
 
+/** NOAA brief events store date as YYYY/MM/DD and maximum as HH:MM only. */
+function briefPeakIso(dateText: string | null | undefined, maximum: string): string | null {
+  const day = String(dateText || "").trim().replace(/\//g, "-");
+  const clock = String(maximum || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(clock);
+  if (!match) return null;
+  const iso = `${day}T${match[1].padStart(2, "0")}:${match[2]}:00Z`;
+  return Number.isFinite(Date.parse(iso)) ? iso : null;
+}
+
 function nearestFrame(frames: ArchiveFrame[] | undefined, time: number) {
   let frame: ArchiveFrame | undefined;
   let best = MAX_FRAME_OFFSET_MS + 1;
@@ -64,10 +75,16 @@ function nearestFrame(frames: ArchiveFrame[] | undefined, time: number) {
   return frame;
 }
 
-function calloutSide(x: number, y: number, index: number): "tl" | "tr" | "bl" | "br" {
-  if (index === 0) return x < 0.5 ? "tl" : "tr";
-  if (index === 1) return x < 0.5 ? "tr" : "tl";
-  return y < 0.55 ? "br" : "bl";
+type CalloutCorner = "tl" | "tr" | "bl" | "br";
+
+/** Prefer the disk quadrant nearest the flare; never stack two callouts on one corner. */
+function calloutSide(x: number, y: number, used: Set<CalloutCorner>): CalloutCorner {
+  const preferred: CalloutCorner =
+    y < 0.5 ? (x < 0.5 ? "tl" : "tr") : x < 0.5 ? "bl" : "br";
+  if (!used.has(preferred)) return preferred;
+  const order: CalloutCorner[] =
+    x < 0.5 ? ["tl", "bl", "tr", "br"] : ["tr", "br", "tl", "bl"];
+  return order.find((side) => !used.has(side)) ?? preferred;
 }
 
 function placeFromMonitor(
@@ -129,17 +146,17 @@ function fromBrief(brief: SolarBriefResponse | null): AnnotatedFlare[] {
   const out: AnnotatedFlare[] = [];
   for (const event of brief.sun_events) {
     if (!/^[CMX]/i.test(event.flare_class)) continue;
-    const peak = event.maximum;
-    if (!peak) continue;
-    const placed = placeFromMonitor(event.region, peak, monitors);
+    const peakIso = briefPeakIso(event.date, event.maximum);
+    if (!peakIso) continue;
+    const placed = placeFromMonitor(event.region, peakIso, monitors);
     if (!placed) continue;
     out.push({
-      time: peak,
+      time: peakIso,
       flare_class: event.flare_class,
       region: event.region,
       x: placed.x,
       y: placed.y,
-      day: event.date || peak.slice(0, 10),
+      day: event.date?.replace(/\//g, "-") || peakIso.slice(0, 10),
     });
   }
   return out;
@@ -254,38 +271,42 @@ export default function FlareAnnotatedSolarDisk({
               onError={() => setFailedUrl(frame.url)}
               className={styles.image}
             />
-            {flares.map((flare, index) => {
-              const peak = formatPeakTime(flare.time);
-              const side = calloutSide(flare.x, flare.y, index);
-              return (
-                <div key={`${flare.time}:${flare.flare_class}:${flare.region ?? "n"}`} className={styles.markerLayer}>
-                  <span
-                    className={styles.hotspot}
-                    style={{ left: `${flare.x * 100}%`, top: `${flare.y * 100}%` }}
-                    aria-hidden
-                  />
-                  <aside className={`${styles.callout} ${styles[side]}`}>
-                    <div className={styles.crop} aria-hidden>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={frame.url}
-                        alt=""
-                        style={{
-                          objectPosition: `${flare.x * 100}% ${flare.y * 100}%`,
-                          transformOrigin: `${flare.x * 100}% ${flare.y * 100}%`,
-                        }}
-                      />
-                    </div>
-                    <p>
-                      <strong>{flare.flare_class} flare</strong>
-                      {flare.region != null ? <span>AR{flare.region}</span> : null}
-                      <span>{peak.time}</span>
-                      <span>{peak.date}</span>
-                    </p>
-                  </aside>
-                </div>
-              );
-            })}
+            {(() => {
+              const usedCorners = new Set<CalloutCorner>();
+              return flares.map((flare) => {
+                const peak = formatPeakTime(flare.time);
+                const side = calloutSide(flare.x, flare.y, usedCorners);
+                usedCorners.add(side);
+                return (
+                  <div key={`${flare.time}:${flare.flare_class}:${flare.region ?? "n"}`} className={styles.markerLayer}>
+                    <span
+                      className={styles.hotspot}
+                      style={{ left: `${flare.x * 100}%`, top: `${flare.y * 100}%` }}
+                      aria-hidden
+                    />
+                    <aside className={`${styles.callout} ${styles[side]}`}>
+                      <div className={styles.crop} aria-hidden>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={frame.url}
+                          alt=""
+                          style={{
+                            objectPosition: `${flare.x * 100}% ${flare.y * 100}%`,
+                            transformOrigin: `${flare.x * 100}% ${flare.y * 100}%`,
+                          }}
+                        />
+                      </div>
+                      <p>
+                        <strong>{flare.flare_class} flare</strong>
+                        {flare.region != null ? <span>AR{flare.region}</span> : null}
+                        <span>{peak.time}</span>
+                        <span>{peak.date}</span>
+                      </p>
+                    </aside>
+                  </div>
+                );
+              });
+            })()}
           </>
         ) : (
           <p className={styles.status} role="status">

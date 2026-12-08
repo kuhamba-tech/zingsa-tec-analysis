@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import SwSectionBanner from "@/components/spaceWeather/SwSectionBanner";
 import { getHeliosphericMonitor, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
@@ -25,6 +25,7 @@ import {
   buildSolarWindEducationalAnnotations,
   SOLAR_WIND_EDU_TEXT,
 } from "@/lib/solarWindEducationalAnnotations";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { HeliosphericMonitorResponse } from "@/lib/types";
 
 /** Shared Chart.js line chunk — do not static-import or this stack balloons to ~2MB. */
@@ -69,38 +70,37 @@ const PROTON_COLORS: Record<string, string> = {
 function PanelShell({
   title,
   subtitle,
-  panelId,
-  selected,
-  onToggle,
   children,
   analysis,
 }: {
   title: string;
   subtitle: string;
-  panelId: HeliosphericPanelId;
-  selected: boolean;
-  onToggle: (id: HeliosphericPanelId) => void;
   children: ReactNode;
   analysis: ReturnType<typeof analyzeHeliosphericPanel>;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onToggle(panelId);
+      setOpen((value) => !value);
     }
   };
 
   return (
     <div
+      ref={ref}
       role="button"
       tabIndex={0}
-      aria-expanded={selected}
+      aria-expanded={open}
       aria-label={title}
-      onClick={() => onToggle(panelId)}
+      onClick={() => setOpen((value) => !value)}
       onKeyDown={onKeyDown}
       style={{
-        background: selected ? "rgba(22, 139, 210, 0.12)" : "#0a1929",
-        border: `1px solid ${selected ? "var(--accent)" : "var(--border)"}`,
+        background: open ? "rgba(22, 139, 210, 0.12)" : "#0a1929",
+        border: `1px solid ${open ? "var(--accent)" : "var(--border)"}`,
         borderRadius: 10,
         padding: "0.85rem 0.9rem 0.55rem",
         cursor: "pointer",
@@ -112,9 +112,9 @@ function PanelShell({
       </div>
       {children}
       <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
-        {selected ? "Hide explanation" : "What does this graph mean?"}
+        {open ? "Hide explanation" : "What does this graph mean?"}
       </div>
-      {selected && (
+      {open && (
         <ChartAnalysisBox
           block={analysis}
           title="What does this graph mean?"
@@ -131,7 +131,10 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [selected, setSelected] = useState<HeliosphericPanelId | null>(null);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const overviewRef = useRef<HTMLDivElement>(null);
+  const setOverviewOpenTrue = useCallback(() => setOverviewOpen(true), []);
+  useAutoOpenOnView(overviewRef, overviewOpen, setOverviewOpenTrue);
 
   useEffect(() => {
     let cancelled = false;
@@ -213,10 +216,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
     };
   }, [retry]);
 
-  const toggle = (id: HeliosphericPanelId) => {
-    setSelected((prev) => (prev === id ? null : id));
-  };
-
   const protonDatasets = useMemo(() => {
     const series = data?.protons.series ?? {};
     return Object.entries(series).map(([energy, values]) => ({
@@ -248,7 +247,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
     return buildSolarWindEducationalAnnotations({ proton: samples });
   }, [data]);
 
-  const overviewOpen = selected === "overview";
   const overview = analyzeHeliosphericOverview();
   const hasFeedErrors = Object.values(data?.errors ?? {}).some(Boolean);
   const retryFeeds = () => {
@@ -347,15 +345,16 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
   return (
     <div className="card" style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
       <div
+        ref={overviewRef}
         role="button"
         tabIndex={0}
         aria-expanded={overviewOpen}
         aria-label="Heliospheric monitor overview"
-        onClick={() => toggle("overview")}
+        onClick={() => setOverviewOpen((value) => !value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
-            toggle("overview");
+            setOverviewOpen((value) => !value);
           }
         }}
         style={{ cursor: "pointer" }}
@@ -404,9 +403,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
           <PanelShell
             title="GOES proton flux"
             subtitle="Integral channels · last ~3 days · pfu (particles cm⁻² s⁻¹ sr⁻¹)"
-            panelId="protons"
-            selected={selected === "protons"}
-            onToggle={toggle}
             analysis={analyzeHeliosphericPanel("protons", data, brief)}
           >
             {data.protons.labels.length > 0 ? (
@@ -437,9 +433,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
           <PanelShell
             title="Interplanetary magnetic field near Sun–Earth L1"
             subtitle="RTSW magnetometer · Bt magnitude · GSM By / Bz · nT"
-            panelId="imf"
-            selected={selected === "imf"}
-            onToggle={toggle}
             analysis={analyzeHeliosphericPanel("imf", data, brief)}
           >
             {data.imf.labels.length > 0 ? (
@@ -454,9 +447,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
           <PanelShell
             title="Solar wind near Sun–Earth L1"
             subtitle="RTSW plasma · proton speed · density · temperature"
-            panelId="solar_wind"
-            selected={selected === "solar_wind"}
-            onToggle={toggle}
             analysis={analyzeHeliosphericPanel("solar_wind", data, brief)}
           >
             {data.solar_wind.labels.length > 0 ? (() => {
@@ -515,9 +505,6 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
           <PanelShell
             title="GFZ / NOAA planetary Kp · observed & forecast"
             subtitle="NOAA planetary K-index forecast · observed (green) · estimated (amber) · predicted (cyan) · Kyoto Dst (white line, right axis) · live hourly Dst ring current plotted underneath · time axis UTC"
-            panelId="kp"
-            selected={selected === "kp"}
-            onToggle={toggle}
             analysis={analyzeHeliosphericPanel("kp", data, brief)}
           >
             {data.kp.labels.length > 0 ? (

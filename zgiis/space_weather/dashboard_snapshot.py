@@ -2,8 +2,9 @@
 
 Slack incoming webhooks can show an image only from a public https address.
 The capture is best-effort: a failed screenshot does not block the advisory text.
-Never attach an empty “Awaiting measured TEC” map — wait for real pierce-point
-coverage, then capture, or omit the TEC image for that send.
+Current TEC for Slack is a rendered PNG of the measured grid (never a browser
+screenshot of the HTML “Waiting for measured Current TEC” page). If the map is
+not ready in time, that image is omitted for the send.
 """
 from __future__ import annotations
 
@@ -36,8 +37,8 @@ _MESSAGE_VIEWS = (
     ),
     (
         "tec",
-        # Dedicated capture route (preferred once deployed); tec-heatmap remains the public map page.
-        "https://zingsa-gnss-tec.vercel.app/space-weather/capture/tec/",
+        # Rendered PNG of the measured Current TEC grid — never a browser “waiting” placeholder.
+        "https://zingsa-gnss-tec.vercel.app/api/space-weather-tec-image/",
         "6 · Current TEC map · Zimbabwe",
     ),
 )
@@ -178,14 +179,14 @@ def wait_for_current_tec_map(
 
 def _publish_view(key: str, page: str, label: str, issued_at: datetime | None, token: str) -> tuple[str, str] | None:
     if key == "metrics":
-        png = _metrics_png(page)
+        png = _rendered_png(page, label="Planetary Kp advisory", timeout=45)
     elif key == "tec":
-        # Never screenshot the empty “Awaiting measured TEC” placeholder for Slack.
+        # Warm the measured Current TEC product, then fetch a rendered PNG.
+        # Never thum.io-screenshot the HTML “Waiting for measured Current TEC” page.
         if not wait_for_current_tec_map():
             log.warning("Skipping TEC Slack image — measured Current TEC map is not ready yet")
             return None
-        # OpenLayers + TEC grid need longer before the screenshot fires.
-        png = _capture_png(f"{token}-{key}", page, wait_seconds=22)
+        png = _rendered_png(page, label="Current TEC map", timeout=95)
     else:
         png = _capture_png(f"{token}-{key}", page)
     if png is None:
@@ -196,17 +197,22 @@ def _publish_view(key: str, page: str, label: str, issued_at: datetime | None, t
     return label, image_url
 
 
-def _metrics_png(url: str) -> bytes | None:
+def _rendered_png(url: str, *, label: str, timeout: int = 45) -> bytes | None:
     try:
-        response = requests.get(url, timeout=45)
+        response = requests.get(url, timeout=timeout)
         response.raise_for_status()
     except requests.RequestException:
-        log.warning("Planetary Kp advisory image request failed")
+        log.warning("%s image request failed", label)
         return None
     if not response.content.startswith(b"\x89PNG\r\n\x1a\n"):
-        log.warning("Planetary Kp advisory image was not a PNG")
+        log.warning("%s image was not a PNG", label)
         return None
     return response.content
+
+
+def _metrics_png(url: str) -> bytes | None:
+    """Backward-compatible alias used by older tests/callers."""
+    return _rendered_png(url, label="Planetary Kp advisory", timeout=45)
 
 
 def publish_message_views(issued_at: datetime | None = None) -> list[tuple[str, str]]:

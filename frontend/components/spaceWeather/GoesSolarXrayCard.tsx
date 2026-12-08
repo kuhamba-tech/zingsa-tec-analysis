@@ -3,7 +3,7 @@ import type { PlotAreaReporter } from "@/lib/chartPlotArea";
 import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDateRange";
 
 import type { CSSProperties, KeyboardEvent } from "react";
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { getGoesXrayArchive } from "@/lib/api";
 import { startVisiblePolling } from "@/lib/visiblePolling";
@@ -12,6 +12,7 @@ import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import type { GoesXrayTimelinePoint } from "@/lib/types";
 import { nearestReading, OBSERVATION_READOUT_TOLERANCE_MS, type AnalysisPoint } from "@/lib/stormAnalysis";
 import { loadLineChart } from "@/lib/loadLineChart";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import {
   ONE_H_MS,
   parseTimelineEpoch,
@@ -321,21 +322,32 @@ export default function GoesSolarXrayCard({
 
   const hasData = Boolean(chart);
   const interactive = Boolean(hasData && onToggle);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [localOpen, setLocalOpen] = useState(false);
+  const explainOpen = Boolean(explanationOpen) || localOpen;
+  const setLocalOpenTrue = useCallback(() => setLocalOpen(true), []);
+  useAutoOpenOnView(cardRef, explainOpen, setLocalOpenTrue, { enabled: interactive });
+  const toggle = () => {
+    if (!interactive) return;
+    setLocalOpen((value) => !value);
+    onToggle?.();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (interactive && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
-      onToggle?.();
+      toggle();
     }
   };
 
   return (
     <div
+      ref={cardRef}
       className="card"
       role={interactive ? "button" : undefined}
       tabIndex={interactive ? 0 : undefined}
-      aria-expanded={interactive ? explanationOpen : undefined}
+      aria-expanded={interactive ? explainOpen : undefined}
       aria-label={hasData ? "GOES X-ray flux graph" : undefined}
-      onClick={() => interactive && onToggle?.()}
+      onClick={() => toggle()}
       onKeyDown={onKeyDown}
       style={{ cursor: interactive ? "pointer" : "default", ...(analysisDomain ? { padding: "1rem 0", border: 0 } : {}) } satisfies CSSProperties}
     >
@@ -470,8 +482,17 @@ export default function GoesSolarXrayCard({
               ? ` Latest long-band ${formatFlux(chart.longBand[chart.longBand.length - 1])}.`
               : ""}
           </p>
-          {explanationOpen && analysis ? (
-            <ChartAnalysisBox block={analysis} title="Scientific interpretation" />
+          {interactive ? (
+            <div style={{ fontSize: "0.72rem", color: "var(--accent)", marginTop: "0.45rem", fontWeight: 700 }}>
+              {explainOpen ? "Hide explanation" : "What does this graph mean?"}
+            </div>
+          ) : null}
+          {explainOpen && analysis ? (
+            <ChartAnalysisBox
+              block={analysis}
+              title="What does this graph mean?"
+              afterLeadTitle="Scientific interpretation"
+            />
           ) : null}
         </>
       ) : (

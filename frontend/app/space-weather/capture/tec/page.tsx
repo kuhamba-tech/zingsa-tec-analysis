@@ -7,14 +7,14 @@ import { loadOpenLayers } from "@/lib/loadOpenLayers";
 import type { IonoVtecField } from "@/lib/types";
 
 const EMPTY_GRID: Array<Array<number | null>> = [];
-const MAX_ATTEMPTS = 18;
+const MAX_ATTEMPTS = 24;
 const RETRY_MS = 5_000;
 
 function fieldReady(field: IonoVtecField | undefined): boolean {
   return Boolean(field?.available && field.lat0 != null && field.lon0 != null && field.grid.length);
 }
 
-/** Capture-only Current TEC map for Slack Space Weather News section 6. */
+/** Capture-only Current TEC map. Slack uses /api/space-weather-tec-image/ instead of this page. */
 export default function CurrentTecCapturePage() {
   const [field, setField] = useState<IonoVtecField | undefined>(undefined);
   const [waiting, setWaiting] = useState(true);
@@ -75,9 +75,10 @@ export default function CurrentTecCapturePage() {
       <div style={{ maxWidth: "52rem", margin: "0 auto" }}>
         {waiting && !ready ? (
           <p role="status" style={{ color: "#cfe6fb", fontSize: "0.95rem", padding: "2rem 0.5rem" }}>
-            Waiting for measured Current TEC before capture… Slack will not use an empty map.
+            Waiting for measured Current TEC… Slack attaches the rendered map image only after this data is ready.
           </p>
-        ) : (
+        ) : null}
+        {(ready || failed || !waiting) && (
           <GradientHybridMap
             title={ready && field ? `Current TEC · ${field.label}` : "Current TEC"}
             unit="TECU"

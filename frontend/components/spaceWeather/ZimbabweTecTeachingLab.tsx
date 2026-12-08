@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Chart as ChartJS,
   LinearScale,
@@ -26,6 +26,7 @@ import {
   ionosphericPiercePoint,
   IONO_SHELL_KM,
 } from "@/lib/tecTeachingMath";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { LiveObservation, LiveStationVtecSeries, Station, TecMethodComparisonResponse } from "@/lib/types";
 import ZimbabweLatBandTecCharts from "@/components/spaceWeather/ZimbabweLatBandTecCharts";
 
@@ -254,20 +255,22 @@ const GRAPH_EXPLANATIONS: Record<GraphId, ChartAnalysisBlock> = {
 function Section({
   title,
   subtitle,
-  open,
-  onToggle,
   analysis,
   children,
 }: {
   title: string;
   subtitle: string;
-  open: boolean;
-  onToggle: () => void;
   analysis: ChartAnalysisBlock;
   children: ReactNode;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
+
   return (
     <section
+      ref={ref}
       className="card"
       aria-label={title}
       style={{
@@ -283,7 +286,7 @@ function Section({
       <div>{children}</div>
       <button
         type="button"
-        onClick={onToggle}
+        onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         style={{
           background: "transparent",
@@ -320,9 +323,7 @@ export default function ZimbabweTecTeachingLab() {
   const [error, setError] = useState<string | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [history, setHistory] = useState<LiveStationVtecSeries[]>([]);
-  const [openGraph, setOpenGraph] = useState<GraphId | null>(null);
   const [dayChoice, setDayChoice] = useState<string>("all");
-  const toggleGraph = (id: GraphId) => setOpenGraph((cur) => (cur === id ? null : id));
 
   useEffect(() => {
     let cancelled = false;
@@ -668,8 +669,6 @@ export default function ZimbabweTecTeachingLab() {
             ? `Vertical Total Electron Content (VTEC) versus Universal Time (UT) on ${selectedDay} UTC.`
             : "Vertical Total Electron Content (VTEC) versus Universal Time (UT)."
         }
-        open={openGraph === "vtec-series"}
-        onToggle={() => toggleGraph("vtec-series")}
         analysis={analyses["vtec-series"]}
       >
         {utcDays.length > 0 && (
@@ -746,8 +745,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="2 · STEC and VTEC versus Satellite Elevation"
         subtitle="Two panels: STEC versus elevation and VTEC versus elevation."
-        open={openGraph === "elev-scatter"}
-        onToggle={() => toggleGraph("elev-scatter")}
         analysis={analyses["elev-scatter"]}
       >
         {elevScatter.stecCount > 0 ? (
@@ -808,8 +805,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="3 · Satellite Skyplot Coloured by VTEC"
         subtitle="Satellite azimuth and elevation, with colour representing VTEC."
-        open={openGraph === "skyplot"}
-        onToggle={() => toggleGraph("skyplot")}
         analysis={analyses.skyplot}
       >
         {skyplotPoints.length > 0 ? (
@@ -826,8 +821,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="4 · Ionospheric Pierce Point (IPP) Ground Tracks"
         subtitle="Two panels: IPP locations coloured by VTEC and by observation time."
-        open={openGraph === "ipp"}
-        onToggle={() => toggleGraph("ipp")}
         analysis={analyses.ipp}
       >
         {ippTracks.length > 0 ? (
@@ -844,8 +837,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="5 · Calibrated VTEC — Method 1 (GOPI)"
         subtitle="Calibrated fan: per-satellite arcs by constellation + station-zenith VEq (Seemala / GOPI)."
-        open={openGraph === "diurnal-gopi"}
-        onToggle={() => toggleGraph("diurnal-gopi")}
         analysis={analyses["diurnal-gopi"]}
       >
         {calibratedFans.gopi ? (
@@ -860,8 +851,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="6 · Calibrated VTEC — Method 2 (Gg)"
         subtitle="Same fan layout for Gg = Cesaroni calibration (elev ≥ 30°, IPP 350 km)."
-        open={openGraph === "diurnal-gg"}
-        onToggle={() => toggleGraph("diurnal-gg")}
         analysis={analyses["diurnal-gg"]}
       >
         {calibratedFans.gg ? (
@@ -878,8 +867,6 @@ export default function ZimbabweTecTeachingLab() {
       <Section
         title="7 · Northern / central / southern Zimbabwe — GOPI & Gg"
         subtitle="Measured latitudinal diurnal VTEC comparison (same layout as the illustrative ZINGSA graph)."
-        open={openGraph === "latband-ncs"}
-        onToggle={() => toggleGraph("latband-ncs")}
         analysis={analyses["latband-ncs"]}
       >
         <ZimbabweLatBandTecCharts

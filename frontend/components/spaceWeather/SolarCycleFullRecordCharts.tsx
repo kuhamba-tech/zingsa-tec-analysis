@@ -1,12 +1,13 @@
 "use client";
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LineChart from "@/components/charts/LineChart";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
 import { getSolarCycleIndices } from "@/lib/api";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import { CYCLE_25_SCALE } from "@/lib/scientistBulletin";
 import { SOLAR_FLUX_GUIDES } from "@/lib/solarFluxGuides";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { SolarCycleIndicesResponse } from "@/lib/types";
 import styles from "./SolarCycleFullRecordCharts.module.css";
 
@@ -142,8 +143,13 @@ const SolarCyclePlot = memo(function SolarCyclePlot({ plot, model, coverage }: {
   model: { labels: string[]; xValues: number[]; xMin: number; xMax: number; f107: (number | null)[]; ssn: (number | null)[] };
   coverage: string;
 }) {
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const setOpenTrue = useCallback(() => setOpen(true), []);
+  useAutoOpenOnView(ref, open, setOpenTrue);
+
   return (
-    <section className={styles.plot} aria-label={plot.title}>
+    <section ref={ref} className={styles.plot} aria-label={plot.title}>
       <h3 className={styles.title}>{plot.title}</h3>
       <p className={styles.coverage}>Monthly mean &middot; {coverage} &middot; {plot.unit}</p>
       <LineChart
@@ -159,10 +165,15 @@ const SolarCyclePlot = memo(function SolarCyclePlot({ plot, model, coverage }: {
         datasets={[{ label: plot.title, data: model[plot.metric], color: plot.color }]}
         thresholds={plot.thresholds}
       />
-      <details>
-        <summary className={styles.explanation}>Scientific explanation</summary>
-        <ChartAnalysisBox block={plot.explanation} title="Scientific interpretation" />
-      </details>
+      <button
+        type="button"
+        className={styles.explanation}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? "Hide explanation" : "What does this graph mean?"}
+      </button>
+      {open && <ChartAnalysisBox block={plot.explanation} title="Scientific interpretation" />}
     </section>
   );
 });

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import {
   BarElement,
   Chart as ChartJS,
@@ -94,6 +95,8 @@ export default function ZimbabweIonoResponseFigures({
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [explainOpen, setExplainOpen] = useState(false);
+  const explainRef = useRef<HTMLDivElement>(null);
+  const setExplainOpenTrue = useCallback(() => setExplainOpen(true), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -233,6 +236,10 @@ export default function ZimbabweIonoResponseFigures({
     };
   }, [data, kpChart, start, end]);
 
+  useAutoOpenOnView(explainRef, explainOpen, setExplainOpenTrue, {
+    enabled: Boolean(data && kpChart),
+  });
+
   const xMin = data ? Date.parse(`${data.start}T00:00:00Z`) : undefined;
   const xMax = data ? Date.parse(`${data.end}T23:00:00Z`) : undefined;
   const axis = {
@@ -315,7 +322,7 @@ export default function ZimbabweIonoResponseFigures({
         <p role="status">No Dst or Kp observations for the selected Analysis window.</p>
       )}
       {data && kpChart && (
-        <>
+        <div ref={explainRef}>
           <button
             type="button"
             onClick={() => setExplainOpen((open) => !open)}
@@ -340,7 +347,7 @@ export default function ZimbabweIonoResponseFigures({
               afterLeadTitle="Scientific explanation"
             />
           )}
-        </>
+        </div>
       )}
       {data && (
         <p className="sw-supporting-text" style={{ margin: 0 }}>
