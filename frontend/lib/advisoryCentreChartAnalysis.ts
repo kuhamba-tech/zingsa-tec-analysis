@@ -89,9 +89,9 @@ export function analyzeAdvisoryTrack(
   assessment: AdvisoryCentreAssessment,
   track: "solar_watch" | "geomagnetic" | "zimbabwe_gnss",
 ): ChartAnalysisBlock {
-  const panel = assessment.tracks[track];
   const obs = assessment.observations;
   if (track === "solar_watch") {
+    const panel = assessment.tracks.solar_watch;
     return {
       lead: `Solar-wind / IMF watch is ${panel.level}. This track screens L1 drivers; it cannot by itself escalate the national product to ORANGE or RED.`,
       bullets: [
@@ -102,7 +102,8 @@ export function analyzeAdvisoryTrack(
     };
   }
   if (track === "geomagnetic") {
-    const gScale = assessment.tracks.geomagnetic.g_scale?.code;
+    const panel = assessment.tracks.geomagnetic;
+    const gScale = panel.g_scale?.code;
     return {
       lead: `Geomagnetic storm monitoring is ${panel.level}. Observed Kp maps to the NOAA G-scale; Dst shows ring-current intensity.`,
       bullets: [
@@ -112,6 +113,7 @@ export function analyzeAdvisoryTrack(
       ],
     };
   }
+  const panel = assessment.tracks.zimbabwe_gnss;
   return {
     lead: `Zimbabwe ionosphere / GNSS reliability is ${panel.level}. This is the local operational track for CORS users.`,
     bullets: [
