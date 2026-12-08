@@ -70,6 +70,7 @@ export default function AskSpaceWeatherAI() {
     const onExplain = (event: Event) => {
       const detail = (event as CustomEvent<SpaceWeatherGraph>).detail;
       const metric = GRAPH_KEYS.has(detail) ? detail : null;
+      event.preventDefault();
       openTo("ask", metric);
     };
     window.addEventListener("space-weather:explain-graph", onExplain);

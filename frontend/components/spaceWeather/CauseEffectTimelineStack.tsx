@@ -122,14 +122,15 @@ function Panel({
       {explainMetric && (
         <a
           className="btn"
-          href="/space-weather/#ask-space-weather"
+          href="/space-weather/?ask=1"
           onKeyDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            if (!document.getElementById("ask-space-weather")) return;
-            event.preventDefault();
-            window.dispatchEvent(new CustomEvent("space-weather:explain-graph", { detail: explainMetric }));
-            document.getElementById("ask-space-weather")?.scrollIntoView();
+            const handled = !window.dispatchEvent(new CustomEvent("space-weather:explain-graph", {
+              detail: explainMetric,
+              cancelable: true,
+            }));
+            if (handled) event.preventDefault();
           }}
         >
           Explain this metric
