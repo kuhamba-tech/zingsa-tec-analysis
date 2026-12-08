@@ -1,8 +1,7 @@
 "use client";
 
-import { Line } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import styles from "./LiveSunEarthObservatory.module.css";
 
@@ -12,19 +11,38 @@ export default function ObservatorySceneLabel({
   caption,
   position,
   anchor,
+  anchorRef,
 }: {
   name: string;
   caption: string;
   position: [number, number, number];
   anchor: [number, number, number];
+  /** When set, the leader tip tracks this object’s live world position (e.g. billboarded flare). */
+  anchorRef?: RefObject<THREE.Object3D | null>;
 }) {
   const { gl, invalidate } = useThree();
   const label = useRef<HTMLSpanElement>(null);
   const projected = useMemo(() => new THREE.Vector3(), []);
-  const leader = useMemo(
-    () => [new THREE.Vector3(...position), new THREE.Vector3(...anchor)],
-    [position, anchor],
-  );
+  const tip = useMemo(() => new THREE.Vector3(), []);
+  const start = useMemo(() => new THREE.Vector3(), []);
+  const line = useMemo(() => {
+    const geometry = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(...position),
+      new THREE.Vector3(...anchor),
+    ]);
+    const material = new THREE.LineBasicMaterial({
+      color: "#b8c9df",
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    return new THREE.Line(geometry, material);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one reusable line; endpoints update in useFrame
+
+  useEffect(() => () => {
+    line.geometry.dispose();
+    (line.material as THREE.Material).dispose();
+  }, [line]);
 
   useEffect(() => {
     const container = gl.domElement.parentElement;
@@ -47,8 +65,16 @@ export default function ObservatorySceneLabel({
   }, [caption, gl, invalidate, name]);
 
   useFrame(({ camera, size }) => {
+    start.set(position[0], position[1], position[2]);
+    if (anchorRef?.current) {
+      anchorRef.current.getWorldPosition(tip);
+    } else {
+      tip.set(anchor[0], anchor[1], anchor[2]);
+    }
+    line.geometry.setFromPoints([start, tip]);
+
     if (!label.current) return;
-    projected.copy(leader[0]).project(camera);
+    projected.copy(start).project(camera);
     label.current.hidden = projected.z < -1 || projected.z > 1
       || Math.abs(projected.x) > 1 || Math.abs(projected.y) > 1;
     const x = Math.round((projected.x + 1) * size.width / 2);
@@ -56,5 +82,5 @@ export default function ObservatorySceneLabel({
     label.current.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
   });
 
-  return <Line points={leader} color="#b8c9df" lineWidth={1} transparent opacity={0.72} depthWrite={false} />;
+  return <primitive object={line} />;
 }

@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { Billboard, Line, OrbitControls, Stars } from "@react-three/drei";
-import { Component, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { Component, Suspense, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import { getSolarDisk, type SolarDiskRegion } from "@/lib/api";
 import { detectCandidateCoronalHoles, type CoronalHoleRegion } from "@/lib/coronalHoleDetect";
@@ -23,6 +23,8 @@ const EARTH_R = 0.98;
 const SUN_R = 2.35;
 const SUN_IMAGE_SCALE = 0.84;
 const SUN_IMAGE_INSET = (1 - SUN_IMAGE_SCALE) / 2;
+/** Bright limb flare on the Sun billboard — shared by the burst mesh and callout tip. */
+const SOLAR_FLARE_LOCAL: [number, number, number] = [SUN_R * 0.62, SUN_R * 0.48, 0.12];
 const OVERVIEW_X = 1;
 const OVERVIEW_DISTANCE = 15;
 /** Pull back slightly so Sun, wind lanes, Earth and magnetosphere match the reference diagram. */
@@ -409,10 +411,12 @@ function SolarFlareBurst({
   intensity,
   playing,
   reducedMotion,
+  tipRef,
 }: {
   intensity: number;
   playing: boolean;
   reducedMotion: boolean;
+  tipRef?: RefObject<THREE.Object3D | null>;
 }) {
   const ref = useRef<THREE.Mesh>(null);
   useFrame(() => {
@@ -422,16 +426,18 @@ function SolarFlareBurst({
     ref.current.scale.setScalar(0.85 + intensity * 0.35 * pulse);
   });
   return (
-    <mesh ref={ref} position={[SUN_R * 0.62, SUN_R * 0.48, 0.12]}>
-      <sphereGeometry args={[0.28, 16, 16]} />
-      <meshBasicMaterial
-        color="#fff4c8"
-        transparent
-        opacity={0.55}
-        depthWrite={false}
-        blending={THREE.AdditiveBlending}
-      />
-    </mesh>
+    <group ref={tipRef} position={SOLAR_FLARE_LOCAL}>
+      <mesh ref={ref}>
+        <sphereGeometry args={[0.28, 16, 16]} />
+        <meshBasicMaterial
+          color="#fff4c8"
+          transparent
+          opacity={0.55}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+    </group>
   );
 }
 
@@ -833,6 +839,7 @@ function Magnetosphere({
 function SceneBody(props: SceneProps) {
   const { camera, size, invalidate } = useThree();
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
+  const flareTip = useRef<THREE.Object3D>(null);
   const [orientationTime, setOrientationTime] = useState(Date.now);
   const [solarRegions, setSolarRegions] = useState<SolarDiskRegion[]>([]);
   const showSolarRegions = props.substormPhase == null && !props.zoomZimbabwe;
@@ -952,6 +959,7 @@ function SceneBody(props: SceneProps) {
           intensity={flareBoost}
           playing={props.playing}
           reducedMotion={props.reducedMotion}
+          tipRef={flareTip}
         />
       </Billboard>
       <EarthSphere detail={detail} illustration={illustration} orientation={orientation} />
@@ -985,7 +993,8 @@ function SceneBody(props: SceneProps) {
             name="Solar flare (radiation)"
             caption="Live GOES X-ray response"
             position={[-4.35, 2.35, 0.3]}
-            anchor={[SUN_X + SUN_R * 0.55, SUN_R * 0.42, 0.12]}
+            anchor={[SUN_X + SOLAR_FLARE_LOCAL[0], SOLAR_FLARE_LOCAL[1], SOLAR_FLARE_LOCAL[2]]}
+            anchorRef={flareTip}
           />
           {props.showSolarWind && (
             <ObservatorySceneLabel

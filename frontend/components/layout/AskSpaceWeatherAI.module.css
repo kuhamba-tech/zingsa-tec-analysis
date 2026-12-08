@@ -1,7 +1,7 @@
 .root {
   position: fixed;
-  left: 1.1rem;
-  bottom: 1.1rem;
+  left: max(1.1rem, env(safe-area-inset-left));
+  bottom: max(1.1rem, env(safe-area-inset-bottom));
   z-index: 121;
   pointer-events: none;
 }
@@ -12,16 +12,17 @@
   align-items: center;
   gap: 0.55rem;
   min-height: 46px;
+  max-width: min(100vw - 2.2rem, 22rem);
   padding: 0.3rem 0.35rem 0.3rem 0.3rem;
   border: 1px solid rgba(22, 139, 210, 0.55);
   border-radius: 999px;
-  /* ZINGSA logo blues: deep navy → agency accent → soft gold flag accent */
   background: linear-gradient(90deg, #050b1a 0%, #0b2744 38%, #168bd2 78%, #c9a227 100%);
   color: #fff;
   font-weight: 800;
   font-size: 0.92rem;
   letter-spacing: 0.01em;
   cursor: pointer;
+  touch-action: manipulation;
   box-shadow:
     0 12px 28px rgba(0, 0, 0, 0.5),
     0 0 18px rgba(22, 139, 210, 0.28);
@@ -51,7 +52,10 @@
 
 .pillLabel {
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding-left: 0.15rem;
+  min-width: 0;
 }
 
 .pillBadge {
@@ -77,7 +81,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
   pointer-events: auto;
 }
 
@@ -88,24 +93,25 @@
   display: flex;
   flex-direction: column;
   border-radius: 16px;
-  background: #eef2f6;
+  background: #050b14;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  color: #0a1a2e;
+  color: #e2e8f0;
 }
 
 .modalHub {
-  width: min(520px, 100%);
-  max-height: min(92dvh, 860px);
+  width: min(560px, 100%);
+  max-height: min(92dvh, 900px);
 }
 
 .modalWide {
   width: min(760px, 100%);
-  max-height: min(94dvh, 860px);
+  max-height: min(94dvh, 900px);
 }
 
 .header {
   position: relative;
-  padding: 1.15rem 1.25rem 1rem;
+  flex-shrink: 0;
+  padding: 1.15rem 3rem 1rem 1.25rem;
   background: linear-gradient(135deg, #050b1a 0%, #0b2744 55%, #0d3a66 100%);
   color: #fff;
   border-bottom: 1px solid rgba(22, 139, 210, 0.35);
@@ -113,31 +119,34 @@
 
 .headerTitle {
   margin: 0;
-  font-size: 1.2rem;
+  font-size: clamp(1.05rem, 2.4vw, 1.25rem);
   font-weight: 800;
   letter-spacing: 0.01em;
 }
 
 .headerSub {
-  margin: 0.2rem 0 0;
-  font-size: 0.86rem;
+  margin: 0.25rem 0 0;
+  font-size: clamp(0.78rem, 1.8vw, 0.88rem);
   color: #9ec7e8;
   font-weight: 500;
+  line-height: 1.35;
+  padding-right: 0.25rem;
 }
 
 .close {
   position: absolute;
-  top: 0.85rem;
-  right: 0.85rem;
-  width: 2rem;
-  height: 2rem;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 2.4rem;
+  height: 2.4rem;
   border: 0;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.16);
   color: #fff;
-  font-size: 1rem;
+  font-size: 1.15rem;
   line-height: 1;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .close:hover,
@@ -147,9 +156,12 @@
 }
 
 .body {
-  padding: 1.15rem 1.1rem 0.85rem;
+  padding: 1.05rem 1.1rem calc(0.9rem + env(safe-area-inset-bottom, 0px));
   overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   flex: 1;
+  min-height: 0;
 }
 
 .bodyDark {
@@ -160,102 +172,121 @@
 .panelView {
   display: grid;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .headline {
   margin: 0 0 0.35rem;
   text-align: center;
-  font-size: 0.98rem;
+  font-size: clamp(0.92rem, 2.2vw, 1.05rem);
   font-weight: 800;
-  color: #0b2744;
+  color: #f8fbff;
   line-height: 1.35;
 }
 
 .journey {
   margin: 0 0 0.85rem;
   text-align: center;
-  font-size: 0.72rem;
-  line-height: 1.4;
-  color: #5a6f86;
+  font-size: clamp(0.68rem, 1.7vw, 0.76rem);
+  line-height: 1.45;
+  color: #94a3b8;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .archStrip {
   display: grid;
-  gap: 0.45rem;
+  gap: 0.6rem;
   margin-bottom: 0.65rem;
 }
 
 .archChip {
   display: grid;
-  gap: 0.15rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: 10px;
-  border: 1px solid #d5dee8;
-  background: #fff;
+  gap: 0.28rem;
+  padding: 0.7rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid #244d73;
+  background: rgba(0, 0, 0, 0.94);
   font-size: 0.78rem;
   line-height: 1.35;
+  min-width: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .archChip strong {
-  font-size: 0.68rem;
-  letter-spacing: 0.05em;
+  display: block;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
-.archEnv {
-  border-left: 3px solid #22c55e;
+.archChip span {
+  display: block;
+  color: #e2e8f0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.archEnv strong { color: #15803d; }
-
-.archSense {
-  border-left: 3px solid #14b8a6;
-}
-
-.archSense strong { color: #0f766e; }
-
-.archIntel {
-  border-left: 3px solid #168bd2;
-}
-
-.archIntel strong { color: #0b2744; }
+.archEnv strong { color: #22c55e; }
+.archSense strong { color: #14b8a6; }
+.archIntel strong { color: #38bdf8; }
 
 .sectorRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.2rem, 1fr));
+  gap: 0.6rem;
   margin-bottom: 0.85rem;
 }
 
 .sectorChip {
   display: grid;
-  gap: 0.1rem;
-  min-width: 6.8rem;
-  padding: 0.4rem 0.5rem;
+  gap: 0.28rem;
+  min-width: 0;
+  min-height: 4.4rem;
+  place-content: center;
+  padding: 0.7rem 0.65rem;
   border-radius: 8px;
-  border: 1px solid #d5dee8;
-  background: #fff;
+  border: 1px solid #244d73;
+  background: rgba(0, 0, 0, 0.94);
   font-size: 0.68rem;
   line-height: 1.25;
+  text-align: center;
 }
 
 .sectorChip strong {
-  letter-spacing: 0.03em;
+  display: block;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: #0b2744;
+  color: #ffffff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
-.lvl_quiet {
-  box-shadow: inset 3px 0 0 #00a86b;
+.sectorChip span {
+  display: block;
+  margin-top: 0.05rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
-.lvl_watch {
-  box-shadow: inset 3px 0 0 #ff8c00;
+.lvl_quiet span {
+  color: #00ff88;
 }
 
-.lvl_warning {
-  box-shadow: inset 3px 0 0 #ff4444;
+.lvl_watch span {
+  color: #eab308;
+}
+
+.lvl_warning span {
+  color: #ff4444;
 }
 
 .options {
@@ -271,28 +302,29 @@
 
 .card {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 0.75rem;
   align-items: start;
   width: 100%;
   text-align: left;
-  padding: 0.95rem 1rem;
-  border-radius: 12px;
-  border: 1px solid #d5dee8;
-  background: #fff;
-  box-shadow: 0 4px 14px rgba(11, 39, 68, 0.08);
+  padding: 0.9rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid #244d73;
+  background: rgba(0, 0, 0, 0.94);
+  box-shadow: none;
   cursor: pointer;
-  color: inherit;
+  color: #e2e8f0;
   text-decoration: none;
+  touch-action: manipulation;
   transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
 }
 
 .card:hover,
 .card:focus-visible {
   transform: translateY(-1px);
-  box-shadow: 0 8px 20px rgba(11, 39, 68, 0.14);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
   outline: none;
-  border-color: #9ec7e8;
+  border-color: #38bdf8;
 }
 
 .cardAi {
@@ -310,8 +342,8 @@
 }
 
 .cardChat {
-  background: #e7f3fb;
-  border-color: #9ec7e8;
+  background: rgba(0, 0, 0, 0.94);
+  border-color: #244d73;
 }
 
 .icon {
@@ -343,8 +375,8 @@
 }
 
 .iconAlert {
-  background: #d4e8f7;
-  color: #0b2744;
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
 }
 
 .iconGic {
@@ -358,15 +390,16 @@
   gap: 0.45rem;
   font-size: 0.74rem;
   line-height: 1.4;
-  color: #5a6f86;
+  color: #94a3b8;
 }
 
 .footnotes p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .footnotes strong {
-  color: #0b2744;
+  color: #e2e8f0;
 }
 
 .cardTitleRow {
@@ -379,9 +412,11 @@
 
 .cardTitle {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: clamp(0.86rem, 2vw, 0.95rem);
   font-weight: 800;
   line-height: 1.3;
+  color: #f8fbff;
+  overflow-wrap: anywhere;
 }
 
 .cardAi .cardTitle {
@@ -403,9 +438,10 @@
 
 .cardDesc {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: clamp(0.74rem, 1.8vw, 0.8rem);
   line-height: 1.4;
-  color: #5a6f86;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
 }
 
 .cardAi .cardDesc {
@@ -416,13 +452,9 @@
   margin: 1rem 0 0;
   text-align: center;
   font-size: 0.72rem;
-  color: #7a8da3;
-}
-
-.assessment {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  color: #64748b;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .back {
@@ -431,9 +463,11 @@
   background: transparent;
   color: #7ec8f2;
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   cursor: pointer;
-  padding: 0;
+  padding: 0.35rem 0;
+  min-height: 44px;
+  touch-action: manipulation;
 }
 
 .back:hover,
@@ -442,26 +476,58 @@
   outline: none;
 }
 
+/* Desktop / wide web */
+@media (min-width: 900px) {
+  .modalHub {
+    width: min(640px, 100%);
+  }
+
+  .platformLinks {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .archStrip {
+    grid-template-columns: 1fr;
+  }
+
+  .body {
+    padding: 1.15rem 1.25rem 1rem;
+  }
+}
+
+/* Tablet */
+@media (min-width: 769px) and (max-width: 899px) {
+  .modalHub {
+    width: min(580px, 100%);
+  }
+
+  .platformLinks {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Mobile */
 @media (max-width: 768px) {
   .root {
-    left: max(0.85rem, env(safe-area-inset-left));
-    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    left: max(0.75rem, env(safe-area-inset-left));
+    bottom: calc(4.85rem + env(safe-area-inset-bottom, 0px));
   }
 
   .pill {
     min-height: 44px;
-    font-size: 0.84rem;
+    font-size: 0.82rem;
+    max-width: min(72vw, 15.5rem);
   }
 
   .pillLogo {
-    width: 1.95rem;
-    height: 1.95rem;
+    width: 1.9rem;
+    height: 1.9rem;
   }
 
-  .pillLabel {
-    max-width: 9.5rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .pillBadge {
+    width: 1.85rem;
+    height: 1.85rem;
+    font-size: 0.68rem;
   }
 
   .backdrop {
@@ -469,9 +535,114 @@
     padding: 0;
   }
 
-  .modal {
+  .modal,
+  .modalHub,
+  .modalWide {
     width: 100%;
-    max-height: min(92dvh, 820px);
+    max-height: min(92dvh, 100%);
     border-radius: 16px 16px 0 0;
+  }
+
+  .header {
+    padding: 1rem 3.1rem 0.85rem 1rem;
+  }
+
+  .close {
+    top: 0.65rem;
+    right: max(0.65rem, env(safe-area-inset-right));
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .body {
+    padding: 0.85rem 0.85rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .journey {
+    font-size: 0.68rem;
+  }
+
+  .archChip {
+    padding: 0.5rem 0.6rem;
+    font-size: 0.74rem;
+  }
+
+  .sectorRow {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .platformLinks {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    min-height: 44px;
+    padding: 0.85rem 0.8rem;
+    gap: 0.6rem;
+  }
+
+  .icon {
+    width: 2.15rem;
+    height: 2.15rem;
+  }
+
+  .footnotes {
+    font-size: 0.7rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .pillLabel {
+    max-width: 7.5rem;
+  }
+
+  .sectorRow {
+    grid-template-columns: 1fr;
+  }
+
+  .cardTitle {
+    font-size: 0.84rem;
+  }
+}
+
+/* Landscape phones / short viewports */
+@media (max-width: 900px) and (max-height: 520px) {
+  .backdrop {
+    align-items: center;
+    padding: 0.5rem;
+  }
+
+  .modal,
+  .modalHub,
+  .modalWide {
+    width: min(640px, 100%);
+    max-height: min(96dvh, 100%);
+    border-radius: 12px;
+  }
+
+  .header {
+    padding: 0.7rem 3rem 0.65rem 0.9rem;
+  }
+
+  .headerSub {
+    display: none;
+  }
+
+  .body {
+    padding: 0.65rem 0.85rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill,
+  .card {
+    transition: none;
+  }
+
+  .pill:hover,
+  .pill:focus-visible,
+  .card:hover,
+  .card:focus-visible {
+    transform: none;
   }
 }
