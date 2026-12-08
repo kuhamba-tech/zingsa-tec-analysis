@@ -75,22 +75,6 @@ function qualityClass(quality: string | undefined): string {
   return styles.qualityUnavailable;
 }
 
-function nasaProxy(url: string) {
-  return `/api/nasa-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
-}
-
-function sdoProxy(url: string) {
-  return `/api/sdo-image-proxy?url=${encodeURIComponent(url)}&t=${Math.floor(Date.now() / 300_000)}`;
-}
-
-/** Prefer 512px SDO quicklooks on narrow viewports to cut image bytes. */
-function sdoUrlForViewport(url: string | undefined | null, compact: boolean): string {
-  const fallback = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg";
-  const base = url || fallback;
-  if (!compact) return base;
-  return base.replace(/latest_1024_/g, "latest_512_").replace(/latest_2048_/g, "latest_512_");
-}
-
 function MetricCard({ label, metric, digits = 1 }: { label: string; metric?: ObservatoryMetric | null; digits?: number }) {
   const quality = metric?.quality || "Unavailable";
   return (
@@ -166,7 +150,6 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
   fallbackVtec: number | null;
 }) {
   const { data, context, error, loading } = snapshot;
-  const earthEpic = context?.earth_epic ?? data?.earth_epic;
   const zimbabweVtec = context?.zimbabwe_vtec ?? data?.zimbabwe_vtec;
   const rootRef = useRef<HTMLElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -258,12 +241,6 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
     }, 7000);
     return () => window.clearTimeout(timer);
   }, [advanceSubstorm, substormPhase]);
-  const sdoLiveUrl = sdoUrlForViewport(
-    data?.sdo_frames?.find((item) => item.key === wavelengthKey)?.url
-      || data?.sdo_frames?.find((item) => item.key === "aia193")?.url,
-    isMobile,
-  );
-
   const onFullscreen = () => {
     const node = viewportRef.current;
     if (!node) return;
@@ -296,8 +273,8 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
         <div className={styles.titleBlock}>
           <h2 className={styles.title}>Live Sun–Earth Observatory</h2>
           <p className={styles.subtitle}>
-            NASA SDO and DSCOVR EPIC imagery alongside a 3D scene driven by NOAA solar-wind and IMF data.
-            Dayside magnetopause standoff uses the Shue (1998) model.
+            Interactive Sun–Earth scene driven by NOAA solar-wind and IMF observations, with NASA SDO
+            imagery inside the simulation. Dayside magnetopause standoff uses the Shue (1998) model.
           </p>
         </div>
         <div className={styles.modes} role="tablist" aria-label="Observatory modes">
@@ -331,52 +308,6 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
             Educational simulation
           </button>
         </div>
-      </div>
-
-      <div className={styles.realPair} aria-label="Real Sun and real Earth imagery">
-        <figure className={styles.realCard}>
-          <h3>Solar activity</h3>
-          <p>Actual NASA SDO imagery of the Earth-facing Sun.</p>
-          <div className={styles.realFrame}>
-            <img
-              src={sdoProxy(sdoLiveUrl)}
-              alt="NASA SDO Earth-facing solar disk"
-              loading="lazy"
-              decoding="async"
-              sizes="(max-width: 900px) 100vw, 50vw"
-            />
-          </div>
-          <figcaption className={styles.realCaption}>
-            NASA SDO · {wavelengthKey.toUpperCase()} · real solar image, not an illustration
-          </figcaption>
-        </figure>
-        <figure className={styles.realCard}>
-          <h3>NASA Earth photo</h3>
-          <p>Natural-colour image selected for a view of Southern Africa.</p>
-          <div className={styles.realFrame}>
-            {earthEpic?.url ? (
-              <img
-                src={nasaProxy(earthEpic.url)}
-                alt="NASA DSCOVR EPIC real Earth full disk"
-                loading="lazy"
-                decoding="async"
-                sizes="(max-width: 900px) 100vw, 50vw"
-              />
-            ) : (
-              <div className={styles.viewportPlaceholder} role="status">
-                Loading real Earth (DSCOVR EPIC)…
-              </div>
-            )}
-          </div>
-          <figcaption className={styles.realCaption}>
-            {earthEpic?.date
-              ? `DSCOVR EPIC · Captured ${earthEpic.date} UTC`
-              : "NASA DSCOVR EPIC · waiting for frame"}
-            {earthEpic?.centroid_lon != null
-              ? ` · centred near ${Number(earthEpic.centroid_lat).toFixed(1)}°, ${Number(earthEpic.centroid_lon).toFixed(1)}°`
-              : ""}
-          </figcaption>
-        </figure>
       </div>
 
       <div className={styles.metrics} aria-label="Live observatory metrics">
@@ -467,7 +398,7 @@ export default function LiveSunEarthObservatory({ snapshot, fallbackVtec }: {
           <div className={styles.viewportPlaceholder}>
             {requireSceneTap ? (
               <>
-                <span>3D scene is deferred on this device to keep News responsive.</span>
+                <span>3D scene deferred to save mobile bandwidth and battery.</span>
                 <button
                   type="button"
                   className={`btn ${styles.loadSceneBtn}`}

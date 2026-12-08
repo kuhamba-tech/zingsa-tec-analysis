@@ -132,6 +132,19 @@ def test_observatory_zimbabwe_vtec_uses_live_cors_mean():
     assert "CORS" in payload["zimbabwe_vtec"]["source"]
 
 
+def test_observatory_context_does_not_fetch_removed_earth_image():
+    with patch(
+        "zgiis.space_weather.sun_earth_observatory._try_latest_vtec",
+        return_value={"value": 20.0, "unit": "TECU"},
+    ):
+        from zgiis.space_weather.sun_earth_observatory import build_observatory_context
+
+        context = build_observatory_context()
+
+    assert context["earth_epic"] is None
+    assert context["zimbabwe_vtec"]["value"] == 20.0
+
+
 def test_hourly_dst_quality_matches_kyoto_publication_cadence():
     """Kyoto/NOAA Dst is hourly — a 2–3 h old hour label is still Current/Delayed."""
     now = datetime(2026, 12, 7, 21, 5, tzinfo=timezone.utc)

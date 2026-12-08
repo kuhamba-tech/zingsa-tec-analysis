@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getAlertIntelligence } from "@/lib/api";
 import type { AlertIntelligence } from "@/lib/types";
+import { startVisiblePolling } from "@/lib/visiblePolling";
 import styles from "./EarlyWarningCentre.module.css";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -39,9 +40,9 @@ export default function AlertIntelligencePanel() {
   }, []);
 
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 60_000);
-    return () => window.clearInterval(timer);
+    return startVisiblePolling(async () => {
+      await load();
+    }, 60_000);
   }, [load]);
 
   const levelColor = LEVEL_COLOR[assessment?.level ?? "low"] ?? "#38bdf8";

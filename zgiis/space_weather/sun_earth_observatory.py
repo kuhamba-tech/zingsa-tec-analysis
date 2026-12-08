@@ -289,8 +289,8 @@ def build_sun_earth_observatory(*, force_refresh: bool = False, include_context:
         "updated_utc": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "disclaimer": (
             "Distances, sizes and animation times are compressed for education. "
-            "The Sun uses real NASA SDO imagery; Earth uses real NASA DSCOVR EPIC natural-colour "
-            "photography (not an illustration). Magnetopause standoff uses the Shue (1998) "
+            "The scene uses real NOAA solar-wind and IMF observations and NASA SDO imagery. "
+            "Magnetopause standoff uses the Shue (1998) "
             "empirical model — not a full MHD simulation."
         ),
         "solar_wind": {
@@ -355,25 +355,11 @@ def _empty_vtec(now: datetime) -> dict[str, Any]:
 
 def build_observatory_context(*, force_refresh: bool = False) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    # EPIC / VTEC can stall on upstream or DB locks — bound them so wind/IMF still reach the UI.
-    epic = None
+    # VTEC can stall on DB locks; bound it so wind/IMF still reach the UI.
     vtec = _empty_vtec(now)
-
-    def _fetch_epic() -> Any:
-        from zgiis.space_weather.epic_earth import latest_epic_earth
-
-        return latest_epic_earth(prefer_africa=True, force_refresh=force_refresh)
-
-    pool = ThreadPoolExecutor(max_workers=2)
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        epic_future = pool.submit(_fetch_epic)
         vtec_future = pool.submit(_try_latest_vtec, now)
-        try:
-            epic = epic_future.result(timeout=8)
-        except FuturesTimeout:
-            log.warning("EPIC Earth frame timed out after 8s")
-        except Exception as exc:  # noqa: BLE001
-            log.warning("EPIC Earth frame unavailable: %s", exc)
         try:
             vtec = vtec_future.result(timeout=6)
         except FuturesTimeout:
@@ -384,7 +370,7 @@ def build_observatory_context(*, force_refresh: bool = False) -> dict[str, Any]:
         # Do not wait on hung upstream calls — return wind/IMF to the UI promptly.
         pool.shutdown(wait=False, cancel_futures=True)
 
-    return {"earth_epic": epic, "zimbabwe_vtec": vtec}
+    return {"earth_epic": None, "zimbabwe_vtec": vtec}
 
 
 def _try_latest_vtec(now: datetime) -> dict[str, Any]:

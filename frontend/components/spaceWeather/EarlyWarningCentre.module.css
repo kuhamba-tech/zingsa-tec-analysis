@@ -276,6 +276,8 @@
   overflow-x: auto;
   border-bottom: 1px solid var(--border, #244d73);
   margin-bottom: 1rem;
+  scroll-snap-type: x proximity;
+  scrollbar-gutter: stable;
 }
 
 .tabs button {
@@ -291,6 +293,8 @@
   font-size: 0.8rem;
   font-weight: 700;
   white-space: nowrap;
+  scroll-snap-align: start;
+  flex: 0 0 auto;
 }
 
 .tabs button:hover {
