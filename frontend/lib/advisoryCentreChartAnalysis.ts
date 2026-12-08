@@ -102,10 +102,11 @@ export function analyzeAdvisoryTrack(
     };
   }
   if (track === "geomagnetic") {
+    const gScale = assessment.tracks.geomagnetic.g_scale?.code;
     return {
       lead: `Geomagnetic storm monitoring is ${panel.level}. Observed Kp maps to the NOAA G-scale; Dst shows ring-current intensity.`,
       bullets: [
-        `Kp ${fmtObs(obs.kp, 1)} · Dst ${fmtObs(obs.dst, 0, "nT")}${panel.g_scale?.code ? ` · ${panel.g_scale.code}` : ""}.`,
+        `Kp ${fmtObs(obs.kp, 1)} · Dst ${fmtObs(obs.dst, 0, "nT")}${gScale ? ` · ${gScale}` : ""}.`,
         ...panel.evidence.slice(0, 3),
         "Zimbabwe impact: planetary storms are high-latitude wording first. Mid-latitude GNSS effects still need the Zimbabwe ionosphere track.",
       ],
