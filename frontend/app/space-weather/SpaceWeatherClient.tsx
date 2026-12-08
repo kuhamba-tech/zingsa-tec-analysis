@@ -425,9 +425,10 @@ function TimelineCard({
           </div>
           {explainOpen && (
             <ChartAnalysisBox
+              key={`${graphId}:${plot.length}:${plot[0]?.t ?? ""}:${plot.at(-1)?.t ?? ""}:${analysis.lead.slice(0, 40)}`}
               block={analysis}
               title="What does this graph mean?"
-              afterLeadTitle="Scientific interpretation"
+              afterLeadTitle="Scientific interpretation · Zimbabwe impact"
             />
           )}
         </>
