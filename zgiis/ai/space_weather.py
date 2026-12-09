@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from datetime import datetime, timedelta, timezone
+from statistics import median
 
 from zgiis.space_weather.heliospheric_monitor import build_heliospheric_monitor
 
@@ -36,6 +37,42 @@ def _samples(rows, start: datetime | None, end: datetime) -> dict[datetime, floa
     return samples
 
 
+def _monitor_samples(monitor: dict, group: str, field: str, start: datetime, end: datetime):
+    series = monitor.get(group) or {}
+    return _samples(zip(series.get("times") or [], series.get(field) or []), start, end)
+
+
+def coupling_evidence(monitor: dict, now: datetime, window_start: datetime | None = None) -> list[str]:
+    """Calculate a signed L1 coupling proxy only from coincident recent observations."""
+    start = now - timedelta(minutes=20)
+    if window_start is not None:
+        start = max(start, window_start)
+    speed = _monitor_samples(monitor, "solar_wind", "speed", start, now)
+    bz = _monitor_samples(monitor, "imf", "bz", start, now)
+    shared = [stamp for stamp in speed.keys() & bz.keys() if speed[stamp] > 0]
+    if not shared:
+        return [f"Coupling calculation unavailable: no coincident wind speed and IMF Bz from {_utc(start)} to {_utc(now)}."]
+    stamp = max(shared)
+    ey = -speed[stamp] * bz[stamp] * 1e-3
+    orientation = "southward" if bz[stamp] < 0 else "northward" if bz[stamp] > 0 else "neutral"
+    evidence = [
+        f"Calculated L1 electric-field proxy at {_utc(stamp)}: Ey ≈ −V·Bz × 10⁻³ = {ey:+.2f} mV/m "
+        f"from {speed[stamp]:.1f} km/s and {bz[stamp]:+.2f} nT ({orientation} IMF).",
+        "Southward IMF can favour dayside reconnection if sustained. This instantaneous proxy does "
+        "not establish a storm, its future intensity, or an infrastructure impact in Zimbabwe.",
+    ]
+    if bz[stamp] < 0:
+        run_start = stamp
+        for earlier in sorted((time for time in bz if time < stamp), reverse=True):
+            if bz[earlier] >= 0 or run_start - earlier > timedelta(minutes=2):
+                break
+            run_start = earlier
+        if run_start < stamp:
+            minutes = (stamp - run_start).total_seconds() / 60
+            evidence.append(f"Southward samples at the paired timestamp extend at least {minutes:.1f} min within the analysis interval, with no gap above two minutes.")
+    return evidence
+
+
 def _observation_line(series: dict, field: str, label: str, unit: str, digits: int,
                       fresh_minutes: int, now: datetime) -> str:
     samples = _samples(zip(series.get("times") or [], series.get(field) or []), None, now)
@@ -67,7 +104,7 @@ def observation_brief(now: datetime | None = None) -> list[str]:
     return [
         _observation_line(monitor.get(group) or {}, field, label, unit, digits, freshness, now)
         for group, field, label, unit, digits, freshness in OBSERVATIONS
-    ]
+    ] + coupling_evidence(monitor, now)
 
 
 def _utc(stamp: datetime) -> str:
@@ -94,21 +131,32 @@ def _series_evidence(samples: dict[datetime, float], label: str, unit: str, digi
         evidence.append(f"Largest gap including window edges: {gap.total_seconds() / 60:.0f} minutes.")
     if first == last:
         evidence.append("One reading cannot establish a trend.")
+    else:
+        first_value, last_value = samples[first], samples[last]
+        delta = last_value - first_value
+        change = f"; {delta / first_value * 100:+.1f}%" if first_value > 0 and unit != "nT" else ""
+        evidence.append(
+            f"Observed endpoint change: {delta:{number}} {unit}{change}. "
+            f"Median of available samples: {median(samples.values()):{number}} {unit}."
+        )
+        evidence.append("A change within this window does not establish an anomaly against a historical baseline.")
     return evidence
 
 
-def graph_evidence(metric: str, hours: int) -> list[str]:
+def graph_evidence(metric: str, hours: float) -> list[str]:
     group, field, label, unit, digits = GRAPH_SERIES[metric]
     monitor = build_heliospheric_monitor(include_archive=hours > 24)
     end = datetime.now(timezone.utc)
     start = end - timedelta(hours=hours)
-    series = monitor.get(group) or {}
-    samples = _samples(zip(series.get("times") or [], series.get(field) or []), start, end)
+    samples = _monitor_samples(monitor, group, field, start, end)
     cadence = 60 if metric == "dst" else 15 if hours > 24 else 1
-    return [
+    evidence = [
         f"Selected window: {_utc(start)} to {_utc(end)}.",
         *_series_evidence(samples, label, unit, digits, timedelta(minutes=cadence), start, end),
     ]
+    if metric in {"wind", "bz", "pressure"}:
+        evidence.extend(coupling_evidence(monitor, end, start))
+    return evidence
 
 
 def station_evidence(rows, station_codes: tuple[str, str], hours: int, bin_minutes: int) -> list[str]:

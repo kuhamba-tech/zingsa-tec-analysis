@@ -918,7 +918,7 @@ export default function NorthSouthTecResearchLab() {
           {!diurnalChart || !selectedStations.length ? (
             <div className="banner banner-info">Select stations with measured VTEC to plot diurnal curves.</div>
           ) : (
-            <div style={{ background: "#0a1929", borderRadius: 8, height: 320, padding: "0.4rem" }}>
+            <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, height: 320, padding: "0.4rem" }}>
               <Line data={diurnalChart.data} options={diurnalChart.options} />
             </div>
           )}
@@ -973,7 +973,7 @@ export default function NorthSouthTecResearchLab() {
               <div className="banner banner-info">No synchronized observations near {snapshotHour}:00 CAT for the selected stations.</div>
             ) : (
               <>
-                <div style={{ background: "#0a1929", borderRadius: 8, height: 300, padding: "0.4rem" }}>
+                <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, height: 300, padding: "0.4rem" }}>
                   <Scatter
                     data={{
                       datasets: [
@@ -1092,7 +1092,7 @@ export default function NorthSouthTecResearchLab() {
               </div>
             ) : (
               <>
-                <div style={{ background: "#0a1929", borderRadius: 8, height: 280, padding: "0.4rem" }}>
+                <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, height: 280, padding: "0.4rem" }}>
                   <Line
                     data={{
                       datasets: [
@@ -1169,7 +1169,7 @@ export default function NorthSouthTecResearchLab() {
               </div>
             ) : (
               <>
-                <div style={{ background: "#0a1929", borderRadius: 8, height: 260, padding: "0.4rem" }}>
+                <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, height: 260, padding: "0.4rem" }}>
                   <Line
                     data={{
                       datasets: [

@@ -218,7 +218,7 @@ export default function HeliosphericKpBars({
       {" · "}Predicted Kp: {selectedReadings.predicted ? `${selectedReadings.predicted.value!.toFixed(2)} at ${new Date(selectedReadings.predicted.time).toISOString().slice(11, 16)} UTC` : "N/A"}
       {" · "}Dst: {selectedReadings.dst ? `${selectedReadings.dst.value!.toFixed(1)} nT at ${new Date(selectedReadings.dst.time).toISOString().slice(11, 16)} UTC` : "N/A"}
     </p>}
-    <div style={{ height: 250, position: "relative" }}>
+    <div className="sw-chart-shell" style={{ height: 250, position: "relative" }}>
       <Chart
         type="bar"
         data={data}

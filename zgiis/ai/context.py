@@ -82,11 +82,29 @@ def fetch_ekf_summary(hours: float = 6.0) -> dict[str, Any] | None:
         return None
 
 
+def fetch_trend_summary(
+    *,
+    recent_window: str = "6h",
+    baseline_window: str = "72h",
+) -> dict[str, Any] | None:
+    """Deterministic multi-parameter trend pack for Scientific AI context."""
+    try:
+        from zgiis.ai.scientific_trends import build_trend_bundle
+
+        return build_trend_bundle(
+            recent_window=recent_window,
+            baseline_window=baseline_window,
+        )
+    except Exception:
+        return None
+
+
 def build_context_block(
     tec_summary: Optional[dict] = None,
     sw: Optional[dict] = None,
     ekf_summary: Optional[dict] = None,
     live_summary: Optional[dict] = None,
+    trend_summary: Optional[dict] = None,
 ) -> tuple[str, list[str], dict[str, Any]]:
     """Build system-prompt context text and a structured summary for the UI."""
     lines: list[str] = []
@@ -153,6 +171,18 @@ def build_context_block(
             f"[Live NTRIP pipeline — ingest {'on' if live_summary.get('ingest_enabled') else 'off'}, "
             f"{live_summary.get('active_streams', 0)} active streams, "
             f"storage: {live_summary.get('db_backend', 'N/A')}]"
+        )
+
+    if trend_summary and trend_summary.get("prompt_block"):
+        structured["scientific_trends"] = {
+            "recent_window": trend_summary.get("recent_window"),
+            "baseline_window": trend_summary.get("baseline_window"),
+            "unusual_or_elevated": trend_summary.get("unusual_or_elevated"),
+            "integrity": trend_summary.get("integrity"),
+        }
+        lines.append(
+            "[Deterministic scientific trends — computed locally; do not invent alternative statistics]\n"
+            + str(trend_summary.get("prompt_block"))
         )
 
     return "\n".join(lines), lines, structured

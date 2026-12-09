@@ -112,7 +112,7 @@
 
 .eventsTable {
   width: 100%;
-  min-width: 34rem;
+  min-width: min(100%, 34rem);
   border-collapse: collapse;
   color: #f8fafc;
   font-size: 0.82rem;
@@ -195,6 +195,19 @@
 .clock {
   font-weight: 750;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 768px) {
+  .eventsTable {
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
+  .eventsTable th,
+  .eventsTable td {
+    white-space: normal;
+    padding: 0.45rem 0.5rem;
+  }
 }
 
 @media (max-width: 520px) {

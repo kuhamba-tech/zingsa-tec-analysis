@@ -75,7 +75,7 @@ function Figure({
   return (
     <section className="card" style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
       <div className="metric-label">{title}</div>
-      <div style={{ background: "#0a1929", borderRadius: 8, padding: "0.45rem 0.35rem 0.15rem", height: 360 }}>
+      <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, padding: "0.45rem 0.35rem 0.15rem", height: 360 }}>
         {children}
       </div>
     </section>

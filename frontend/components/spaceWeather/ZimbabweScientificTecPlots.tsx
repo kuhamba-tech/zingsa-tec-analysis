@@ -164,7 +164,7 @@ function PlotCard({
       {empty ? (
         <div className="banner banner-info">{empty}</div>
       ) : (
-        <div style={{ background: "#0a1929", borderRadius: 8, padding: "0.55rem 0.45rem 0.25rem", height: 300 }}>
+        <div className="sw-chart-shell" style={{ background: "#0a1929", borderRadius: 8, padding: "0.55rem 0.45rem 0.25rem", height: 300 }}>
           {children}
         </div>
       )}
@@ -598,7 +598,7 @@ export default function ZimbabweScientificTecPlots({ part = "all" }: { part?: Pl
                     {season.partial ? " · Partial edge coverage" : ""}
                   </p>
                 )}
-                <div style={{ height: 260 }}>
+                <div className="sw-chart-shell" style={{ height: 260 }}>
                   {hasCurve && season ? (
                     <Line
                       data={{

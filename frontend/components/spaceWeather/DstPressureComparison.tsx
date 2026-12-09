@@ -4,7 +4,7 @@ import { useContext, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDateRange";
 import { loadLineChart } from "@/lib/loadLineChart";
-import { utcTimeAxisProps } from "@/lib/chartTimeAxis";
+import { clipDomainToSamples, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import type { PlotAreaReporter } from "@/lib/chartPlotArea";
 import { nearestReading, OBSERVATION_READOUT_TOLERANCE_MS, type AnalysisPoint } from "@/lib/stormAnalysis";
 import { solarWindPressure, windBzComparison } from "@/lib/windBzComparison";
@@ -36,8 +36,21 @@ export default function DstPressureComparison({
 }) {
   const calendar = useContext(ChartDateRangeContext);
   const [hours, setHours] = useState(48);
-  const end = Date.now();
-  const domain = analysisDomain ?? (calendar?.day ? utcDayBounds(calendar.day) : { min: end - hours * 3600_000, max: end });
+  const requestedDomain = useMemo(() => {
+    if (analysisDomain) return analysisDomain;
+    if (calendar?.day) return utcDayBounds(calendar.day);
+    const end = Date.now();
+    return { min: end - hours * 3600_000, max: end };
+  }, [analysisDomain, calendar?.day, hours]);
+  const sampleEpochs = useMemo(() => {
+    const parse = (times: string[] | undefined) =>
+      (times ?? []).map((time) => Date.parse(time)).filter((ms) => Number.isFinite(ms));
+    return [parse(data.solar_wind.times), parse(data.dst?.times)];
+  }, [data.solar_wind.times, data.dst?.times]);
+  const domain = useMemo(
+    () => clipDomainToSamples(requestedDomain, sampleEpochs) ?? requestedDomain,
+    [requestedDomain, sampleEpochs],
+  );
   const samples = useMemo(() => {
     const storedPressure = data.solar_wind.pressure ?? [];
     const pressure = storedPressure.some(value => value != null)

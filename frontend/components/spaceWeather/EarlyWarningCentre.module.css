@@ -795,9 +795,13 @@
   }
 }
 
-@media (max-width: 380px) {
+@media (max-width: 560px) {
   .stats,
   .domains {
     grid-template-columns: 1fr;
+  }
+
+  .stat {
+    min-height: 0;
   }
 }

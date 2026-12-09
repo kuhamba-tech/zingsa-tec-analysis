@@ -510,13 +510,14 @@
 @media (max-width: 768px) {
   .root {
     left: max(0.75rem, env(safe-area-inset-left));
-    bottom: calc(4.85rem + env(safe-area-inset-bottom, 0px));
+    /* Share bottom row with translator (right) — avoid stacked FAB chrome. */
+    bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
   }
 
   .pill {
     min-height: 44px;
     font-size: 0.82rem;
-    max-width: min(72vw, 15.5rem);
+    max-width: min(52vw, 12.5rem);
   }
 
   .pillLogo {
@@ -591,9 +592,30 @@
   }
 }
 
-@media (max-width: 420px) {
+@media (max-width: 560px) {
+  .pill {
+    max-width: min(46vw, 10.5rem);
+    gap: 0.35rem;
+    padding-right: 0.45rem;
+  }
+
   .pillLabel {
-    max-width: 7.5rem;
+    max-width: 5.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 420px) {
+  .pill {
+    max-width: none;
+    width: auto;
+    padding: 0.25rem 0.3rem;
+  }
+
+  .pillLabel {
+    display: none;
   }
 
   .sectorRow {

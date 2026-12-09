@@ -11,6 +11,13 @@
   --text: #ffffff;
   --text-muted: #ffffff;
   --sidebar-w: 220px;
+  /* Shell breakpoints (media queries still use px literals; keep in sync). */
+  --bp-nav: 768px;
+  --bp-phone: 560px;
+  --bp-compact: 420px;
+  --mobile-sidebar-w: min(300px, calc(100vw - 2rem));
+  --sw-chart-h: 300px;
+  --sw-chart-h-mobile: min(220px, 42vh);
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -936,6 +943,8 @@ body {
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .app-topbar-title-short { display: none; }
+  .app-topbar-title-full { display: inline; }
 
   .app-overlay {
     display: block;
@@ -950,8 +959,9 @@ body {
     top: 52px;
     left: 0;
     height: calc(100dvh - 52px);
-    width: 250px;
-    min-width: 250px;
+    width: var(--mobile-sidebar-w);
+    min-width: 0;
+    max-width: calc(100vw - 1.5rem);
     z-index: 47;
     transform: translateX(-100%);
   }
@@ -2089,8 +2099,8 @@ select option {
 }
 .home-getting-started-toggle {
   flex-shrink: 0;
-  height: 30px;
-  padding: 0 0.7rem;
+  min-height: 44px;
+  padding: 0 0.85rem;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: rgba(22, 139, 210, 0.12);
@@ -2098,6 +2108,7 @@ select option {
   font-size: 0.7rem;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
 }
 .home-getting-started-toggle:hover,
 .home-getting-started-toggle:focus-visible {
@@ -2198,14 +2209,16 @@ select option {
   display: inline-flex;
   align-items: center;
   gap: 0.15rem;
+  min-height: 44px;
   font-size: 0.78rem;
   font-weight: 700;
   color: #000;
   background: var(--accent);
   border-radius: 6px;
-  padding: 0.38rem 0.7rem;
+  padding: 0.45rem 0.85rem;
   text-decoration: none;
   transition: background 0.15s;
+  touch-action: manipulation;
 }
 .home-step-cta:hover {
   background: #1aa3f0;
@@ -3302,7 +3315,7 @@ a.home-map-layer-btn {
   max-width: 100%;
 }
 .storm-log-table {
-  min-width: 720px;
+  min-width: min(100%, 720px);
 }
 .storm-log-time {
   white-space: nowrap;
@@ -4497,7 +4510,7 @@ a.home-map-layer-btn {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.78rem;
-  min-width: 520px;
+  min-width: min(100%, 520px);
 }
 
 .live-tec-method-compare-table th,
@@ -8046,6 +8059,15 @@ a.home-map-layer-btn {
   gap: 0.6rem;
   margin-bottom: 0.5rem;
 }
+/* Shared chart viewport — height scales down on phones via --sw-chart-h-mobile. */
+.sw-chart-shell {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  height: var(--sw-chart-h);
+  max-width: 100%;
+}
+
 .sw-double-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -8081,13 +8103,13 @@ a.home-map-layer-btn {
 .kp-bar-figure svg {
   display: block;
   width: 100%;
-  min-width: 720px;
+  min-width: min(100%, 720px);
   height: auto;
 }
 
 @media (max-width: 700px) {
   .kp-bar-figure svg {
-    min-width: min(100%, 520px);
+    min-width: 0;
   }
 }
 
@@ -8126,7 +8148,8 @@ a.home-map-layer-btn {
   .page-split-charts {
     grid-template-columns: 1fr;
   }
-  .sw-triple-grid {
+  .sw-triple-grid,
+  .sw-double-grid {
     grid-template-columns: 1fr;
   }
 }
@@ -8383,14 +8406,21 @@ a.home-map-layer-btn {
   }
 
   .app-topbar {
-    gap: 0.6rem;
+    gap: 0.45rem;
     padding-left: max(0.75rem, env(safe-area-inset-left));
     padding-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  .app-hamburger-label {
+    display: none;
   }
 
   .app-topbar-title {
     font-size: 0.78rem;
   }
+
+  .app-topbar-title-full { display: none; }
+  .app-topbar-title-short { display: inline; }
 
   .metrics-auto-grid,
   .constellation-grid,
@@ -8434,13 +8464,27 @@ a.home-map-layer-btn {
     right: max(0.65rem, env(safe-area-inset-right));
     bottom: max(0.65rem, env(safe-area-inset-bottom));
   }
-}
 
-@media (max-width: 360px) {
-  .app-hamburger-label {
+  .site-translator-trigger {
+    height: 40px;
+    padding: 0 0.65rem;
+  }
+
+  .site-translator-name-wrap,
+  .site-translator-caret {
     display: none;
   }
 
+  .app-main {
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .space-weather-page.page-stack {
+    padding-bottom: 3.5rem;
+  }
+}
+
+@media (max-width: 360px) {
   .gnss-status-cities,
   .gnss-status-services,
   .gnwi-performance-summary {
@@ -8924,8 +8968,29 @@ a.home-map-layer-btn {
   }
 
   /* Keep chart canvases shorter on phones so less GPU work on first paint. */
-  .space-weather-page .sw-driver-timelines [style*="height"] {
-    max-height: 200px;
+  .space-weather-page .sw-chart-shell,
+  .space-weather-page .sw-driver-timelines .sw-chart-shell,
+  .space-weather-page .line-chart-canvas,
+  .app-main .sw-chart-shell,
+  .app-main .line-chart-canvas {
+    height: var(--sw-chart-h-mobile) !important;
+    max-height: var(--sw-chart-h-mobile);
+    min-height: 160px;
+  }
+
+  .storm-log-table,
+  .live-tec-method-compare-table,
+  .dark-table,
+  .on2-table {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .storm-log-table th,
+  .storm-log-table td,
+  .live-tec-method-compare-table th,
+  .live-tec-method-compare-table td {
+    white-space: normal;
   }
 }
 
@@ -9273,12 +9338,13 @@ a.home-map-layer-btn {
 }
 
 @media (max-width: 700px) {
+  /* Keep font denser on phones — do not re-force wide min-widths (≤768 already clears them). */
   .storm-log-table {
-    min-width: 32rem;
+    min-width: 0;
     font-size: 0.76rem;
   }
   .dark-table {
-    min-width: 28rem;
+    min-width: 0;
     font-size: 0.78rem;
   }
   .dark-table th,
@@ -9286,15 +9352,15 @@ a.home-map-layer-btn {
     padding: 0.45rem 0.5rem;
   }
   .on2-table {
-    min-width: 26rem;
+    min-width: 0;
     font-size: 0.76rem;
   }
   .live-tec-method-compare-table {
-    min-width: 24rem;
+    min-width: 0;
     font-size: 0.72rem;
   }
   .gnwi-broadcast-table {
-    min-width: 24rem;
+    min-width: 0;
     font-size: 0.74rem;
   }
 }
@@ -9307,7 +9373,7 @@ a.home-map-layer-btn {
 
 @media (max-width: 768px) {
   .app-sidebar {
-    width: min(300px, calc(100vw - 2rem));
+    width: var(--mobile-sidebar-w);
     min-width: 0;
     visibility: hidden;
     overscroll-behavior-y: contain;
@@ -9743,10 +9809,11 @@ a.home-map-layer-btn {
   .home-live-tec-below-stations { max-height: 11rem; }
   .home-tec-network-methods strong { overflow-wrap: anywhere; }
   .app-main :where(input, select, textarea) { font-size: max(16px, 1em); }
+  /* Page stack sits inside .app-main — do not double horizontal padding on phones. */
   .app-main.space-weather-page,
-  .space-weather-page {
-    padding-left: 0.75rem;
-    padding-right: 0.75rem;
+  .app-main .space-weather-page {
+    padding-left: 0;
+    padding-right: 0;
   }
   .space-weather-page .card {
     padding: 0.85rem;

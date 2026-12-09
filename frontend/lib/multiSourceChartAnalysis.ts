@@ -2,10 +2,33 @@ import type { KpDiffRow, SourceBundle } from "./multiSourceIndicesMerge";
 import { fmt, kpComparison, unionDates } from "./multiSourceIndicesMerge";
 import type { IntermagnetAnalysisResponse } from "./types";
 
+/** Expandable specialist sections for Scientific Intelligence panels. */
+export interface ChartAnalysisSections {
+  whatHappening?: string;
+  whyHappening?: string;
+  trends?: string;
+  literature?: string;
+  zimbabweImpact?: string;
+  forecast?: string;
+  recommendations?: string;
+  confidence?: string;
+}
+
+export interface ChartAnalysisReference {
+  label: string;
+  url?: string;
+  note?: string;
+}
+
 export interface ChartAnalysisBlock {
-  /** One-line plain-language summary under the chart title area */
+  /** Scientific assessment summary */
   lead: string;
+  /** Key Scientific Insights — most prominent AI surface when present */
+  insights?: string[];
   bullets: string[];
+  sections?: ChartAnalysisSections;
+  confidence?: string;
+  references?: ChartAnalysisReference[];
 }
 
 type ChartLine = { id?: string; label: string; data: (number | null)[] };

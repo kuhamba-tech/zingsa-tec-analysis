@@ -788,6 +788,17 @@ export const refreshSpaceWeather = () =>
 export const getSpaceWeatherLogStatus = () => get<SpaceWeatherLogStatus>("/space-weather/log/status");
 export const getSpaceWeatherHistory = (hours = 168, resample?: string) =>
   get<SpaceWeatherHistoryResponse>("/space-weather/history", { hours, resample });
+export const getScientificTrends = (
+  recent = "6h",
+  baseline = "72h",
+  parameters = "vtec,kp,dst,plasma_speed,s4",
+) =>
+  get<Record<string, unknown>>("/space-weather/scientific-trends", {
+    recent,
+    baseline,
+    parameters,
+    _ts: Date.now(),
+  });
 export const getSpaceWeatherCorrelations = (hours = 168, resample = "1h") =>
   get<SpaceWeatherCorrelationResponse>("/space-weather/correlations", { hours, resample });
 export const getSpaceWeatherReport = (
@@ -1883,15 +1894,30 @@ export const getUnderstandingTec = async (): Promise<UnderstandingTecPayload> =>
 };
 
 // ── Chat ──────────────────────────────────────────────────────────────────────
-export const sendChat = (messages: ChatMessage[], station?: string) =>
-  post<ChatResponse>("/chat", { messages, station });
+export const sendChat = (
+  messages: ChatMessage[],
+  station?: string,
+  mode: "public" | "operational" | "research" = "operational",
+) =>
+  post<ChatResponse>("/chat", { messages, station, mode });
+
+export const getScientificAiPolicy = () =>
+  get<import("@/lib/types").ScientificAiPolicy>("/chat/scientific-policy");
 
 export type SpaceWeatherGraph = "wind" | "bz" | "pressure" | "dst" | "xray";
 export type SpaceWeatherAnalysis =
-  | { kind: "graph"; hours: 1 | 24 | 168; metric: SpaceWeatherGraph }
+  | { kind: "graph"; hours: 0.25 | 0.5 | 1 | 3 | 6 | 12 | 24 | 72 | 168; metric: SpaceWeatherGraph }
   | { kind: "stations"; hours: 1 | 24 | 168; first: string; second: string };
 
-type SpaceWeatherAnswer = { reply: string; evidence: string[]; generated: boolean };
+type SpaceWeatherAnswer = { reply: string; evidence: string[]; generated: boolean; generated_at?: string };
+
+export type SpaceWeatherResearchTopic = SpaceWeatherGraph | "stations";
+
+export const getSpaceWeatherReferences = (topic: SpaceWeatherResearchTopic) =>
+  get<{
+    status: "verified" | "no_verified_matches" | "unavailable";
+    references: { doi: string; title: string; year: number | null; journal: string | null; authors: string[]; url: string }[];
+  }>("/chat/space-weather/references", { topic }, 15_000);
 
 export async function askSpaceWeather(question: string, analysis?: SpaceWeatherAnalysis): Promise<SpaceWeatherAnswer> {
   const path = "/chat/space-weather";

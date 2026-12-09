@@ -1,4 +1,5 @@
 import type { ChartAnalysisBlock } from "./multiSourceChartAnalysis";
+import { buildScientificBlock, seriesStats } from "./scientificIntelligence";
 import { CYCLE_25_SCALE, DST_BEAT, KP_BEAT, TEC_BEAT, WIND_BEAT, ZIMBABWE_TRANSLATION } from "./scientistBulletin";
 import type { GicTimelineBundle } from "@/components/dashboard/GicLiveTimelinePanel";
 import type { StationUptimeRow, TimelinePoint } from "./types";
@@ -213,6 +214,7 @@ export function analyzeSolarWindTimeline(points: TimelinePoint[]): ChartAnalysis
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
+  const stats = seriesStats(vals);
   const bullets: string[] = [
     WIND_BEAT,
   ];
@@ -225,10 +227,27 @@ export function analyzeSolarWindTimeline(points: TimelinePoint[]): ChartAnalysis
       `Latest ${fmt(latest.v, 0)} km/s vs window mean ${fmt(avg, 0)} km/s. Sustained high speed plus southward Bz (not shown here) drives Dst depression on the dual-axis chart.`,
     );
   }
-  return {
-    lead: "Solar-wind speed at Earth. Name a coronal-hole stream or a CME shock, then read Bz.",
+  const insights = [
+    latest
+      ? `Latest solar-wind speed ${fmt(latest.v, 0)} km/s${stats.pctChange != null ? ` (${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}% vs window start)` : ""}.`
+      : "No solar-wind speed samples in this window.",
+    peak ? `Window peak ${fmt(peak.v, 0)} km/s on ${dayKey(peak.t)}.` : "Peak speed unavailable.",
+    "Elevated speed alone does not produce a geomagnetic storm — southward IMF Bz persistence is required for efficient coupling.",
+    "Zimbabwe impact remains unconfirmed until TEC/S4/CORS performance respond.",
+  ];
+  return buildScientificBlock({
+    assessment: "Solar-wind speed at Earth. Name a coronal-hole stream or a CME shock, then read Bz.",
+    insights,
     bullets,
-  };
+    sections: {
+      whatHappening: latest ? `Latest ${fmt(latest.v, 0)} km/s on ${dayKey(latest.t)}.` : "No samples.",
+      whyHappening: WIND_BEAT,
+      zimbabweImpact: ZIMBABWE_TRANSLATION,
+      recommendations: "Pair this timeline with IMF Bz, Kp/Dst and Zimbabwe VTEC before changing operational posture.",
+      confidence: vals.length ? `${vals.length} valid samples in window.` : "No valid samples.",
+    },
+    confidence: vals.length ? `Deterministic stats from ${vals.length} samples.` : "Insufficient data.",
+  });
 }
 
 export function analyzeTecTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
@@ -251,10 +270,28 @@ export function analyzeTecTimeline(points: TimelinePoint[]): ChartAnalysisBlock 
       `Latest ${fmt(latest.v, 2)} TECU (${delta >= 0 ? "+" : ""}${fmt(delta, 2)} vs window mean) on ${dayKey(latest.t)}.`,
     );
   }
-  return {
-    lead: "Zimbabwe network VTEC. Write the UTC time, then say whether the change matches a flare, a later storm, or the ordinary daytime curve.",
+  const insights = [
+    latest && avg != null
+      ? `Latest Zimbabwe network VTEC ${fmt(latest.v, 2)} TECU (${latest.v - avg >= 0 ? "+" : ""}${fmt(latest.v - avg, 2)} vs window mean ${fmt(avg, 2)} TECU).`
+      : "Insufficient VTEC samples for a quantitative window summary.",
+    peak ? `Window peak ${fmt(peak.v, 2)} TECU on ${dayKey(peak.t)}.` : "Peak VTEC unavailable.",
+    "Do not label elevated absolute TEC as a storm without a local quiet-day baseline and supporting geomagnetic drivers.",
+    "Distinguish ordinary daytime EUV rise from flare-time dayside response and later storm-time electrodynamics.",
+  ];
+  return buildScientificBlock({
+    assessment:
+      "Zimbabwe network VTEC. Write the UTC time, then say whether the change matches a flare, a later storm, or the ordinary daytime curve.",
+    insights,
     bullets,
-  };
+    sections: {
+      whatHappening: latest ? `Latest ${fmt(latest.v, 2)} TECU on ${dayKey(latest.t)}.` : "No samples.",
+      whyHappening: TEC_BEAT,
+      zimbabweImpact: ZIMBABWE_TRANSLATION,
+      recommendations: "Compare with Kp/Dst/Bz timing and station-level ROTI/S4 before advising GNSS users.",
+      confidence: vals.length ? `${vals.length} valid VTEC samples.` : "No valid samples.",
+    },
+    confidence: vals.length ? `Deterministic stats from ${vals.length} samples.` : "Insufficient data.",
+  });
 }
 
 export function analyzeS4Timeline(points: TimelinePoint[]): ChartAnalysisBlock {

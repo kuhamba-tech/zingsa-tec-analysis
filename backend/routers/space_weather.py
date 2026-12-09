@@ -783,6 +783,33 @@ def logging_status(_=Depends(require_api_key)):
     return SpaceWeatherLogStatus(**s)
 
 
+@router.get("/scientific-trends")
+def scientific_trends(
+    recent: str = Query("6h", description="Recent window key, e.g. 6h, 24h"),
+    baseline: str = Query("72h", description="Baseline window key, e.g. 72h, 7d"),
+    parameters: str = Query(
+        "vtec,kp,dst,plasma_speed,s4",
+        description="Comma-separated parameters",
+    ),
+    _=Depends(require_api_key),
+):
+    """Deterministic recent-vs-baseline trend pack for Scientific AI tools."""
+    from zgiis.ai.scientific_trends import build_trend_bundle
+    from zgiis.ai.trend_analysis import WINDOW_HOURS
+
+    params = [p.strip() for p in parameters.split(",") if p.strip()]
+    if recent not in WINDOW_HOURS or baseline not in WINDOW_HOURS:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Unknown window key", "supported_windows": sorted(WINDOW_HOURS.keys())},
+        )
+    return build_trend_bundle(
+        recent_window=recent,
+        baseline_window=baseline,
+        parameters=params or None,
+    )
+
+
 @router.get("/history", response_model=SpaceWeatherHistoryResponse)
 def history(
     hours: float = 24.0,

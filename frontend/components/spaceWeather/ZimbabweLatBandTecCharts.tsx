@@ -165,7 +165,7 @@ function BandChart({
           </span>
         )}
       </div>
-      <div style={{ height: 300 }}>
+      <div className="sw-chart-shell" style={{ height: 300 }}>
         {hasData ? (
           <Line aria-label={title} data={{ datasets: bandDatasets(series!) }} options={chartOptions(title)} />
         ) : (

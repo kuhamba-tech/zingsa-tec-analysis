@@ -14,6 +14,7 @@ import {
   ONE_H_MS,
   SIX_H_MS,
   alignTimeDomain,
+  clipDomainToSamples,
   parseTimelineEpoch,
   utcTimeAxisProps,
 } from "@/lib/chartTimeAxis";
@@ -461,11 +462,34 @@ export default function CauseEffectTimelineStack({
     });
   }, [timelines]);
 
-  const timeDomain = useMemo(() => {
+  const requestedTimeDomain = useMemo(() => {
     if (calendar?.day) return utcDayBounds(calendar.day);
     if (!now) return null;
     return alignTimeDomain(now - rangeHours * ONE_H_MS, now, rangeHours <= 8 ? ONE_H_MS : SIX_H_MS);
   }, [now, rangeHours, calendar?.day]);
+
+  // Clip the shared UTC window to hours that actually have samples so empty
+  // leading/trailing pads do not look like missing observations.
+  const timeDomain = useMemo(() => {
+    if (calendar?.day) return requestedTimeDomain;
+    return clipDomainToSamples(requestedTimeDomain, [
+      xrayPanel?.epochs,
+      windPanel?.epochs,
+      imfPanel?.epochs,
+      kpPanelRaw?.epochs,
+      dstPanelRaw?.epochs,
+      gnssPanel?.epochs,
+    ]);
+  }, [
+    calendar?.day,
+    requestedTimeDomain,
+    xrayPanel,
+    windPanel,
+    imfPanel,
+    kpPanelRaw,
+    dstPanelRaw,
+    gnssPanel,
+  ]);
 
   // Clip Kp/Dst/VTEC/GNSS to the same live UTC window as solar wind / IMF.
   // If the window empties a panel (stale cache), fall back to unclipped series.

@@ -88,11 +88,14 @@ export function startOfUtcDay(ms: number): number {
   return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
 }
 
+/** Max blank lead/trail allowed before we stop padding to the UTC day edge. */
+const MAX_DAY_PAD_MS = 2 * ONE_H_MS;
+
 /**
  * Floor/ceil a live window so HH:mm labels appear.
- * For ≥6h major steps (24h / 3-day charts): leftmost tick is always **00:00 UTC**
- * of the day containing `minMs` — same as Live NOAA Kp Timeline (not 12:50 / 12:00).
- * Short 6h windows snap to whole-hour boundaries instead.
+ * Prefer UTC-day edges for readable midnight labels, but do **not** invent a
+ * multi-hour empty lead/trail when samples start mid-day — that reads as
+ * “missing data”. Short 6h windows snap to whole hours only.
  */
 export function alignTimeDomain(
   minMs: number,
@@ -106,18 +109,64 @@ export function alignTimeDomain(
   const hi = Math.max(minMs, maxMs);
 
   if (majorMs >= SIX_H_MS) {
-    const min = startOfUtcDay(lo);
-    let max = startOfUtcDay(hi);
-    if (hi > max) max += 24 * ONE_H_MS; // next 00:00 UTC after hi
-    if (max <= min) max = min + 24 * ONE_H_MS;
+    const dayStart = startOfUtcDay(lo);
+    const dayEnd = startOfUtcDay(hi) + (hi > startOfUtcDay(hi) ? 24 * ONE_H_MS : 0);
+    const min =
+      lo - dayStart <= MAX_DAY_PAD_MS
+        ? dayStart
+        : Math.floor(lo / majorMs) * majorMs;
+    let max =
+      dayEnd - hi <= MAX_DAY_PAD_MS
+        ? Math.max(dayEnd, min + majorMs)
+        : Math.ceil(hi / majorMs) * majorMs;
+    if (max <= min) max = min + majorMs;
     return { min, max };
   }
 
-  // 6h (hourly) windows: whole hours only — never :50 mid-hour starts.
+  // Hourly windows: whole hours only — never :50 mid-hour starts.
   return {
     min: Math.floor(lo / majorMs) * majorMs,
     max: Math.ceil(hi / majorMs) * majorMs || minMs + majorMs,
   };
+}
+
+/**
+ * Domain from measured sample times only (hour snap). Prefer this for
+ * heliospheric / IMF panels so empty midnight padding does not look like a gap.
+ */
+export function sharedSampleTimeDomain(
+  epochLists: Array<Array<number | null | undefined> | null | undefined>,
+  snapMs: number = ONE_H_MS,
+): { min: number; max: number } | null {
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+  for (const epochs of epochLists) {
+    if (!epochs) continue;
+    for (const ms of epochs) {
+      if (ms == null || !Number.isFinite(ms)) continue;
+      if (ms < min) min = ms;
+      if (ms > max) max = ms;
+    }
+  }
+  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  if (max <= min) {
+    return alignTimeDomain(min - ONE_H_MS, max + ONE_H_MS, snapMs);
+  }
+  return alignTimeDomain(min, max, snapMs);
+}
+
+/** Intersect a requested window with the span that actually has samples. */
+export function clipDomainToSamples(
+  requested: { min: number; max: number } | null,
+  epochLists: Array<Array<number | null | undefined> | null | undefined>,
+): { min: number; max: number } | null {
+  const samples = sharedSampleTimeDomain(epochLists, ONE_H_MS);
+  if (!requested) return samples;
+  if (!samples) return requested;
+  const min = Math.max(requested.min, samples.min);
+  const max = Math.min(requested.max, samples.max);
+  if (!(max > min)) return samples;
+  return { min, max };
 }
 
 /**
@@ -191,11 +240,12 @@ export function sharedTimeDomain(epochLists: number[][]): { min: number; max: nu
     }
   }
   if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
-  // Single sample (or identical timestamps) — still provide a UTC day axis so
+  // Single sample (or identical timestamps) — still provide a UTC axis so
   // Live Metric Timelines do not show "feed unavailable".
   if (max <= min) {
     return alignTimeDomain(min - ONE_H_MS, max + ONE_H_MS, SIX_H_MS);
   }
+  // Align to sample span; avoid multi-hour blank pads that look like missing data.
   return alignTimeDomain(min, max, SIX_H_MS);
 }
 

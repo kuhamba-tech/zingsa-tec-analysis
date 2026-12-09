@@ -1,23 +1,39 @@
 """Scientific Knowledge Assistant answers grounded in Drive passages + optional live context."""
 from __future__ import annotations
 
-import json
-import os
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
+from zgiis.ai.openai_client import openai_api_key, openai_max_output_tokens, responses_complete
+from zgiis.ai.scientific_policy import build_scientific_instructions, normalise_mode
+from zgiis.scientific_rag.literature_discovery import discover_literature
 from zgiis.scientific_rag.retrieve import format_evidence_block, retrieve_evidence
 
-SYSTEM = """You are the ZINGSA Scientific Knowledge Assistant.
-Rules:
-- Use ONLY the retrieved publication passages and the supplied ZINGSA observation context.
-- Never invent papers, authors, DOIs, page numbers or measurements.
-- Distinguish published findings from ZINGSA observations.
-- Label hypotheses clearly. Do not claim causation from correlation alone.
-- If evidence is insufficient, say so.
-- Cite sources as [1], [2] matching the evidence list.
-"""
+
+def _format_discovery_block(discovery: dict[str, Any]) -> str:
+    lines: list[str] = [
+        "External scholarly discovery hits (verify before citing; metadata only — not full-text review):"
+    ]
+    providers = discovery.get("providers") or {}
+    for name in ("openalex", "nasa_ads"):
+        block = providers.get(name) or {}
+        if not block.get("available"):
+            lines.append(f"- {name}: unavailable ({block.get('reason', 'n/a')})")
+            continue
+        hits = block.get("hits") or []
+        if not hits:
+            lines.append(f"- {name}: available but no hits")
+            continue
+        for i, hit in enumerate(hits[:5], start=1):
+            authors = ", ".join((hit.get("authors") or [])[:3])
+            year = hit.get("year") or "n.d."
+            doi = hit.get("doi")
+            doi_bit = f" DOI {doi}" if doi else ""
+            lines.append(
+                f"- [{name}:{i}] {authors} ({year}). {hit.get('title')}. "
+                f"{hit.get('journal') or 'Journal n/a'}.{doi_bit}"
+            )
+    lines.append(str(discovery.get("guidance") or ""))
+    return "\n".join(lines)
 
 
 def answer_scientific_question(
@@ -25,78 +41,88 @@ def answer_scientific_question(
     *,
     include_live_context: bool = True,
     live_context: str | None = None,
+    mode: str | None = "research",
+    include_external_discovery: bool = True,
 ) -> dict[str, Any]:
     evidence = retrieve_evidence(question, top_k=6)
     evidence_block = format_evidence_block(evidence)
-    mode = "literature+observations" if include_live_context and live_context else "literature-only"
+    audience_mode = normalise_mode(mode)
+    answer_mode = "literature+observations" if include_live_context and live_context else "literature-only"
 
-    key = (os.environ.get("OPENAI_API_KEY") or "").strip()
-    if not key:
+    discovery = None
+    discovery_block = ""
+    if include_external_discovery and len(evidence) < 3:
+        try:
+            discovery = discover_literature(question, limit=5)
+            discovery_block = _format_discovery_block(discovery)
+        except Exception:
+            discovery = {
+                "available": False,
+                "reason": "discovery_failed",
+            }
+
+    combined_evidence = evidence_block
+    if discovery_block:
+        combined_evidence = (
+            f"{evidence_block}\n\n{discovery_block}" if evidence_block else discovery_block
+        )
+
+    if not openai_api_key():
         return {
-            "mode": mode,
+            "mode": answer_mode,
+            "audience_mode": audience_mode,
             "answer": (
                 "OPENAI_API_KEY is not configured, so a generated synthesis is unavailable. "
                 "Retrieved evidence passages are listed below for manual scientific review."
             ),
             "evidence": evidence,
             "evidence_block": evidence_block,
+            "literature_discovery": discovery,
         }
-    if not evidence:
+    if not evidence and not discovery_block:
         return {
-            "mode": mode,
+            "mode": answer_mode,
+            "audience_mode": audience_mode,
             "answer": (
-                "No indexed scientific passages were retrieved. "
-                "Synchronise the Google Drive library before asking literature questions. "
+                "No indexed scientific passages were retrieved and external discovery returned no usable hits. "
+                "Synchronise the Google Drive library and/or configure ADS/OpenAlex access before literature questions. "
                 "ZINGSA live measurements were not substituted with literature values."
             ),
             "evidence": [],
             "evidence_block": evidence_block,
+            "literature_discovery": discovery,
         }
 
     user = (
         f"Question: {question}\n\n"
-        f"Answer mode: {mode}\n\n"
-        f"Retrieved evidence:\n{evidence_block}\n\n"
+        f"Answer mode: {answer_mode}\n\n"
+        f"Retrieved evidence:\n{combined_evidence}\n\n"
     )
     if include_live_context and live_context:
         user += f"ZINGSA observation context (authoritative for numbers):\n{live_context}\n\n"
-    user += "Write a concise scientific answer with citations [n]."
-
-    model = os.environ.get("OPENAI_MODEL", "gpt-5.4")
-    max_tokens = int(os.environ.get("OPENAI_MAX_OUTPUT_TOKENS", "1200"))
-    body = json.dumps(
-        {
-            "model": model,
-            "instructions": SYSTEM,
-            "input": [{"role": "user", "content": user}],
-            "max_output_tokens": max_tokens,
-            "store": False,
-        }
-    ).encode("utf-8")
-    request = Request(
-        "https://api.openai.com/v1/responses",
-        data=body,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        method="POST",
+    user += (
+        "Write a concise scientific answer. Lead with Key Scientific Insights, "
+        "then use the mandatory section framework where evidence supports it. "
+        "Cite Drive passages with [n]. Treat external discovery hits as candidate references only "
+        "after stating they were not full-text reviewed unless an abstract/full text was supplied."
     )
-    try:
-        with urlopen(request, timeout=90) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")[:400]
-        raise RuntimeError(f"OpenAI request failed ({exc.code}): {detail}") from exc
 
-    text_parts = [
-        part.get("text", "")
-        for item in payload.get("output", [])
-        if item.get("type") == "message"
-        for part in item.get("content", [])
-        if part.get("type") == "output_text"
-    ]
-    answer = "".join(text_parts).strip() or "No assistant text returned."
+    answer = responses_complete(
+        instructions=build_scientific_instructions(
+            audience_mode,
+            context_text=live_context if include_live_context else "",
+            evidence_text=combined_evidence,
+        ),
+        input_messages=[{"role": "user", "content": user}],
+        max_output_tokens=openai_max_output_tokens(1200),
+        timeout=90,
+    ) or "No assistant text returned."
+
     return {
-        "mode": mode,
+        "mode": answer_mode,
+        "audience_mode": audience_mode,
         "answer": answer,
         "evidence": evidence,
         "evidence_block": evidence_block,
+        "literature_discovery": discovery,
     }

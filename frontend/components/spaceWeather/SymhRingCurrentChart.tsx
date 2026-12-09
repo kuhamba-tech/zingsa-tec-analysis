@@ -79,7 +79,7 @@ export default function SymhRingCurrentChart({ dst, labels, times, epochMs }: Pr
         </div>
       )}
       {measured.length > 0 && (
-        <div style={{ height: 220, position: "relative" }}>
+        <div className="sw-chart-shell" style={{ height: 220, position: "relative" }}>
           <Line
             data={{
               datasets: [{

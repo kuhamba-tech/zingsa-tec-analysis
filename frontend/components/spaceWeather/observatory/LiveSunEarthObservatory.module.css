@@ -540,8 +540,9 @@
   }
 
   .waveBtn {
-    min-height: 36px;
-    padding: 0.35rem 0.5rem;
+    min-height: 44px;
+    padding: 0.4rem 0.55rem;
+    touch-action: manipulation;
   }
 
   .controls {
@@ -562,13 +563,15 @@
   }
 }
 
+@media (max-width: 560px) {
+  .metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 380px) {
   .modeBtn {
     flex: 1 1 100%;
-  }
-
-  .metrics {
-    grid-template-columns: 1fr;
   }
 
   .controls {

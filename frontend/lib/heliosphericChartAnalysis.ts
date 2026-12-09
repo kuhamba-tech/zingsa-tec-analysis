@@ -1,4 +1,10 @@
 import type { ChartAnalysisBlock } from "./multiSourceChartAnalysis";
+import {
+  buildScientificBlock,
+  seriesStats,
+  solarWindDynamicPressureNpa,
+  solarWindEyMvm,
+} from "./scientificIntelligence";
 import type { HeliosphericMonitorResponse } from "./types";
 import {
   CYCLE_25_SCALE,
@@ -178,14 +184,53 @@ export function analyzeImfPanel(data: HeliosphericMonitorResponse | null): Chart
     : ` ${peakKp != null ? `The maximum displayed observed Kp is ${peakKp.toFixed(1)}, below the G1 threshold of 5.` : "Observed Kp is unavailable; a G level cannot be assigned."} Neither a single Bz sample nor solar-wind speed alone predicts a storm level.`;
 
 
-  return {
-    lead: "This graph shows the interplanetary magnetic field just upstream of Earth, at Sun–Earth L1. White is the total strength Bt, blue is the east–west component By, and red is Bz, north positive and south negative. Its importance is coupling: a sustained southward Bz lets the solar wind drive a geomagnetic storm. The trace is read with the solar-wind speed. It is not a Kp or G-scale rating.",
+  const ey =
+    latestSpeed != null && Number.isFinite(latest.bz)
+      ? solarWindEyMvm(latestSpeed, latest.bz)
+      : null;
+  const insights = [
+    `Latest Bz ${latest.bz.toFixed(1)} nT at L1${latest.bt != null ? ` with Bt ${latest.bt.toFixed(1)} nT` : ""}${
+      latest.bz <= -5
+        ? " — southward orientation favours dayside reconnection while it persists."
+        : " — not in a sustained southward coupling regime (≤ −5 nT)."
+    }`,
+    longest.length
+      ? `Longest Bz ≤ −5 nT interval in this window: ${utcStamp(longest[0].time)} → ${utcStamp(longest[longest.length - 1].time)} (most southward ${Math.min(...longest.map((p) => p.bz)).toFixed(1)} nT).`
+      : "No sustained Bz ≤ −5 nT interval is resolved in this RTSW window.",
+    ey != null
+      ? `Estimated dawn–dusk electric field Ey ≈ ${ey.toFixed(2)} mV/m (−V×Bz×10⁻³); instantaneous Ey alone does not set storm intensity.`
+      : "Ey cannot be estimated without paired speed and Bz samples.",
+    storm
+      ? "Kp or Dst already show geomagnetic disturbance in the paired traces — confirm Zimbabwe TEC/S4 before claiming local GNSS impact."
+      : "Paired Kp/Dst have not reached G1 / −50 nT storm thresholds in this window; elevated wind or a single Bz sample is not a storm.",
+  ];
+
+  return buildScientificBlock({
+    assessment:
+      "Interplanetary magnetic field at Sun–Earth L1 (Bt white, By blue, Bz red; north positive). Coupling efficiency depends on Bz persistence with solar-wind speed — this is not a Kp or NOAA G-scale rating.",
+    insights,
     bullets: [
       `${field}${windowSpeed}`,
       `${interval.trim()} ${indices}${verdict}`.trim(),
-      "Southward Bz can favour coupling, but the field strength, how long it holds, the solar-wind speed, and the conditions already in the magnetosphere also matter. A sustained interval near −15 nT, with wind above about 500 km/s and high density, is the strong-storm coupling seen in CME magnetic clouds this cycle.",
+      "Southward Bz can favour coupling, but field strength, duration, solar-wind speed and magnetospheric preconditioning also matter.",
     ],
-  };
+    sections: {
+      whatHappening: `${field}${windowSpeed}`,
+      whyHappening:
+        "Dayside magnetic reconnection opens when IMF Bz is southward, allowing solar-wind energy into the magnetosphere. Sustained intervals matter more than brief spikes.",
+      trends: interval.trim() || "No sustained southward run detected in the displayed RTSW samples.",
+      zimbabweImpact:
+        "Possible low-latitude electrodynamic effects (PPEF / disturbance dynamo) only if coupling persists and geomagnetic indices respond. Verify against Zimbabwe CORS VTEC, ROTI and S4 — do not infer GNSS degradation from Bz alone.",
+      forecast:
+        "If southward Bz persists with elevated speed, geomagnetic activity can intensify. A return to northward Bz generally reduces dayside reconnection efficiency.",
+      recommendations:
+        "Monitor Bz duration, solar-wind speed/density, SYM-H/Dst, Kp, and Zimbabwe TEC/S4 together. Escalate advisories only when local measurements and operational thresholds justify it.",
+      confidence: points.length
+        ? `Based on ${points.length} RTSW Bz samples in the displayed window. Competing drivers and data gaps remain possible.`
+        : "Insufficient IMF samples.",
+    },
+    confidence: `Moderate for coupling discussion; local infrastructure impacts require Zimbabwe observations (${points.length} Bz samples).`,
+  });
 }
 
 /** Optional NOAA/SolarHam brief used to name flares, Earth-facing regions and ejections. */
@@ -423,10 +468,43 @@ export function analyzeSolarWindPanel(
     bz,
   });
 
-  return {
-    lead: "This graph shows the solar wind at Sun–Earth L1. Yellow is speed, blue is density, and orange is proton temperature. The dashed line at 500 km/s marks a fast stream. The driver is named from measured C-, M- and X-class flares, Earth-facing regions, eruption probability and CME status — together with this RTSW plasma.",
+  const stats = seriesStats(samples.map((s) => s.speed));
+  const pdyn =
+    latest.density != null
+      ? solarWindDynamicPressureNpa(latest.density, latest.speed)
+      : null;
+  const insights = [
+    `Latest solar-wind speed ${Math.round(latest.speed)} km/s${
+      stats.pctChange != null ? ` (${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}% vs start of window)` : ""
+    }${crossedFast ? " — at or above the 500 km/s fast-stream line at some point in this plot." : " — remained below the 500 km/s fast-stream line."}`,
+    pdyn != null
+      ? `Proton-only dynamic pressure Pdyn ≈ ${pdyn.toFixed(2)} nPa (1.6726×10⁻⁶ n V²).`
+      : "Dynamic pressure not computed (density missing at the latest sample).",
+    bz != null
+      ? `Paired Bz ${bz.toFixed(1)} nT — elevated speed without southward Bz does not by itself produce a geomagnetic storm.`
+      : "Paired Bz unavailable at the latest wind sample.",
+    "Solar driver naming uses measured flare/CME/coronal-hole catalogue context when present — not speed alone.",
+  ];
+
+  return buildScientificBlock({
+    assessment:
+      "Solar wind at Sun–Earth L1 (speed yellow, density blue, proton temperature orange; 500 km/s marks a fast stream). Read with IMF Bz and the flare/CME catalogue — speed alone is not a storm forecast.",
+    insights,
     bullets: [now, range, plasma, solarActivity, driver].filter(Boolean),
-  };
+    sections: {
+      whatHappening: now,
+      whyHappening: driver,
+      trends: `${range} ${plasma}`.trim(),
+      zimbabweImpact:
+        "High-speed streams or CME sheaths can later disturb the low-latitude ionosphere. Confirm any Zimbabwe impact with CORS VTEC/ROTI/S4 and GNSS performance — do not treat L1 speed as a local outage.",
+      forecast:
+        "Outlook depends on whether elevated speed coincides with sustained southward IMF and whether an Earth-directed CME is independently confirmed.",
+      recommendations:
+        "Keep joint watch on speed, density, Bz, Kp/Dst and Zimbabwe TEC/S4. Do not escalate national products on wind speed alone.",
+      confidence: `Deterministic RTSW window (${samples.length} speed samples). Catalogue fields may be incomplete.`,
+    },
+    confidence: `Quantitative wind metrics from ${samples.length} samples; storm attribution still needs Bz + indices + local TEC.`,
+  });
 }
 
 export function analyzeKpForecastPanel(data: HeliosphericMonitorResponse | null): ChartAnalysisBlock {

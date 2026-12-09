@@ -9,7 +9,8 @@ const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnaly
 
 function analysisRevision(block: ChartAnalysisBlock, revision?: string | number): string {
   if (revision != null && revision !== "") return String(revision);
-  return `${block.lead}\n${block.bullets.join("\n")}`;
+  const insights = (block.insights ?? []).join("\n");
+  return `${block.lead}\n${insights}\n${block.bullets.join("\n")}`;
 }
 
 export default function AnalysisExplainPanel({
@@ -18,7 +19,7 @@ export default function AnalysisExplainPanel({
   children,
   enabled = true,
   revision,
-  afterLeadTitle = "Scientific interpretation · Zimbabwe impact",
+  afterLeadTitle = "Supporting detail · Zimbabwe impact",
 }: {
   analysis: ChartAnalysisBlock;
   label: string;

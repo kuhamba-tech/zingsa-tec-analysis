@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock
+from unittest.mock import patch
 
 import pandas as pd
 
@@ -12,6 +13,42 @@ from zgiis.ai.context import (
     fetch_tec_summary,
     trim_messages,
 )
+from zgiis.ai.scientific_policy import (
+    build_scientific_instructions,
+    scientific_policy_metadata,
+)
+from zgiis.ai.assistant import chat
+
+
+def test_chat_provider_failure_degrades_when_router_handles_runtime_error():
+    with patch("zgiis.ai.assistant.openai_api_key", return_value="key"), patch(
+        "zgiis.ai.assistant.responses_complete",
+        side_effect=RuntimeError("OpenAI request failed (429)"),
+    ):
+        try:
+            chat([{"role": "user", "content": "status"}])
+        except RuntimeError as exc:
+            assert "429" in str(exc)
+        else:
+            raise AssertionError("Expected provider runtime error")
+
+
+def test_scientific_policy_is_versioned_and_uses_one_framework():
+    policy = scientific_policy_metadata()
+    assert policy["version"]
+    assert len(policy["reasoning_framework"]) == 10
+    assert "scientific_knowledge_rag" in policy["audit"]["centralized_surfaces"]
+
+
+def test_scientific_policy_modes_preserve_integrity_rules():
+    operational = build_scientific_instructions("operational", context_text="[Kp 5]")
+    research = build_scientific_instructions("research", evidence_text="[1] Example study")
+
+    assert "Never fabricate" in operational
+    assert "Audience mode: Operational" in operational
+    assert "[Kp 5]" in operational
+    assert "Audience mode: Research" in research
+    assert "[1] Example study" in research
 
 
 def test_trim_messages_keeps_tail():

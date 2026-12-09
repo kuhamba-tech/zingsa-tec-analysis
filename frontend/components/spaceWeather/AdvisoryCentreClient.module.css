@@ -273,4 +273,16 @@
   .levelCard {
     padding: 0.9rem 0.85rem;
   }
+
+  .sectorGrid {
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .card,
+  .levelCard {
+    padding: 0.75rem 0.7rem;
+  }
 }

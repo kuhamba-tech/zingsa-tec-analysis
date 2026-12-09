@@ -1,7 +1,7 @@
 "use client";
-import { useState } from "react";
-import { sendChat } from "@/lib/api";
-import type { ChatContextSummary, ChatMessage } from "@/lib/types";
+import { useEffect, useState } from "react";
+import { getScientificAiPolicy, sendChat } from "@/lib/api";
+import type { ChatContextSummary, ChatMessage, ScientificAiPolicy } from "@/lib/types";
 
 const SUGGESTIONS = [
   "What is the current ionospheric condition over Zimbabwe?",
@@ -52,6 +52,12 @@ export default function AiAssistantPage() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [lastContext, setLastContext] = useState<ChatContextSummary | null>(null);
+  const [mode, setMode] = useState<"public" | "operational" | "research">("operational");
+  const [policy, setPolicy] = useState<ScientificAiPolicy | null>(null);
+
+  useEffect(() => {
+    void getScientificAiPolicy().then(setPolicy).catch(() => setPolicy(null));
+  }, []);
 
   async function send(text: string) {
     if (!text.trim()) return;
@@ -61,7 +67,7 @@ export default function AiAssistantPage() {
     setInput("");
     setLoading(true);
     try {
-      const res = await sendChat(next);
+      const res = await sendChat(next, undefined, mode);
       setLastContext(res.context ?? null);
       setMessages([...next, { role: "assistant", content: res.reply }]);
     } catch (e) {
@@ -88,9 +94,48 @@ export default function AiAssistantPage() {
       <div>
         <h1 className="page-title">🤖 AI Assistant</h1>
         <p className="page-subtitle">
-          Ask questions about TEC, space weather, and ionospheric science. Live ZGIIS data is injected into each reply.
+          Ask questions using one versioned scientific policy. Live observations remain distinct
+          from calculations, interpretations and model predictions.
         </p>
       </div>
+
+      <section className="card" aria-label="Scientific AI mode and framework">
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+          <div>
+            <div className="metric-label">ZINGSA Scientific AI policy</div>
+            <p style={{ margin: "0.3rem 0 0", color: "var(--text-muted)", fontSize: "0.82rem" }}>
+              {policy
+                ? `Version ${policy.version} · ${policy.audit.centralized_surfaces.length} AI surfaces centralized`
+                : "Loading policy metadata…"}
+            </p>
+          </div>
+          <div role="group" aria-label="Scientific answer mode" style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+            {(["public", "operational", "research"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`btn ${mode === value ? "btn-primary" : ""}`}
+                aria-pressed={mode === value}
+                onClick={() => setMode(value)}
+              >
+                {value[0].toUpperCase() + value.slice(1)}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p style={{ margin: "0.75rem 0 0", fontSize: "0.82rem", lineHeight: 1.5 }}>
+          {policy?.modes[mode]?.instruction
+            ?? "The selected mode changes depth while preserving one evidence and integrity policy."}
+        </p>
+        {policy && (
+          <details style={{ marginTop: "0.65rem" }}>
+            <summary style={{ cursor: "pointer", fontWeight: 700 }}>Scientific reasoning framework</summary>
+            <ol style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))", gap: "0.35rem 1.4rem", margin: "0.65rem 0 0 1.2rem", fontSize: "0.8rem" }}>
+              {policy.reasoning_framework.map((step) => <li key={step}>{step}</li>)}
+            </ol>
+          </details>
+        )}
+      </section>
 
       <ContextPanel context={lastContext} />
 

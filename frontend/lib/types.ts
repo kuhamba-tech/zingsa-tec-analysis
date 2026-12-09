@@ -1929,6 +1929,20 @@ export interface ChatResponse {
   reply: string;
   context_injected: boolean;
   context?: ChatContextSummary | null;
+  mode: "public" | "operational" | "research";
+  policy_version?: string | null;
+}
+
+export interface ScientificAiPolicy {
+  version: string;
+  default_mode: "public" | "operational" | "research";
+  modes: Record<string, { label: string; instruction: string }>;
+  reasoning_framework: string[];
+  audit: {
+    centralized_surfaces: string[];
+    preserved_deterministic_surfaces: string[];
+    external_integrations: Record<string, string>;
+  };
 }
 
 // ── VTEC Theory ───────────────────────────────────────────────────────────────

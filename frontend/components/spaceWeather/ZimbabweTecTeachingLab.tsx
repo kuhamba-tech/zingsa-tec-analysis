@@ -1027,7 +1027,7 @@ function CalibratedVtecFanChart({ fan }: { fan: CalibratedFan }) {
       <div style={{ fontSize: "0.72rem", color: "#ffffff" }}>
         Loaded {fan.loadedRows.toLocaleString()} rows – valid VTEC: {fan.validVtec.toLocaleString()} | SVs: {fan.svCount}
       </div>
-      <div style={{ background: "#0b1220", borderRadius: 8, padding: "0.55rem 0.45rem 0.25rem", height: 360 }}>
+      <div className="sw-chart-shell" style={{ background: "#0b1220", borderRadius: 8, padding: "0.55rem 0.45rem 0.25rem", height: 360 }}>
         <Line
           data={{ datasets }}
           options={{

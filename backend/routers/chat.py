@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -17,7 +18,7 @@ log = logging.getLogger(__name__)
 
 class GraphAnalysis(BaseModel):
     kind: Literal["graph"]
-    hours: Literal[1, 24, 168]
+    hours: Literal[0.25, 0.5, 1, 3, 6, 12, 24, 72, 168]
     metric: Literal["wind", "bz", "pressure", "dst", "xray"]
 
 
@@ -37,6 +38,7 @@ class SpaceWeatherAnswer(BaseModel):
     reply: str
     evidence: list[str]
     generated: bool
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 _analysis_parser = TypeAdapter(GraphAnalysis | StationComparison)
@@ -125,6 +127,20 @@ async def read_space_weather_summary(
     return await _answer_space_weather(selection)
 
 
+@router.get("/space-weather/references")
+async def read_space_weather_references(
+    topic: Literal["wind", "bz", "pressure", "dst", "xray", "stations"],
+    _=Depends(require_api_key),
+):
+    from zgiis.scientific_rag.analysis_references import analysis_references
+
+    try:
+        references = await asyncio.wait_for(asyncio.to_thread(analysis_references, topic), timeout=12)
+    except TimeoutError:
+        return {"status": "unavailable", "references": []}
+    return {"status": "verified" if references else "no_verified_matches", "references": references}
+
+
 def _db():
     try:
         from backend.live_manager import get_db
@@ -156,10 +172,12 @@ def _live_pipeline_summary() -> dict | None:
 async def chat(body: ChatRequest, _=Depends(require_api_key)):
     try:
         from zgiis.ai.assistant import chat as ai_chat
+        from zgiis.ai.scientific_policy import SCIENTIFIC_POLICY_VERSION
         from zgiis.ai.context import (
             build_context_block,
             fetch_ekf_summary,
             fetch_tec_summary,
+            fetch_trend_summary,
         )
         from zgiis.space_weather.fetch_indices import get_space_weather
 
@@ -168,24 +186,42 @@ async def chat(body: ChatRequest, _=Depends(require_api_key)):
         tec_summary = fetch_tec_summary(db, station=body.station, hours=2.0)
         ekf_summary = fetch_ekf_summary(hours=6.0)
         live_summary = _live_pipeline_summary()
+        trend_summary = fetch_trend_summary(recent_window="6h", baseline_window="72h")
 
         _, context_lines, structured = build_context_block(
-            tec_summary, sw, ekf_summary, live_summary
+            tec_summary, sw, ekf_summary, live_summary, trend_summary
         )
 
         messages = [{"role": m.role, "content": m.content} for m in body.messages]
-        reply = ai_chat(
-            messages=messages,
-            tec_summary=tec_summary,
-            sw=sw,
-            ekf_summary=ekf_summary,
-            live_summary=live_summary,
-        )
+        try:
+            reply = ai_chat(
+                messages=messages,
+                tec_summary=tec_summary,
+                sw=sw,
+                ekf_summary=ekf_summary,
+                live_summary=live_summary,
+                trend_summary=trend_summary,
+                mode=body.mode,
+            )
+        except RuntimeError as exc:
+            log.warning("Scientific AI provider unavailable; using grounded fallback: %s", exc)
+            from zgiis.ai.assistant import grounded_fallback
+
+            reply = grounded_fallback("\n".join(context_lines), tec_summary, sw, ekf_summary)
 
         return ChatResponse(
             reply=reply,
             context_injected=bool(context_lines),
             context=ChatContextSummary(lines=context_lines, **structured),
+            mode=body.mode,
+            policy_version=SCIENTIFIC_POLICY_VERSION,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.get("/scientific-policy")
+def scientific_policy(_=Depends(require_api_key)):
+    from zgiis.ai.scientific_policy import scientific_policy_metadata
+
+    return scientific_policy_metadata()

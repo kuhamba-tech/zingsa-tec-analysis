@@ -638,7 +638,7 @@ export default function LineChart({
           colors={COLORS}
         />
       )}
-      <div className="line-chart-canvas" style={{ height, position: "relative" }}>
+      <div className="line-chart-canvas sw-chart-shell" style={{ height, position: "relative" }}>
       <Line
         ref={chartRef}
         style={onPickTime ? { touchAction: "none", cursor: "crosshair" } : undefined}

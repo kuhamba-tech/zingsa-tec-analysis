@@ -11,9 +11,8 @@ import DstPressureComparison from "./DstPressureComparison";
 import InterplanetaryMagneticFieldChart from "./InterplanetaryMagneticFieldChart";
 import SolarWindBzComparison from "./SolarWindBzComparison";
 import {
-  alignTimeDomain,
   seriesEpochsFromApi,
-  sharedTimeDomain,
+  sharedSampleTimeDomain,
   utcTimeAxisProps,
 } from "@/lib/chartTimeAxis";
 import {
@@ -283,9 +282,8 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
     ) => {
       const epochs = seriesEpochsFromApi(labels, epochMs, times);
       if (!epochs) return {};
-      const domain =
-        sharedTimeDomain([epochs]) ??
-        alignTimeDomain(epochs[0], epochs[epochs.length - 1]);
+      const domain = sharedSampleTimeDomain([epochs]);
+      if (!domain) return {};
       return {
         xValues: epochs,
         epochMs: epochs,

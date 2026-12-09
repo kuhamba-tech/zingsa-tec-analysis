@@ -131,7 +131,7 @@
 
 .pastTable {
   width: 100%;
-  min-width: 42rem;
+  min-width: min(100%, 42rem);
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
@@ -971,6 +971,35 @@
   .archiveLabel select {
     width: 100%;
     min-width: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  .pastTable {
+    min-width: 0;
+    font-size: 0.74rem;
+  }
+
+  .pastTable th,
+  .pastTable td,
+  .pastTable tbody th {
+    white-space: normal;
+  }
+
+  .pastTable th,
+  .pastTable td {
+    padding: 0.55rem 0.5rem;
+  }
+}
+
+@media (max-width: 560px) {
+  .pastTable {
+    font-size: 0.72rem;
+  }
+
+  .pastTable th,
+  .pastTable td {
+    padding: 0.5rem 0.45rem;
   }
 }
 

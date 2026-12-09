@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -1915,9 +1915,12 @@ class ChatContextSummary(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     station: str | None = None
+    mode: Literal["public", "operational", "research"] = "operational"
 
 
 class ChatResponse(BaseModel):
     reply: str
     context_injected: bool = False
     context: ChatContextSummary | None = None
+    mode: str = "operational"
+    policy_version: str | None = None

@@ -270,7 +270,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             {mobileOpen ? "Close" : "Menu"}
           </span>
         </button>
-        <span className="app-topbar-title">ZINGSA Space Weather Monitoring</span>
+        <span className="app-topbar-title">
+          <span className="app-topbar-title-full">ZINGSA Space Weather Monitoring</span>
+          <span className="app-topbar-title-short">ZINGSA Space Weather</span>
+        </span>
       </header>
 
       {mobileOpen && <div className="app-overlay" onClick={closeMobile} />}

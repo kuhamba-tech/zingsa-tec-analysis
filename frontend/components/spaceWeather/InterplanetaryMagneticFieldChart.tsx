@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { loadLineChart } from "@/lib/loadLineChart";
 import {
   seriesEpochsFromApi,
-  sharedTimeDomain,
+  sharedSampleTimeDomain,
   utcTimeAxisProps,
 } from "@/lib/chartTimeAxis";
 import type { ImfSeries } from "@/lib/types";
@@ -54,7 +54,8 @@ export default function InterplanetaryMagneticFieldChart({
   }, [analysisDomain, data.labels, data.times, epochs]);
   const chartDomain = useMemo(() => {
     if (analysisDomain) return analysisDomain;
-    return epochs ? sharedTimeDomain([epochs]) : null;
+    // Bound the axis to measured IMF samples only — midnight padding looked like a data gap.
+    return epochs ? sharedSampleTimeDomain([epochs]) : null;
   }, [analysisDomain, epochs]);
   const selected = useMemo(() => {
     if (selectedTime == null || !epochs) return null;

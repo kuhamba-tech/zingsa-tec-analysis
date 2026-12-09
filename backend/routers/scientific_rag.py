@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Security
 from fastapi.security.api_key import APIKeyHeader
@@ -39,11 +40,18 @@ async def require_rag_admin(admin_key: str | None = Security(_admin_header)) -> 
 class AskBody(BaseModel):
     question: str = Field(min_length=3, max_length=4000)
     include_live_context: bool = True
+    mode: Literal["public", "operational", "research"] = "research"
 
 
 class SyncBody(BaseModel):
     max_files: int = Field(default=3, ge=1, le=10)
     page_token: str | None = None
+
+
+class DiscoverBody(BaseModel):
+    query: str = Field(min_length=3, max_length=500)
+    limit: int = Field(default=5, ge=1, le=10)
+    verify_doi: str | None = Field(default=None, max_length=256)
 
 
 @router.get("/status")
@@ -68,6 +76,17 @@ async def sync(body: SyncBody, _=Depends(require_rag_admin)):
     from zgiis.scientific_rag.sync import sync_library
 
     return sync_library(max_files=body.max_files, page_token=body.page_token)
+
+
+@router.post("/discover")
+async def discover(body: DiscoverBody, _=Depends(require_api_key)):
+    """External scholarly discovery (OpenAlex / ADS) — never invents papers."""
+    from zgiis.scientific_rag.literature_discovery import discover_literature, verify_doi_crossref
+
+    result = discover_literature(body.query, limit=body.limit)
+    if body.verify_doi:
+        result["doi_verification"] = verify_doi_crossref(body.verify_doi)
+    return result
 
 
 @router.post("/ask")
@@ -97,6 +116,7 @@ async def ask(body: AskBody, _=Depends(require_api_key)):
             body.question,
             include_live_context=body.include_live_context,
             live_context=live_context,
+            mode=body.mode,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc

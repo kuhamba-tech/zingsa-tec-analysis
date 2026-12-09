@@ -705,7 +705,7 @@ export default function ZimbabweMeanDiurnalTec({
               .join(" · ")}{" "}
             stations
           </p>
-          <div style={{ height: 380 }}>
+          <div className="sw-chart-shell" style={{ height: 380 }}>
             <Line
               data={{ datasets: plottedDatasets }}
               plugins={onPlotAreaChange ? [errorBars, reportPlotAreaPlugin<"line">(onPlotAreaChange)] : [errorBars]}

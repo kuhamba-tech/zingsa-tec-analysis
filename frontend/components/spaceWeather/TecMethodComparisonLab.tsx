@@ -508,7 +508,7 @@ export default function TecMethodComparisonLab() {
         subtitle="Median and percentile bands for each calibration on the current samples."
         analysis={GRAPH_HELP["cmp-diurnal"]}
       >
-        <div style={{ background: "#0b1220", borderRadius: 8, padding: "0.65rem 0.5rem 0.35rem", height: 320 }}>
+        <div className="sw-chart-shell" style={{ background: "#0b1220", borderRadius: 8, padding: "0.65rem 0.5rem 0.35rem", height: 320 }}>
           <Line
             data={{
               datasets: [
