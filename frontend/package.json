@@ -6,6 +6,7 @@
     "dev": "next dev --webpack",
     "build": "node ./scripts/build.mjs",
     "start": "next start",
+    "typecheck": "tsc --noEmit",
     "preview": "ZGIIS_STATIC_EXPORT=1 npm run build && npx --yes serve out -p 3000"
   },
   "dependencies": {

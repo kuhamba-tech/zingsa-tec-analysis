@@ -91,6 +91,16 @@ export interface MetricCardSpec {
   activeDstCode?: string | null;
 }
 
+/** Public first-paint cards: flare, wind, Kp, Dst, VTEC, CORS. */
+export const PUBLIC_METRIC_KEYS: readonly MetricKey[] = [
+  "solar_flare",
+  "solar_wind",
+  "geomagnetic_storm",
+  "dst",
+  "zimbabwe_iono",
+  "stations",
+] as const;
+
 export interface MetricCardOptions {
   now?: number;
   refreshFailed?: boolean;
@@ -106,6 +116,11 @@ export interface MetricCardOptions {
   solarLoading?: boolean;
   /** True while /current indices are still resolving. */
   indicesLoading?: boolean;
+  /**
+   * When `"public"`, keep the six ops cards only.
+   * Engineers (or omitted) get the full catalogue including DONKI counts.
+   */
+  audience?: "public" | "engineers";
 }
 
 export const METRIC_EXPLANATIONS: Record<MetricKey, string> = {
@@ -800,7 +815,7 @@ export function buildMetricCards(
     sa?.donki_note?.trim() ||
     (solarLoading ? "Loading NASA DONKI…" : "NASA DONKI feed is unavailable.");
 
-  return [
+  const cards: MetricCardSpec[] = [
     {
       key: "solar_activity",
       icon: "☀️",
@@ -986,6 +1001,12 @@ export function buildMetricCards(
       observedAt: donkiDateRange ? `GST event history · ${donkiDateRange}` : null,
     },
   ];
+
+  if (opts?.audience === "public") {
+    const allow = new Set<MetricKey>(PUBLIC_METRIC_KEYS);
+    return cards.filter((card) => allow.has(card.key));
+  }
+  return cards;
 }
 
 /** Advanced indices moved out of the primary 8-card row. */

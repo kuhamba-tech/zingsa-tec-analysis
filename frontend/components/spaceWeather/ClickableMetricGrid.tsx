@@ -69,6 +69,7 @@ interface Props {
   dstPoints?: TimelinePoint[] | null;
   kpPoints?: TimelinePoint[] | null;
   gnssPoints?: TimelinePoint[] | null;
+  audience?: "public" | "engineers";
 }
 
 function freshnessClass(freshness: MetricCardSpec["freshness"]): string {
@@ -767,6 +768,7 @@ export default function ClickableMetricGrid({
   dstPoints = null,
   kpPoints = null,
   gnssPoints = null,
+  audience = "engineers",
 }: Props) {
   const [selected, setSelected] = useState<MetricKey | null>(null);
   const explainRef = useRef<HTMLDivElement | null>(null);
@@ -781,6 +783,7 @@ export default function ClickableMetricGrid({
     now,
     refreshFailed,
     solarRefreshFailed,
+    audience,
   });
 
   const updatedNote = updatedUtc

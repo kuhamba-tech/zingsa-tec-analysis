@@ -64,9 +64,6 @@ export default function SpaceWeatherStatusStrip({
   const corsTotal = liveStationCounts?.total ?? 19;
   const cors =
     corsOnline != null ? `${corsOnline}/${corsTotal}` : "—";
-  const localGap = corsOnline != null && corsOnline < 8;
-  const staleLocal = snapAge != null && snapAge >= 30;
-
   return (
     <div className="sw-status-strip" role="region" aria-label="Space weather status now">
       <div className="sw-status-strip-main">
@@ -131,14 +128,6 @@ export default function SpaceWeatherStatusStrip({
           </button>
         </div>
       </div>
-
-      {(localGap || staleLocal) && (
-        <div className="sw-local-gap-banner" role="status">
-          {localGap
-            ? `Local data gap: only ${corsOnline} of 19 ZINGSA CORS stations are connected. Treat Zimbabwe TEC/S4 as incomplete until coverage recovers.`
-            : `Local / index snapshot is ${snapAge} minutes old. Prefer live observation times on each card before changing operations.`}
-        </div>
-      )}
     </div>
   );
 }

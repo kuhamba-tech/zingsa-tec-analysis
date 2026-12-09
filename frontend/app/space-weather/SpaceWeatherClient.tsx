@@ -32,7 +32,7 @@ const EquatorialElectricFieldChart = dynamic(
 );
 import { monitoringFreshness, observationTime } from "@/lib/monitoringStatus";
 import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
-import HomeStormAlertBanner from "@/components/layout/HomeStormAlertBanner";
+import SpaceWeatherAlertStack from "@/components/spaceWeather/SpaceWeatherAlertStack";
 import SpaceWeatherStatusStrip from "@/components/spaceWeather/SpaceWeatherStatusStrip";
 import {
   afterNextPaint,
@@ -524,7 +524,7 @@ export default function SpaceWeatherClient({
   const [tab, setTab] = useState(0);
   const observatory = useObservatorySnapshot();
   const [xrayRange, setXrayRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">("1D");
-  const { audience, setAudience, isEngineer } = useSpaceWeatherAudience();
+  const { audience, setAudience, isEngineer, isPublic } = useSpaceWeatherAudience();
 
   useEffect(() => {
     try {
@@ -884,20 +884,35 @@ export default function SpaceWeatherClient({
     if (points.length) setImfPoints(points);
   }, []);
 
-  // When the user opens Live Metric / Solar, warm chart APIs after paint —
-  // never compete with metric-card hydration on Cursor CVM previews.
+  // Public mode: leave engineer-only tabs (Solar / Analysis).
+  useEffect(() => {
+    if (!isPublic) return;
+    if (tab === 1 || tab === 3) setTab(0);
+  }, [isPublic, tab]);
+
+  // EKF status for the unified alert stack — light, independent of chart tabs.
+  useEffect(() => {
+    return scheduleSecondary(() => {
+      getEkfStatus().then(setEkf).catch(() => null);
+    }, loadProfile);
+  }, [loadProfile]);
+
+  // Warm chart APIs only for the active chart tab after paint.
   useEffect(() => {
     if (!loadProfile.deferSecondaryApis) return;
-    if (tab !== 0 && tab !== 1) return;
+    if (tab !== 0 && tab !== 1 && tab !== 2) return;
     return scheduleSecondary(() => {
-      void getHeliosphericMonitor(false, false)
-        .then((data) => {
-          const points = imfSeriesPoints(data?.imf);
-          if (points.length) setImfPoints(points);
-        })
-        .catch(() => null);
-      getTimelines(loadProfile.timelineMaxPoints).then(setTl).catch(() => null);
-      getEkfStatus().then(setEkf).catch(() => null);
+      if (tab === 0 || tab === 1) {
+        void getHeliosphericMonitor(false, false)
+          .then((data) => {
+            const points = imfSeriesPoints(data?.imf);
+            if (points.length) setImfPoints(points);
+          })
+          .catch(() => null);
+      }
+      if (tab === 0 || tab === 2) {
+        getTimelines(loadProfile.timelineMaxPoints).then(setTl).catch(() => null);
+      }
     }, loadProfile);
   }, [tab, loadProfile]);
 
@@ -1255,7 +1270,13 @@ export default function SpaceWeatherClient({
           </div>
         </div>
       )}
-      <HomeStormAlertBanner sw={sw} />
+      <SpaceWeatherAlertStack
+        sw={sw}
+        ekf={ekf}
+        liveStationCounts={liveStationCounts}
+        now={now}
+        onJumpTab={setTab}
+      />
 
       <ClickableMetricGrid
         sw={sw}
@@ -1277,6 +1298,7 @@ export default function SpaceWeatherClient({
         dstPoints={tl?.dst}
         kpPoints={tl?.kp}
         gnssPoints={tl?.gnss_risk}
+        audience={audience}
       />
 
       {/* ── Condition banner ── */}
@@ -1340,22 +1362,32 @@ export default function SpaceWeatherClient({
 
       {/* ── Tabs ── */}
       <div className="tabs sw-space-tabs" role="tablist" aria-label="Space weather views" suppressHydrationWarning>
-        {["Live Metric Timelines", "Solar Activity", "Zimbabwe Ionospheric Response", "Analysis", "Space Weather News"].map((t, i) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === i}
-            className={`tab${tab === i ? " active" : ""}`}
-            suppressHydrationWarning
-            onClick={() => {
-              setTab(i);
-              setSelectedGraph(null);
-            }}
-          >
-            {t}
-          </button>
-        ))}
+        {(
+          [
+            { i: 0, label: "Live Metric Timelines", public: true },
+            { i: 1, label: "Solar Activity", public: false },
+            { i: 2, label: "Zimbabwe Ionospheric Response", public: true },
+            { i: 3, label: "Analysis", public: false },
+            { i: 4, label: "Space Weather News", public: true },
+          ] as const
+        )
+          .filter((t) => isEngineer || t.public)
+          .map(({ i, label }) => (
+            <button
+              key={label}
+              type="button"
+              role="tab"
+              aria-selected={tab === i}
+              className={`tab${tab === i ? " active" : ""}`}
+              suppressHydrationWarning
+              onClick={() => {
+                setTab(i);
+                setSelectedGraph(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
       </div>
 
       {tab === 4 && (

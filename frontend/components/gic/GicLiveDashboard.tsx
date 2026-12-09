@@ -175,8 +175,9 @@ export default function GicLiveDashboard({ stationId, stationStatus, network, se
             </>
           ) : (
             <p style={{ fontSize: "0.78rem", color: "#ffffff" }}>
-              No measurements in the last 24 h and the live magnetometer feed is unreachable
-              {liveModel?.reason ? ` (${liveModel.reason})` : ""} — nothing is simulated.
+              {stationStatus?.has_data
+                ? "No measurements available for the last 24 hours."
+                : "Awaiting first field measurements."}
             </p>
           )}
         </div>

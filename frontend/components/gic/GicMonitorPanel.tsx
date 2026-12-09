@@ -436,6 +436,17 @@ export default function GicMonitorPanel() {
         />
       </div>
 
+      {status.total_records === 0 && (
+        <p className="banner banner-info" role="status">
+          Monitoring setup in progress. Awaiting first field measurements.
+        </p>
+      )}
+      {status.total_records > 0 && apiConnected === false && (
+        <p className="banner banner-info" role="status">
+          The latest station status is temporarily unavailable. The map shows the registered network.
+        </p>
+      )}
+
       {/* ── ZETDC network map ── */}
       <div className="card card-accent">
         <div className="operations-chart-title">ZETDC Transmission Network &amp; GIC Sensors</div>
@@ -452,17 +463,6 @@ export default function GicMonitorPanel() {
         />
       </div>
 
-      {apiConnected === false && (
-        <div className="banner banner-warn" role="status">
-          GIC backend unreachable — map shows static ZETDC grid geometry. Live measurements, EKF alerts, and
-          reports need the FastAPI server (run <code>dev.ps1</code> locally or set NEXT_PUBLIC_API_URL on Vercel).
-        </div>
-      )}
-      {series?.banner && (
-        <div className="banner banner-alert" role="alert">
-          {series.banner}
-        </div>
-      )}
 
       {/* ── Live station dashboard (Diagram 2 display) ── */}
       <GicLiveDashboard

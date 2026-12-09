@@ -15,38 +15,59 @@ function tone(severity: string): string {
 /** Compact National Dashboard summary — details live on /storm-watch/. */
 export default function HomeAlertSummary() {
   const [snapshot, setSnapshot] = useState<EarlyWarningSnapshot | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    getEarlyWarningSnapshot(48, false)
-      .then((payload) => {
-        if (!cancelled) setSnapshot(payload);
-      })
-      .catch(() => {
-        if (!cancelled) setSnapshot(null);
-      });
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const payload = await getEarlyWarningSnapshot(48, false);
+        if (cancelled) return;
+        setSnapshot(payload);
+        setUnavailable(!Number.isInteger(payload.summary?.active_count) || Boolean(payload.diagnostics?.rtsw_error));
+      } catch {
+        if (!cancelled) setUnavailable(true);
+      } finally {
+        pending = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
 
   const summary = snapshot?.summary;
   const count = summary?.active_count ?? 0;
   const severity = summary?.highest_severity ?? "none";
-  const label =
-    count > 0
-      ? `${count} active alert${count === 1 ? "" : "s"} · highest severity ${severity}`
-      : "No active space-weather alerts";
+  const label = unavailable
+    ? count > 0
+      ? `Alert status unavailable · last response listed ${count} active`
+      : "Space-weather alert status unavailable"
+    : !snapshot
+      ? "Checking space-weather alerts…"
+      : count > 0
+        ? `${count} active alert${count === 1 ? "" : "s"} · highest severity ${severity}`
+        : "No active space-weather alerts";
 
   return (
     <section className="home-storm-alerts" aria-label="Space weather alert summary">
       <Link
         href="/storm-watch/"
-        className={`banner ${tone(severity)} home-storm-alert`}
+        className={`banner ${unavailable ? "banner-warn" : tone(severity)} home-storm-alert`}
         style={{ textDecoration: "none", display: "block" }}
       >
         <span className="home-storm-alert-label">Alerts</span>
-        <span className="home-storm-alert-msg">{label}</span>
+        <span className="home-storm-alert-msg" role="status">{label}</span>
       </Link>
       <p className="home-storm-alert-foot">
         <Link href="/storm-watch/">Open Alerts Centre</Link>

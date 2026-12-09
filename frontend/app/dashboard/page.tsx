@@ -472,7 +472,7 @@ export default function DashboardPage() {
   const gnssAnalysis = useMemo(() => analyzeGnssRiskTimeline(gnssPoints, crossSnap), [gnssPoints, crossSnap]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1.4rem" }}>
+    <div className="operations-dashboard">
       <div className="dashboard-header">
         <div className="dashboard-header-copy">
           <h1 className="page-title">Space Weather Operations Dashboard</h1>
