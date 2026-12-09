@@ -31,9 +31,7 @@ const EquatorialElectricFieldChart = dynamic(
   { ssr: false, loading: () => sectionFallback },
 );
 import { monitoringFreshness, observationTime } from "@/lib/monitoringStatus";
-import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
-import SpaceWeatherAlertStack from "@/components/spaceWeather/SpaceWeatherAlertStack";
-import SpaceWeatherStatusStrip from "@/components/spaceWeather/SpaceWeatherStatusStrip";
+import HomeStormAlertBanner from "@/components/layout/HomeStormAlertBanner";
 import {
   afterNextPaint,
   getInitialLoadProfile,
@@ -524,7 +522,6 @@ export default function SpaceWeatherClient({
   const [tab, setTab] = useState(0);
   const observatory = useObservatorySnapshot();
   const [xrayRange, setXrayRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">("1D");
-  const { audience, setAudience, isEngineer, isPublic } = useSpaceWeatherAudience();
 
   useEffect(() => {
     try {
@@ -884,20 +881,7 @@ export default function SpaceWeatherClient({
     if (points.length) setImfPoints(points);
   }, []);
 
-  // Public mode: leave engineer-only tabs (Solar / Analysis).
-  useEffect(() => {
-    if (!isPublic) return;
-    if (tab === 1 || tab === 3) setTab(0);
-  }, [isPublic, tab]);
-
-  // EKF status for the unified alert stack — light, independent of chart tabs.
-  useEffect(() => {
-    return scheduleSecondary(() => {
-      getEkfStatus().then(setEkf).catch(() => null);
-    }, loadProfile);
-  }, [loadProfile]);
-
-  // Warm chart APIs only for the active chart tab after paint.
+  // When the user opens Live Metric / Solar / Zimbabwe, warm chart APIs after paint.
   useEffect(() => {
     if (!loadProfile.deferSecondaryApis) return;
     if (tab !== 0 && tab !== 1 && tab !== 2) return;
@@ -910,9 +894,8 @@ export default function SpaceWeatherClient({
           })
           .catch(() => null);
       }
-      if (tab === 0 || tab === 2) {
-        getTimelines(loadProfile.timelineMaxPoints).then(setTl).catch(() => null);
-      }
+      getTimelines(loadProfile.timelineMaxPoints).then(setTl).catch(() => null);
+      getEkfStatus().then(setEkf).catch(() => null);
     }, loadProfile);
   }, [tab, loadProfile]);
 
@@ -1226,16 +1209,6 @@ export default function SpaceWeatherClient({
         </div>
       </div>
 
-      <SpaceWeatherStatusStrip
-        sw={sw}
-        solar={sa}
-        liveStationCounts={liveStationCounts}
-        now={now}
-        audience={audience}
-        onAudienceChange={setAudience}
-        onJumpTab={setTab}
-      />
-
       <div className="sw-monitor-status" role="status">
         <span
           className={`sw-feed-state sw-feed-state-${!sw && !sa ? "unavailable" : overallStatus.toLowerCase()}`}
@@ -1270,13 +1243,7 @@ export default function SpaceWeatherClient({
           </div>
         </div>
       )}
-      <SpaceWeatherAlertStack
-        sw={sw}
-        ekf={ekf}
-        liveStationCounts={liveStationCounts}
-        now={now}
-        onJumpTab={setTab}
-      />
+      <HomeStormAlertBanner sw={sw} />
 
       <ClickableMetricGrid
         sw={sw}
@@ -1298,7 +1265,6 @@ export default function SpaceWeatherClient({
         dstPoints={tl?.dst}
         kpPoints={tl?.kp}
         gnssPoints={tl?.gnss_risk}
-        audience={audience}
       />
 
       {/* ── Condition banner ── */}
@@ -1345,49 +1311,37 @@ export default function SpaceWeatherClient({
           >
             <CauseEffectTimelineStack variant="overview" />
           </DeferredMount>
-          {isEngineer && (
-            <DeferredMount
-              className="sw-deferred-block"
-              minHeight={loadProfile.lightPayload ? 72 : 120}
-              rootMargin="40px 0px"
-              minDelayMs={(loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs) + 1200}
-              fallback={sectionFallback}
-            >
-              <IndexScaleReference />
-              <AdvancedScientificIndices sw={sw} solar={sa} />
-            </DeferredMount>
-          )}
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={loadProfile.lightPayload ? 72 : 120}
+            rootMargin="40px 0px"
+            minDelayMs={(loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs) + 1200}
+            fallback={sectionFallback}
+          >
+            <IndexScaleReference />
+            <AdvancedScientificIndices sw={sw} solar={sa} />
+          </DeferredMount>
         </>
       )}
 
       {/* ── Tabs ── */}
       <div className="tabs sw-space-tabs" role="tablist" aria-label="Space weather views" suppressHydrationWarning>
-        {(
-          [
-            { i: 0, label: "Live Metric Timelines", public: true },
-            { i: 1, label: "Solar Activity", public: false },
-            { i: 2, label: "Zimbabwe Ionospheric Response", public: true },
-            { i: 3, label: "Analysis", public: false },
-            { i: 4, label: "Space Weather News", public: true },
-          ] as const
-        )
-          .filter((t) => isEngineer || t.public)
-          .map(({ i, label }) => (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              aria-selected={tab === i}
-              className={`tab${tab === i ? " active" : ""}`}
-              suppressHydrationWarning
-              onClick={() => {
-                setTab(i);
-                setSelectedGraph(null);
-              }}
-            >
-              {label}
-            </button>
-          ))}
+        {["Live Metric Timelines", "Solar Activity", "Zimbabwe Ionospheric Response", "Analysis", "Space Weather News"].map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === i}
+            className={`tab${tab === i ? " active" : ""}`}
+            suppressHydrationWarning
+            onClick={() => {
+              setTab(i);
+              setSelectedGraph(null);
+            }}
+          >
+            {t}
+          </button>
+        ))}
       </div>
 
       {tab === 4 && (
@@ -1411,47 +1365,39 @@ export default function SpaceWeatherClient({
             xrayRange={xrayRange}
             onXrayRangeChange={setXrayRange}
           />
-          {isEngineer ? (
-            <>
-              <EquatorialElectricFieldChart />
-              <DeferredMount
-                className="sw-deferred-block"
-                minHeight={240}
-                rootMargin="200px 0px"
-                fallback={sectionFallback}
-              >
-                <SolarCycleFullRecordCharts />
-              </DeferredMount>
-              <div className="card">
-                <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Solar Cycle Progress</div>
-                <div className="sw-double-grid sw-double-grid--center">
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                      <span style={{ color: "var(--text-muted)" }}>Solar Cycle</span>
-                      <span style={{ fontWeight: 800 }}>25</span>
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                      <span style={{ color: "var(--text-muted)" }}>Cycle Progress</span>
-                      <span style={{ fontWeight: 800, color: "#f97316" }}>{sc25Progress}%</span>
-                    </div>
-                    <div style={{ height: "10px", background: "#1a2a3a", borderRadius: "5px", overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${sc25Progress}%`, background: "linear-gradient(90deg, #22c55e, #eab308, #f97316)", borderRadius: "5px", transition: "width 0.5s" }} />
-                    </div>
-                    <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>Estimated Peak: 2024–2026 (Cycle 25 maximum window)</div>
-                  </div>
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.7 }}>
-                    <div>Start: December 2019</div>
-                    <div>Predicted end: ~2031</div>
-                    <div style={{ marginTop: "0.4rem", fontStyle: "italic" }}>Reference cycle window; no synthetic observation values are displayed.</div>
-                  </div>
+          <EquatorialElectricFieldChart />
+          <DeferredMount
+            className="sw-deferred-block"
+            minHeight={240}
+            rootMargin="200px 0px"
+            fallback={sectionFallback}
+          >
+            <SolarCycleFullRecordCharts />
+          </DeferredMount>
+          <div className="card">
+            <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Solar Cycle Progress</div>
+            <div className="sw-double-grid sw-double-grid--center">
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Solar Cycle</span>
+                  <span style={{ fontWeight: 800 }}>25</span>
                 </div>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                  <span style={{ color: "var(--text-muted)" }}>Cycle Progress</span>
+                  <span style={{ fontWeight: 800, color: "#f97316" }}>{sc25Progress}%</span>
+                </div>
+                <div style={{ height: "10px", background: "#1a2a3a", borderRadius: "5px", overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${sc25Progress}%`, background: "linear-gradient(90deg, #22c55e, #eab308, #f97316)", borderRadius: "5px", transition: "width 0.5s" }} />
+                </div>
+                <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>Estimated Peak: 2024–2026 (Cycle 25 maximum window)</div>
               </div>
-            </>
-          ) : (
-            <div className="banner banner-info" role="status">
-              Switch to <strong>Engineers</strong> in the status strip for equatorial electric field, solar-cycle records, and deeper analysis panels.
+              <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.7 }}>
+                <div>Start: December 2019</div>
+                <div>Predicted end: ~2031</div>
+                <div style={{ marginTop: "0.4rem", fontStyle: "italic" }}>Reference cycle window; no synthetic observation values are displayed.</div>
+              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
       {tab === 0 && (
@@ -1611,8 +1557,7 @@ export default function SpaceWeatherClient({
             Open the <strong>Zimbabwe Ionospheric Response</strong> tab for local CORS VTEC.
           </p>
 
-          {isEngineer ? (
-            <>
+          <>
               <div className="sw-double-grid">
                 <AnalysisExplainPanel
                   analysis={analyzeFlareCatalogue(sa, kp)}
@@ -1725,12 +1670,7 @@ export default function SpaceWeatherClient({
               >
                 <SolarActivityLevels />
               </AnalysisExplainPanel>
-            </>
-          ) : (
-            <div className="banner banner-info" role="status">
-              Flare/CME catalogues, radio bursts, and operational-impact panels are under <strong>Engineers</strong> mode.
-            </div>
-          )}
+          </>
 
         </div>
       )}
@@ -1843,11 +1783,7 @@ export default function SpaceWeatherClient({
           >
             <ZimbabweTecTeachingLab />
           </DeferredMount>
-          {!isEngineer ? (
-            <div className="banner banner-info" role="status">
-              Research charts, North–South lab, and method comparison stay under <strong>Engineers</strong> mode so Public viewing stays focused on live Zimbabwe TEC.
-            </div>
-          ) : !mobileHeavyLabs ? (
+          {!mobileHeavyLabs ? (
             <div className="card" style={{ padding: "0.9rem 1rem" }}>
               <p className="sw-supporting-text" style={{ margin: "0 0 0.65rem" }}>
                 Research charts, North–South lab, and Gg comparison are deferred on this

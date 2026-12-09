@@ -3,8 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
+import { useEffect, useRef, useState } from "react";
 import { withTrailingSlash } from "@/lib/withTrailingSlash";
 import SiteTranslator from "./SiteTranslator";
 import PageErrorBoundary from "./PageErrorBoundary";
@@ -23,61 +22,68 @@ type NavItem = {
   matchQuery?: string;
 };
 
-type NavGroup = {
-  section: string;
-  items: NavItem[];
-  /** When true, only shown while Engineers reading mode is active. */
-  engineersOnly?: boolean;
-};
-
-/** Primary rail ≤10 for Public; Tools/Research unlock in Engineers mode. */
-const NAV_GROUPS: NavGroup[] = [
+const NAV_GROUPS: { section: string; items: NavItem[] }[] = [
   {
-    section: "Now",
+    section: "Dashboard",
     items: [
+      { href: "/display/", label: "Touchscreen Display", icon: "▣" },
       { href: "/", label: "National Dashboard", icon: "🇿🇼", excludeWhenHash: true },
-      { href: "/space-weather/", label: "Live Space Weather", icon: "🌌" },
+      { href: "/#cors-network", label: "Live CORS", icon: "📡", matchHash: "#cors-network" },
       { href: "/storm-watch/", label: "Alerts", icon: "🔔" },
     ],
   },
   {
-    section: "Advisories",
+    section: "GNSS Processing",
     items: [
+      { href: "/processing/#download", label: "RINEX Data", icon: "📥", matchHash: "#download" },
+      { href: "/processing/#converter", label: "RINEX Processor", icon: "🔄", matchHash: "#converter" },
+      { href: "/processing/", label: "TEC Processor", icon: "⚙️", excludeWhenHash: true },
+      { href: "/prn-explorer/", label: "PRN Explorer", icon: "🛰️" },
+    ],
+  },
+  {
+    section: "Space Weather",
+    items: [
+      { href: "/time-series/", label: "Time Series", icon: "📈" },
+      { href: "/space-weather/", label: "Live Space Weather", icon: "🌌" },
       { href: "/space-weather/advisory-centre/", label: "Advisory Centre", icon: "🛡️" },
       { href: "/space-weather/gnss-intelligence/", label: "Navigation Weather", icon: "🛰️" },
-      { href: "/reports/?period=daily", label: "Reports", icon: "📅", matchQuery: "period=" },
-    ],
-  },
-  {
-    section: "Network",
-    items: [
-      { href: "/#cors-network", label: "CORS Network", icon: "📡", matchHash: "#cors-network" },
+      { href: "/anomaly-detection/", label: "TEC Anomaly", icon: "🔮" },
       { href: "/gic-monitor/", label: "GIC Monitor", icon: "🧲" },
+      { href: "/storm-watch/", label: "Alerts Centre", icon: "🌩️" },
     ],
   },
+  {section:"Analysis Modules",items:[
+    {href:"/tec-climatology/",label:"TEC Climatology",icon:"📊"},
+    {href:"/day-night-tec/",label:"Day–Night TEC",icon:"🌓"},
+  ]},
   {
-    section: "Tools",
-    engineersOnly: true,
+    section: "AI Intelligence",
     items: [
-      { href: "/processing/", label: "TEC Processor", icon: "⚙️" },
-      { href: "/time-series/", label: "Time Series", icon: "📈" },
       { href: "/ai-assistant/", label: "AI Assistant", icon: "🤖" },
       { href: "/live-pipeline/", label: "Live Pipeline", icon: "⚡" },
-      { href: "/prn-explorer/", label: "PRN Explorer", icon: "🛰️" },
-      { href: "/display/", label: "Touchscreen Display", icon: "▣" },
-      { href: "/cors-hardware/", label: "CORS Hardware", icon: "📡" },
-      { href: "/anomaly-detection/", label: "TEC Anomaly", icon: "🔮" },
     ],
   },
   {
-    section: "Research",
-    engineersOnly: true,
+    section: "Infrastructure",
     items: [
-      { href: "/tec-climatology/", label: "TEC Climatology", icon: "📊" },
-      { href: "/day-night-tec/", label: "Day–Night TEC", icon: "🌓" },
+      { href: "/#cors-network", label: "CORS Network", icon: "🗺️", matchHash: "#cors-network" },
+      { href: "/cors-hardware/", label: "CORS Hardware", icon: "📡" },
+    ],
+  },
+  {
+    section: "Reports",
+    items: [
+      { href: "/reports/?period=daily", label: "Space Weather Reports", icon: "📅", matchQuery: "period=" },
       { href: "/reports/?type=uptime&range=1w", label: "Station Uptime", icon: "📶", matchQuery: "type=uptime" },
       { href: "/scientific-library/", label: "Scientific Library", icon: "📖" },
+    ],
+  },
+  {
+    section: "Education",
+    items: [
       { href: "/understanding-tec/", label: "Understanding TEC", icon: "🌐" },
+      { href: "/vtec-theory/", label: "Calculating TEC", icon: "📚" },
       { href: "/geomagnetic-storm-theory/", label: "Storm Theory", icon: "📐" },
     ],
   },
@@ -145,7 +151,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const captureShot = pathname.includes("/space-weather/capture/");
   const searchParams = useSearchParams();
   const searchQuery = searchParams.toString();
-  const { isEngineer, setAudience } = useSpaceWeatherAudience();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileViewport, setMobileViewport] = useState(false);
@@ -153,10 +158,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [locationHash, setLocationHash] = useState("");
-  const visibleNavGroups = useMemo(
-    () => NAV_GROUPS.filter((group) => !group.engineersOnly || isEngineer),
-    [isEngineer],
-  );
 
   useEffect(() => {
     setMobileOpen(false);
@@ -301,7 +302,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <nav className="app-nav" suppressHydrationWarning>
-          {visibleNavGroups.map(({ section, items }) => (
+          {NAV_GROUPS.map(({ section, items }) => (
             <div key={section} className="app-nav-group">
               <div className="app-nav-section">{section}</div>
               {items.map((item) => {
@@ -326,20 +327,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
           ))}
-          {!isEngineer && (
-            <div className="app-nav-group">
-              <button
-                type="button"
-                className="app-nav-engineers-hint"
-                onClick={() => {
-                  setAudience("engineers");
-                  closeMobile();
-                }}
-              >
-                Show Tools &amp; Research (Engineers)
-              </button>
-            </div>
-          )}
         </nav>
 
         <div className="sidebar-bottom">
