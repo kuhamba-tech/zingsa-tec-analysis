@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { getDstComparison, getEquatorialElectricField, getGfzKpAnalysis, getGoesProtonArchive, getGuviOn2Map, getHeliosphericMonitor, getLiveVtecByStation, getPlanetaryAp, getTimeSeries, type SolarArchiveDay } from "@/lib/api";
+import { getDstComparison, getEquatorialElectricField, getGfzKpAnalysis, getGoesProtonArchive, getGuviOn2Map, getHeliosphericMonitor, getLiveVtecByStation, getPlanetaryAp, getSolarBrief, getTimeSeries, type SolarArchiveDay, type SolarBriefResponse } from "@/lib/api";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import type { GoesXrayRange } from "@/components/spaceWeather/GoesSolarXrayCard";
 import { loadLineChart } from "@/lib/loadLineChart";
@@ -28,9 +28,12 @@ import {
   analyzeSolarWindPanel,
 } from "@/lib/heliosphericChartAnalysis";
 import {
-  analyzeDstTimeline,
+  analyzeKpDstTimeline,
   analyzeSolarWindTimeline,
   analyzeTecTimeline,
+  crossRelateKpDstToSolarDrivers,
+  type CrossGraphSnapshot,
+  type MxFlareMarker,
 } from "@/lib/dashboardChartAnalysis";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import type { EquatorialElectricFieldPoint, HeliosphericMonitorResponse, LiveStationVtecSeries, SolarActivityFull } from "@/lib/types";
@@ -466,6 +469,7 @@ export default function StormAnalysis({
   const [station, setStation] = useState("gutu");
   const [referenceDay, setReferenceDay] = useState("");
   const [helio, setHelio] = useState<HeliosphericMonitorResponse | null>(peekHeliosphericMonitor);
+  const [solarBrief, setSolarBrief] = useState<SolarBriefResponse | null>(null);
   const [rows, setRows] = useState<LiveStationVtecSeries[]>([]);
   const [stationRows, setStationRows] = useState<LiveStationVtecSeries[]>([]);
   const [referenceRows, setReferenceRows] = useState<LiveStationVtecSeries[]>([]);
@@ -537,6 +541,34 @@ export default function StormAnalysis({
     setEndDay(day);
     pick(midnight + selectedTime % 86_400_000);
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadBrief = () => {
+      getSolarBrief()
+        .then((payload) => {
+          if (cancelled) return;
+          setSolarBrief((current) => {
+            if (
+              (current?.c_percent != null || (current?.monitor_regions?.length ?? 0) > 0) &&
+              payload.mode === "unavailable"
+            ) {
+              return current;
+            }
+            return payload;
+          });
+        })
+        .catch(() => {
+          /* Keep last good brief for Analysis cross-graph insights. */
+        });
+    };
+    loadBrief();
+    const timer = window.setInterval(loadBrief, 5 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -746,21 +778,54 @@ export default function StormAnalysis({
         peaks,
         epochs: samples.map((row) => row.time),
         longBand: samples.map((row) => row.flux),
+        brief: solarBrief,
       }),
       domain,
     );
-  }, [solar?.flare_class, domainXray, domain]);
+  }, [solar?.flare_class, domainXray, domain, solarBrief]);
+
+  const analysisCrossSnap = useMemo((): CrossGraphSnapshot => {
+    const speed = (domainHelio?.solar_wind.speed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const bz = (domainHelio?.imf.bz ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const kp = (domainHelio?.kp.observed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const dst = (domainHelio?.dst?.dst ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const flares: MxFlareMarker[] = domainXray
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux >= 1e-5
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is MxFlareMarker => row != null);
+    const tec = networkMean
+      .map((point) => point.value)
+      .filter((value): value is number => value != null && Number.isFinite(value));
+    return {
+      flares,
+      windPeakKms: speed.length ? Math.max(...speed) : null,
+      windLatestKms: speed.length ? speed[speed.length - 1]! : null,
+      bzMinNtt: bz.length ? Math.min(...bz) : null,
+      bzLatestNtt: bz.length ? bz[bz.length - 1]! : null,
+      peakKp: kp.length ? Math.max(...kp) : null,
+      troughDst: dst.length ? Math.min(...dst) : null,
+      tecPeakTecu: tec.length ? Math.max(...tec) : null,
+      coronalHoleStream: solarBrief?.coronal_hole_stream ?? null,
+      earthDirectedCme: solarBrief?.earth_directed_cme ?? null,
+    };
+  }, [domainHelio, domainXray, networkMean, solarBrief]);
+
   const windAnalysis = useMemo(
-    () => withWindowNote(analyzeSolarWindPanel(domainHelio), domain),
-    [domainHelio, domain],
+    () => withWindowNote(analyzeSolarWindPanel(domainHelio, solarBrief), domain),
+    [domainHelio, domain, solarBrief],
   );
   const imfAnalysis = useMemo(
     () => withWindowNote(analyzeImfPanel(domainHelio), domain),
     [domainHelio, domain],
   );
   const protonAnalysis = useMemo(
-    () => withWindowNote(analyzeProtonFluxPanel(domainHelio), domain),
-    [domainHelio, domain],
+    () => withWindowNote(analyzeProtonFluxPanel(domainHelio, solarBrief), domain),
+    [domainHelio, domain, solarBrief],
   );
   const kpAnalysis = useMemo(
     () => withWindowNote(analyzeKpForecastPanel(domainHelio), domain),
@@ -780,8 +845,25 @@ export default function StormAnalysis({
       (best, point) => (!best || point.v > best.v ? point : best),
       null,
     );
+    const insights = crossRelateKpDstToSolarDrivers({
+      peakKp:
+        analysisCrossSnap.peakKp != null
+          ? { time: selectedTime, value: analysisCrossSnap.peakKp }
+          : null,
+      troughDst: trough ? { time: Date.parse(trough.t), value: trough.v } : null,
+      flares: analysisCrossSnap.flares,
+      windPeakKms: analysisCrossSnap.windPeakKms,
+      bzMinNtt: analysisCrossSnap.bzMinNtt,
+      coronalHoleStream: analysisCrossSnap.coronalHoleStream,
+    });
     return withWindowNote({
-      lead: "This graph compares solar-wind dynamic pressure with Kyoto Dst. Pressure rises mark compressions or shocks at Earth; Dst falling through −50 nT marks a ring-current storm. Read them together with Bz — pressure alone is not a Zimbabwe TEC forecast.",
+      lead: "This graph compares solar-wind dynamic pressure with Kyoto Dst. Pressure rises mark compressions or shocks at Earth; Dst falling through −50 nT marks a ring-current storm. Cross-read GOES M/X, Bz and Kp — pressure alone is not a Zimbabwe TEC forecast.",
+      insights: [
+        ...insights,
+        peakPressure
+          ? `Peak dynamic pressure ${peakPressure.v.toFixed(1)} nPa at ${peakPressure.t.slice(0, 16).replace("T", " ")} UTC — compare with solar-wind speed jumps and any Earth-directed CME.`
+          : "No dynamic-pressure samples are available in this Analysis window.",
+      ],
       bullets: [
         trough
           ? `Most negative Dst in this window is ${Math.round(trough.v)} nT at ${trough.t.slice(0, 16).replace("T", " ")} UTC${trough.v <= -50 ? " — storm-level ring current." : "."}`
@@ -792,13 +874,33 @@ export default function StormAnalysis({
         "Zimbabwe impact: when Dst is depressed and Bz was south, check CORS network-mean VTEC and S4 in the same UTC window. Quiet Dst with only a pressure blip usually leaves mid-latitude GNSS largely unaffected.",
       ],
     }, domain);
-  }, [domainHelio, domain]);
+  }, [domainHelio, domain, analysisCrossSnap, selectedTime]);
   const panelAnalysis = useMemo(() => ({
-    dst: withWindowNote(analyzeDstTimeline(toTimeline(points(domainHelio?.dst?.times ?? [], domainHelio?.dst?.dst ?? []))), domain),
-    speed: withWindowNote(analyzeSolarWindTimeline(toTimeline(points(domainHelio?.solar_wind.times ?? [], domainHelio?.solar_wind.speed ?? []))), domain),
+    dst: withWindowNote(
+      analyzeKpDstTimeline(
+        toTimeline(points(domainHelio?.kp.times ?? [], domainHelio?.kp.observed ?? [])),
+        toTimeline(points(domainHelio?.dst?.times ?? [], domainHelio?.dst?.dst ?? [])),
+        false,
+        false,
+        {
+          flares: analysisCrossSnap.flares,
+          windPeakKms: analysisCrossSnap.windPeakKms,
+          bzMinNtt: analysisCrossSnap.bzMinNtt,
+          coronalHoleStream: analysisCrossSnap.coronalHoleStream,
+        },
+      ),
+      domain,
+    ),
+    speed: withWindowNote(
+      analyzeSolarWindTimeline(
+        toTimeline(points(domainHelio?.solar_wind.times ?? [], domainHelio?.solar_wind.speed ?? [])),
+        analysisCrossSnap,
+      ),
+      domain,
+    ),
     bz: withWindowNote(analyzeImfPanel(domainHelio), domain),
-    meanTec: withWindowNote(analyzeTecTimeline(toTimeline(networkMean)), domain),
-  }), [domainHelio, networkMean, domain]);
+    meanTec: withWindowNote(analyzeTecTimeline(toTimeline(networkMean), analysisCrossSnap), domain),
+  }), [domainHelio, networkMean, domain, analysisCrossSnap]);
 
   const selectedUtc = new Date(selectedTime).toISOString();
   const markerLabel = selectedUtc.slice(0, 16).replace("T", " ") + " UTC";

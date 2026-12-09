@@ -123,8 +123,22 @@ export function analyzeWeeklySunDevelopment(opts: {
       ? `SDO archive for ${selectedDay} is still loading or unavailable — disks refresh when the frame arrives.`
       : "SDO archive frames are not attached to this reading.";
 
+  const insights = [
+    weekFlare,
+    mCount || xCount
+      ? `Catalogue tally in this reading: ${mCount} M-class and ${xCount} X-class markers — compare with labelled peaks on the GOES X-ray chart (Live Metric / Solar Activity).`
+      : "No M/X markers are attached to this reading yet — C-class activity may still be present on GOES.",
+    `Earth-facing spotted regions now: ${facing.length}${brief?.earth_facing_region_count != null ? ` (brief count ${brief.earth_facing_region_count})` : ""}. ${development}`,
+    holeLine,
+    brief?.earth_directed_cme === true
+      ? "Earth-directed CME flagged — cross-read L1 solar wind / Bz and Kp/Dst; the disk does not time the shock."
+      : "No confirmed Earth-directed CME in this brief — M flares still need Live Metric wind/Bz before a storm sentence.",
+    "Chain: SDO disk / ARs → GOES M/X → (CME or CH stream) → L1 wind/Bz → Kp/Dst → Zimbabwe VTEC/S4.",
+  ].filter(Boolean);
+
   return {
-    lead: "What the Sun has been doing: AIA 131 Å highlights hot flare loops; AIA 193 Å shows the hotter corona and darker candidate coronal holes. Earth-facing active regions rotate across the disk in about two weeks — only the Earth-facing half can send flares and streams toward us.",
+    lead: "What the Sun has been doing: AIA 131 Å highlights hot flare loops; AIA 193 Å shows the hotter corona and darker candidate coronal holes. Earth-facing active regions rotate across the disk in about two weeks — only the Earth-facing half can send flares and streams toward us. Cross-read GOES X-ray and Live Metric Kp/Dst.",
+    insights,
     bullets: [
       `How to read the images: bright patches on 131 Å are flare-active plasma; dark irregular voids on 193 Å are candidate coronal holes where faster wind can escape. Blue/white numbers mark NOAA Earth-facing active regions.`,
       weekFlare,

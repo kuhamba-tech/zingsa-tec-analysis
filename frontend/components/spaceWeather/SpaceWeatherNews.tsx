@@ -11,6 +11,11 @@ import { getLoadProfile } from "@/lib/loadBudget";
 import { loadLineChart } from "@/lib/loadLineChart";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
 import {
+  crossRelateImfToOtherGraphs,
+  crossRelateKpDstToSolarDrivers,
+  crossRelateSolarWindToOtherGraphs,
+} from "@/lib/dashboardChartAnalysis";
+import {
   buildSolarWindEducationalAnnotations,
   SOLAR_WIND_EDU_TEXT,
   type SolarWindEduKey,
@@ -314,6 +319,30 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
   const speed = latestSample(wind, wind?.speed);
   const density = latestSample(wind, wind?.density);
   const observedKp = latestSample(kp, kp?.observed);
+  const peakSpeed = samplesInWindow(wind, wind?.speed, domain.min, domain.max).reduce<number | null>(
+    (best, sample) => (best == null || sample.value > best ? sample.value : best),
+    null,
+  );
+  const mostSouthBz = samplesInWindow(imf, imf?.bz, domain.min, domain.max).reduce<number | null>(
+    (best, sample) => (best == null || sample.value < best ? sample.value : best),
+    null,
+  );
+  const peakKp = samplesInWindow(kp, kp?.observed, domain.min, domain.max).reduce<number | null>(
+    (best, sample) => (best == null || sample.value > best ? sample.value : best),
+    null,
+  );
+  const troughDst = samplesInWindow(dst, dst?.dst, domain.min, domain.max).reduce<number | null>(
+    (best, sample) => (best == null || sample.value < best ? sample.value : best),
+    null,
+  );
+  const newsCross = {
+    windPeakKms: peakSpeed,
+    windLatestKms: speed,
+    bzMinNtt: mostSouthBz,
+    bzLatestNtt: bz,
+    peakKp,
+    troughDst,
+  };
   const snapshot = [
     {
       label: "What is happening",
@@ -472,8 +501,32 @@ function SolarWindExplainer({ monitor, now, ekfPoints }: {
         const chartHeight = typeof window !== "undefined" && window.matchMedia("(max-width: 720px)").matches
           ? 240
           : 320;
+        const insights =
+          panel.name === "Solar wind speed" || panel.name === "Proton density" || panel.name === "Dynamic pressure" || panel.name === "Proton temperature"
+            ? crossRelateSolarWindToOtherGraphs({
+                ...newsCross,
+                peakSpeed,
+                latestSpeed: speed,
+              })
+            : panel.name === "Magnetic field Bz" || panel.name === "Magnetic field strength Bt"
+              ? crossRelateImfToOtherGraphs({
+                  ...newsCross,
+                  mostSouthBz,
+                  latestBz: bz,
+                })
+              : panel.name === "Observed Kp" || panel.name === "Kyoto Dst"
+                ? crossRelateKpDstToSolarDrivers({
+                    peakKp: peakKp != null ? { time: domain.max, value: peakKp } : null,
+                    troughDst: troughDst != null ? { time: domain.max, value: troughDst } : null,
+                    windPeakKms: peakSpeed,
+                    bzMinNtt: mostSouthBz,
+                  })
+                : [
+                    "Cross-read this annotated panel with GOES soft X-ray (Solar Activity / Live Metric), L1 wind/Bz, Kp/Dst and Zimbabwe VTEC/S4 before claiming a local GNSS impact.",
+                  ];
         const analysis: ChartAnalysisBlock = {
-          lead: `This graph means ${panel.name} in the annotated solar-wind window from ${utc(domain.min)} to ${utc(domain.max)} UTC.`,
+          lead: `This graph means ${panel.name} in the annotated solar-wind window from ${utc(domain.min)} to ${utc(domain.max)} UTC. Cross-read neighbouring drivers and Zimbabwe TEC/S4.`,
+          insights,
           bullets: [
             panel.meaning,
             ...(eduNote?.caption ? [eduNote.caption] : []),

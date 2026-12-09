@@ -44,7 +44,13 @@ function kindTone(kind: string): string {
   return styles.kindWatch;
 }
 
-export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarActivityFull | null }) {
+export default function ScientificSpaceWeatherUpdates({
+  solar,
+  kp = null,
+}: {
+  solar: SolarActivityFull | null;
+  kp?: number | null;
+}) {
   const [discussion, setDiscussion] = useState<ScientificDiscussion | null>(null);
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -108,8 +114,8 @@ export default function ScientificSpaceWeatherUpdates({ solar }: { solar: SolarA
   }, [solar]);
   const shown = bulletins.slice(0, BULLETIN_CAP);
   const stale = discussion?.status !== "current" || !discussion.issued_at || now-Date.parse(discussion.issued_at)>18*3600_000;
-  const analysis = analyzeScientificUpdates(solar, bulletins.length, discussion?.status ?? null);
-  const revision = `${solar?.updated ?? ""}:${bulletins.length}:${discussion?.issued_at ?? ""}:${discussion?.status ?? ""}`;
+  const analysis = analyzeScientificUpdates(solar, bulletins.length, discussion?.status ?? null, kp);
+  const revision = `${solar?.updated ?? ""}:${bulletins.length}:${discussion?.issued_at ?? ""}:${discussion?.status ?? ""}:${kp ?? "na"}`;
   return <AnalysisExplainPanel analysis={analysis} label="Scientific space-weather updates" revision={revision}>
   <section className={`card ${styles.panel}`} aria-labelledby="scientific-updates-title">
     <SwSectionBanner

@@ -580,7 +580,10 @@ export function analyzeKpDstTimeline(
   return { lead, insights, bullets };
 }
 
-export function analyzeKpTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeKpTimeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const peak = peakPoint(points);
   const latest = latestPoint(points);
   const vals = validValues(points);
@@ -592,13 +595,27 @@ export function analyzeKpTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
   if (peak) bullets.push(`Peak Kp ${fmt(peak.v)} on ${dayKey(peak.t)} — ${kpStormClass(peak.v)}.`);
   if (latest) bullets.push(`Latest Kp ${fmt(latest.v)} — ${kpStormClass(latest.v)}. Confirm operational effects with Dst, local S4/ROTI, TEC gradients, and receiver tracking quality.`);
   if (stormSamples) bullets.push(`${stormSamples} plotted sample${stormSamples === 1 ? "" : "s"} reached the Kp ≥ 5 storm threshold.`);
+  const insights = crossRelateKpDstToSolarDrivers({
+    peakKp: peak ? { time: Date.parse(peak.t), value: peak.v } : null,
+    troughDst: cross?.troughDst != null ? { time: Date.now(), value: cross.troughDst } : null,
+    g1Count: stormSamples,
+    activeKp4Count: vals.filter((value) => value >= 4 && value < 5).length,
+    flares: cross?.flares,
+    windPeakKms: cross?.windPeakKms,
+    bzMinNtt: cross?.bzMinNtt,
+    coronalHoleStream: cross?.coronalHoleStream,
+  });
   return {
-    lead: peak && peak.v >= 5 ? "Planetary Kp reaches storm level in this window. Confirm Bz and the Zimbabwe TEC trace before a local impact line." : "Planetary Kp stays below G1 in this window. Kp 4, if present, is active and is not a storm.",
+    lead: peak && peak.v >= 5 ? "Planetary Kp reaches storm level in this window. Confirm Bz and the Zimbabwe TEC trace before a local impact line." : "Planetary Kp stays below G1 in this window. Kp 4, if present, is active and is not a storm. Cross-read GOES M/X and L1 wind/Bz.",
+    insights,
     bullets,
   };
 }
 
-export function analyzeDstTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeDstTimeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const trough = troughPoint(points);
   const latest = latestPoint(points);
   const vals = validValues(points);
@@ -609,8 +626,18 @@ export function analyzeDstTimeline(points: TimelinePoint[]): ChartAnalysisBlock 
   if (trough) bullets.push(`Most negative Dst ${fmt(trough.v, 0)} nT on ${dayKey(trough.t)} — ${dstStormNote(trough.v)}.`);
   if (latest) bullets.push(`Latest Dst ${fmt(latest.v, 0)} nT. A single sharp point should be verified against neighbouring hourly samples and Kp before declaring a storm main phase.`);
   if (stormSamples) bullets.push(`${stormSamples} plotted sample${stormSamples === 1 ? "" : "s"} crossed the −50 nT storm threshold.`);
+  const insights = crossRelateKpDstToSolarDrivers({
+    peakKp: cross?.peakKp != null ? { time: Date.now(), value: cross.peakKp } : null,
+    troughDst: trough ? { time: Date.parse(trough.t), value: trough.v } : null,
+    dstThrough50Count: stormSamples,
+    flares: cross?.flares,
+    windPeakKms: cross?.windPeakKms,
+    bzMinNtt: cross?.bzMinNtt,
+    coronalHoleStream: cross?.coronalHoleStream,
+  });
   return {
-    lead: trough && trough.v <= -50 ? "The ring current is in a storm-level depression. Pair the time with southward Bz and with Kp before writing the main phase." : "Dst stays above the −50 nT storm threshold in this window.",
+    lead: trough && trough.v <= -50 ? "The ring current is in a storm-level depression. Pair the time with southward Bz and with Kp before writing the main phase." : "Dst stays above the −50 nT storm threshold in this window. Cross-read GOES M/X, wind and Bz.",
+    insights,
     bullets,
   };
 }

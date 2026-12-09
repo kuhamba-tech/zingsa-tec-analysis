@@ -32,6 +32,11 @@ export const HELIOSPHERIC_CHAIN_LEAD =
 export function analyzeHeliosphericOverview(): ChartAnalysisBlock {
   return {
     lead: HELIOSPHERIC_CHAIN_LEAD,
+    insights: [
+      "Cross-read order on these panels: GOES protons (radiation) → IMF Bz (coupling) → solar wind (arrival energy) → Kp/Dst (planetary response) → Zimbabwe VTEC/S4.",
+      "GOES soft X-ray M/X peaks (Live Metric / Solar Activity) are the flare beat — they are not coronal-hole eruptions and do not by themselves set Kp.",
+      "A Zimbabwe TEC change needs daylight geometry for flares, or sustained southward Bz with wind and Kp/Dst for storms — never invent local impact from L1 alone.",
+    ],
     bullets: [
       HOW_BULLETINS_ARE_WRITTEN,
       CYCLE_25_SCALE,
@@ -285,7 +290,10 @@ export function analyzeGoesXrayExplanation(opts?: {
   };
 }
 
-export function analyzeProtonFluxPanel(data: HeliosphericMonitorResponse | null): ChartAnalysisBlock {
+export function analyzeProtonFluxPanel(
+  data: HeliosphericMonitorResponse | null,
+  brief: SolarWindBriefContext = null,
+): ChartAnalysisBlock {
   const series = data?.protons.series ?? {};
   const channel10 = series[">=10 MeV"] ?? [];
   const vals = channel10.filter((v): v is number => v != null && Number.isFinite(v));
@@ -293,9 +301,30 @@ export function analyzeProtonFluxPanel(data: HeliosphericMonitorResponse | null)
   const latest10 = vals.length ? vals[vals.length - 1] : null;
   const floor10 = vals.length ? Math.min(...vals) : null;
   const quiet = peak10 != null && peak10 < 10;
+  const speedVals = (data?.solar_wind.speed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const windPeak = speedVals.length ? Math.max(...speedVals) : null;
+  const kpVals = (data?.kp.observed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const peakKp = kpVals.length ? Math.max(...kpVals) : null;
+
+  const insights = [
+    latest10 != null && peak10 != null
+      ? `≥10 MeV protons: latest ${latest10.toFixed(2)} pfu · peak ${peak10.toFixed(2)} pfu${quiet ? " — below the NOAA S1 threshold of 10 pfu." : " — at/above S1 territory; read radiation separately from Kp."}`
+      : "No ≥10 MeV proton samples are available in this RTSW/GOES proton window.",
+    brief?.earth_directed_cme === true
+      ? "Earth-directed CME is flagged in the brief — proton rises can accompany eruptive events, but soft X-ray M/X class alone does not prove an SEP."
+      : "Pair this proton chart with the GOES soft X-ray M/X peaks and CME catalogue: confined flares often leave protons quiet.",
+    windPeak != null
+      ? `Paired L1 wind peak ${Math.round(windPeak)} km/s — CME sheaths can raise both wind and particles; coronal-hole streams usually do not produce S-scale proton storms.`
+      : "Paired solar-wind speed is unavailable for this proton reading.",
+    peakKp != null
+      ? `Paired peak Kp ${peakKp.toFixed(1)} — radiation (S-scale) and geomagnetic (G-scale) hazards are separate; Zimbabwe TEC/S4 still decide local GNSS impact.`
+      : "Paired Kp is unavailable — do not map proton flux onto a G-scale storm.",
+    "Chain: GOES X-ray (flare) → protons (radiation) → wind/Bz → Kp/Dst → Zimbabwe TEC/S4. This panel is not the first explanation of a local TEC change.",
+  ];
 
   return {
-    lead: "This graph shows the GOES proton flux at Earth over the last three days. The four lines are the integral channels above 10, 50, 100 and 500 MeV, in particle flux units. Its importance is the radiation and high-frequency radio hazard: a sharp rise is an energetic-particle event. Read it separately from the soft X-ray flare and from the coronal mass ejection that can later change Zimbabwe TEC.",
+    lead: "This graph shows the GOES proton flux at Earth over the last three days. The four lines are the integral channels above 10, 50, 100 and 500 MeV, in particle flux units. Its importance is the radiation and high-frequency radio hazard: a sharp rise is an energetic-particle event. Read it with GOES soft X-ray and the CME brief — separately from the coronal mass ejection that can later change Zimbabwe TEC.",
+    insights,
     bullets: [
       latest10 != null && peak10 != null
         ? `In the ≥10 MeV channel the latest flux is ${latest10.toFixed(2)} pfu and the peak in this window is ${peak10.toFixed(2)} pfu${floor10 != null ? `. The channel stayed between ${floor10.toFixed(2)} and ${peak10.toFixed(2)} pfu` : ""}.`
@@ -812,7 +841,7 @@ export function analyzeHeliosphericPanel(
     case "overview":
       return analyzeHeliosphericOverview();
     case "protons":
-      return analyzeProtonFluxPanel(data);
+      return analyzeProtonFluxPanel(data, brief);
     case "imf":
       return analyzeImfPanel(data);
     case "solar_wind":

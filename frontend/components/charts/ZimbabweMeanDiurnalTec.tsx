@@ -13,6 +13,10 @@ import {
 } from "chart.js";
 import { Line } from "react-chartjs-2";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
+import { crossRelateVtecToOtherGraphs } from "@/lib/dashboardChartAnalysis";
+import { getSolarActivity, getHeliosphericMonitor } from "@/lib/api";
+import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
+import type { HeliosphericMonitorResponse, SolarActivityFull } from "@/lib/types";
 import { getGlobalVtecByStation, getLiveVtecByStation } from "@/lib/api";
 import type { LiveStationVtecSeries } from "@/lib/types";
 import {
@@ -292,6 +296,29 @@ export default function ZimbabweMeanDiurnalTec({
   const [region, setRegion] = useState<RegionChoice>(analysisDomain ? "all" : null);
   const [explainOpen, setExplainOpen] = useState(false);
   const explainRef = useRef<HTMLElement | null>(null);
+  const [driverSolar, setDriverSolar] = useState<SolarActivityFull | null>(null);
+  const [driverHelio, setDriverHelio] = useState<HeliosphericMonitorResponse | null>(() => peekHeliosphericMonitor());
+
+  useEffect(() => {
+    let cancelled = false;
+    getSolarActivity()
+      .then((payload) => {
+        if (!cancelled) setDriverSolar(payload);
+      })
+      .catch(() => {
+        /* Optional cross-graph context. */
+      });
+    getHeliosphericMonitor(false, true)
+      .then((payload) => {
+        if (!cancelled) setDriverHelio(payload);
+      })
+      .catch(() => {
+        /* Keep peeked cache if present. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -567,15 +594,45 @@ export default function ZimbabweMeanDiurnalTec({
       const direction = gap >= 0 ? "above" : "below";
       return `${band.label}: at ${hourLabel(observed.hour)} the DLR map is ${sameHour.toFixed(1)} TECU, ${Math.abs(gap).toFixed(1)} TECU ${direction} the observed mean of ${observed.value.toFixed(1)} TECU. The map is a smooth large-scale product, so that offset is not a storm rating.`;
     }).filter((line): line is string => line != null);
+    const tecPeaks = visibleBands
+      .map((band) => hourReading(stats[band.id], "peak")?.value ?? null)
+      .filter((value): value is number => value != null && Number.isFinite(value));
+    const tecLatests = visibleBands
+      .map((band) => hourReading(stats[band.id], "last")?.value ?? null)
+      .filter((value): value is number => value != null && Number.isFinite(value));
+    const kpVals = (driverHelio?.kp.observed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const dstVals = (driverHelio?.dst?.dst ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const bzVals = (driverHelio?.imf.bz ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+    const flares = (driverSolar?.xray_timeline ?? [])
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux >= 1e-5
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null)
+      .slice(-6);
+    const insights = crossRelateVtecToOtherGraphs({
+      tecPeak: tecPeaks.length ? Math.max(...tecPeaks) : null,
+      tecLatest: tecLatests.length ? tecLatests[tecLatests.length - 1]! : null,
+      tecPeakTecu: tecPeaks.length ? Math.max(...tecPeaks) : null,
+      flares,
+      peakKp: kpVals.length ? Math.max(...kpVals) : null,
+      troughDst: dstVals.length ? Math.min(...dstVals) : null,
+      bzMinNtt: bzVals.length ? Math.min(...bzVals) : null,
+      f107LatestSfu: null,
+    });
     return {
-      lead: `This graph means the mean GOPI code TEC at each Universal Time hour for ${regionTitle}. ${regionNote} The solid line is that observed mean. The bars are the standard deviation of the measured samples in that hour. The dashed line, when it is drawn, is the DLR global TEC map sampled at the same stations and averaged in the same hour. Surveyor General sites are left out. Its importance is the diurnal shape: the rise through the morning is the ordinary solar-EUV curve. Compare a disturbed day with a quiet day in the same region before writing a geomagnetic sentence. Period: ${period}.`,
+      lead: `This graph means the mean GOPI code TEC at each Universal Time hour for ${regionTitle}. ${regionNote} The solid line is that observed mean. The bars are the standard deviation of the measured samples in that hour. The dashed line, when it is drawn, is the DLR global TEC map sampled at the same stations and averaged in the same hour. Surveyor General sites are left out. Its importance is the diurnal shape: the rise through the morning is the ordinary solar-EUV curve. Cross-read GOES M/X and Live Metric Kp/Dst/Bz before a geomagnetic sentence. Period: ${period}.`,
+      insights,
       bullets: [
         `${coverage} stations contribute to this plot.`,
         ...observedLines,
         ...globalLines,
       ],
     };
-  }, [globalRows, globalStats, period, regionNote, regionTitle, stats, visibleBands]);
+  }, [globalRows, globalStats, period, regionNote, regionTitle, stats, visibleBands, driverHelio, driverSolar]);
 
   useAutoOpenOnView(explainRef, explainOpen, setExplainOpen, {
     enabled: Boolean(rows && plottedDatasets.length),

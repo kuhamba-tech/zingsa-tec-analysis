@@ -922,10 +922,32 @@ export default function SpaceWeatherClient({
     ...currentStationPoints,
   ], streamCount);
 
-  const timelineAnalyses = useMemo(() => ({
-    f107: analyzeF107Timeline(f107Points),
-    stations: analyzeStationsOnlineTimeline(stationsOnlinePoints),
-  }), [f107Points, stationsOnlinePoints]);
+  const timelineAnalyses = useMemo(() => {
+    const mxFlares = (sa?.xray_timeline ?? [])
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux >= 1e-5
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null)
+      .slice(-8);
+    const cross = {
+      flares: mxFlares,
+      windPeakKms: sa?.solar_wind?.speed ?? sw?.plasma_speed ?? null,
+      windLatestKms: sa?.solar_wind?.speed ?? sw?.plasma_speed ?? null,
+      bzMinNtt: sa?.solar_wind?.bz ?? null,
+      bzLatestNtt: sa?.solar_wind?.bz ?? null,
+      peakKp: kp,
+      s4Peak: s4,
+      f107LatestSfu: f107,
+    };
+    return {
+      f107: analyzeF107Timeline(f107Points, cross),
+      stations: analyzeStationsOnlineTimeline(stationsOnlinePoints),
+    };
+  }, [f107Points, stationsOnlinePoints, sa, sw?.plasma_speed, kp, s4, f107]);
 
   /** Shared UTC span for secondary Live Metric cards (driver/local stack has its own sync). */
   const liveMetricTimeDomain = useMemo(() => {
@@ -1503,7 +1525,7 @@ export default function SpaceWeatherClient({
 
           <EarthsideSolarNews solar={sa} kp={sw?.kp ?? null} />
 
-          <ScientificSpaceWeatherUpdates solar={sa} />
+          <ScientificSpaceWeatherUpdates solar={sa} kp={kp} />
 
           {/* NOAA SWPC status bar */}
           <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", padding: "0.5rem 0.8rem", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "8px", fontSize: "0.85rem", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase" }}>
@@ -1541,9 +1563,9 @@ export default function SpaceWeatherClient({
           {/* Active Regions + CME table side by side */}
           <div className="sw-double-grid">
             <AnalysisExplainPanel
-              analysis={analyzeFlareCatalogue(sa)}
+              analysis={analyzeFlareCatalogue(sa, kp)}
               label="Flare-associated sources catalogue"
-              revision={`flares:${sa?.updated ?? ""}:${activeRegionRows.length}:${donkiFlares.length}`}
+              revision={`flares:${sa?.updated ?? ""}:${activeRegionRows.length}:${donkiFlares.length}:${kp ?? "na"}`}
             >
             <div className="card">
               <div style={{ display: "flex", gap: "0.7rem", alignItems: "center", marginBottom: "0.7rem" }}>
@@ -1571,9 +1593,9 @@ export default function SpaceWeatherClient({
             </AnalysisExplainPanel>
 
             <AnalysisExplainPanel
-              analysis={analyzeCmeCatalogue(sa)}
+              analysis={analyzeCmeCatalogue(sa, kp)}
               label="Coronal Mass Ejections"
-              revision={`cme:${sa?.updated ?? ""}:${cmeTableRows.length}`}
+              revision={`cme:${sa?.updated ?? ""}:${cmeTableRows.length}:${kp ?? "na"}`}
             >
             <div className="card">
               <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Coronal Mass Ejections (CME)</div>
@@ -1593,9 +1615,9 @@ export default function SpaceWeatherClient({
 
           {/* Solar Radio Bursts */}
           <AnalysisExplainPanel
-            analysis={analyzeRadioBurstTable(radioBurstRows.length)}
+            analysis={analyzeRadioBurstTable(radioBurstRows.length, flareClass)}
             label="Solar radio observations"
-            revision={`radio:${sa?.updated ?? ""}:${radioBurstRows.length}`}
+            revision={`radio:${sa?.updated ?? ""}:${radioBurstRows.length}:${flareClass}`}
           >
           <div className="card">
             <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Solar radio observations</div>
@@ -1618,6 +1640,8 @@ export default function SpaceWeatherClient({
               s4,
               rtk: impact.rtk,
               scint: impact.scint,
+              windKms: sa?.solar_wind?.speed ?? sw?.plasma_speed ?? null,
+              bzNtt: sa?.solar_wind?.bz ?? null,
             })}
             label="Estimated operational context"
             revision={`impact:${flareClass}:${kp ?? "na"}:${s4 ?? "na"}:${impact.rtk}`}

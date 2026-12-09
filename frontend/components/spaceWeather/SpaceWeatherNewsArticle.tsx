@@ -9,6 +9,7 @@ import {
   analyzeKpTimeline,
   analyzeSolarWindTimeline,
   analyzeTecTimeline,
+  crossRelateImfToOtherGraphs,
 } from "@/lib/dashboardChartAnalysis";
 import { loadLineChart } from "@/lib/loadLineChart";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
@@ -176,7 +177,26 @@ function seriesAnalysis(
   if (seriesKey === "dst") return analyzeDstTimeline(points);
   if (seriesKey === "vtec") return analyzeTecTimeline(points);
   const peak = samples.reduce((best, sample) => (sample.value >= best.value ? sample : best), samples[0]);
+  const trough = samples.reduce((best, sample) => (sample.value <= best.value ? sample : best), samples[0]);
   const latest = samples[samples.length - 1];
+  if (seriesKey === "bz" || seriesKey === "bt") {
+    return {
+      lead: `What ${label} shows in this news window — cross-read solar wind speed, Kp/Dst and Zimbabwe TEC/S4.`,
+      insights: crossRelateImfToOtherGraphs({
+        mostSouthBz: seriesKey === "bz" ? trough.value : null,
+        latestBz: seriesKey === "bz" ? latest.value : null,
+        bzMinNtt: seriesKey === "bz" ? trough.value : null,
+        bzLatestNtt: seriesKey === "bz" ? latest.value : null,
+      }),
+      bullets: [
+        `${label} is plotted from measured NOAA samples in this bulletin window. Gaps stay empty.`,
+        ...(eduNote?.caption ? [eduNote.caption] : []),
+        seriesKey === "bz"
+          ? `Most southward ${formatNumber(trough.value)} nT · latest ${formatNumber(latest.value)} nT.`
+          : `Peak ${formatNumber(peak.value)} nT · latest ${formatNumber(latest.value)} nT.`,
+      ],
+    };
+  }
   const bullets = [
     `${label} is plotted from measured NOAA / Kyoto samples in this bulletin window. Gaps stay empty.`,
   ];
@@ -186,7 +206,10 @@ function seriesAnalysis(
     `Latest ${formatNumber(latest.value)} at ${new Date(latest.time).toISOString().slice(0, 16).replace("T", " ")} UTC.`,
   );
   return {
-    lead: `What ${label} shows in this news window.`,
+    lead: `What ${label} shows in this news window. Cross-read GOES X-ray, L1 wind/Bz, Kp/Dst and Zimbabwe TEC/S4.`,
+    insights: [
+      "Chain for news charts: GOES M/X (Solar Activity) → this L1 / index series → Kp/Dst → Zimbabwe VTEC/S4 before a local GNSS sentence.",
+    ],
     bullets,
   };
 }

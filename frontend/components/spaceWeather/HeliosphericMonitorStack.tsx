@@ -15,6 +15,7 @@ import {
   sharedSampleTimeDomain,
   utcTimeAxisProps,
 } from "@/lib/chartTimeAxis";
+import { crossRelateKpDstToSolarDrivers } from "@/lib/dashboardChartAnalysis";
 import {
   analyzeHeliosphericOverview,
   analyzeHeliosphericPanel,
@@ -107,13 +108,57 @@ function PanelShell({
   );
 }
 
-function dstPressureAnalysis(data: HeliosphericMonitorResponse | null): ChartAnalysisBlock {
+function dstPressureAnalysis(
+  data: HeliosphericMonitorResponse | null,
+  brief: SolarBriefResponse | null = null,
+): ChartAnalysisBlock {
   const dstVals = (data?.dst?.dst ?? []).filter((v): v is number => v != null && Number.isFinite(v));
   const pressureVals = (data?.solar_wind.pressure ?? []).filter((v): v is number => v != null && Number.isFinite(v));
   const trough = dstVals.length ? Math.min(...dstVals) : null;
   const peakPressure = pressureVals.length ? Math.max(...pressureVals) : null;
+  const speedVals = (data?.solar_wind.speed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const windPeak = speedVals.length ? Math.max(...speedVals) : null;
+  const bzVals = (data?.imf.bz ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const bzMin = bzVals.length ? Math.min(...bzVals) : null;
+  const kpVals = (data?.kp.observed ?? []).filter((v): v is number => v != null && Number.isFinite(v));
+  const peakKp = kpVals.length ? Math.max(...kpVals) : null;
+  const dstTimes = data?.dst?.times ?? [];
+  let troughTimed: { time: number; value: number } | null = null;
+  for (let i = 0; i < (data?.dst?.dst ?? []).length; i += 1) {
+    const value = data?.dst?.dst?.[i];
+    const time = Date.parse(dstTimes[i] ?? "");
+    if (value == null || !Number.isFinite(value) || !Number.isFinite(time)) continue;
+    if (!troughTimed || value < troughTimed.value) troughTimed = { time, value };
+  }
+  let peakKpTimed: { time: number; value: number } | null = null;
+  const kpTimes = data?.kp.times ?? [];
+  for (let i = 0; i < (data?.kp.observed ?? []).length; i += 1) {
+    const value = data?.kp.observed?.[i];
+    const time = Date.parse(kpTimes[i] ?? "");
+    if (value == null || !Number.isFinite(value) || !Number.isFinite(time)) continue;
+    if (!peakKpTimed || value > peakKpTimed.value) peakKpTimed = { time, value };
+  }
+  const insights = crossRelateKpDstToSolarDrivers({
+    peakKp: peakKpTimed,
+    troughDst: troughTimed,
+    g1Count: kpVals.filter((v) => v >= 5).length,
+    activeKp4Count: kpVals.filter((v) => v >= 4 && v < 5).length,
+    dstThrough50Count: dstVals.filter((v) => v <= -50).length,
+    windPeakKms: windPeak,
+    bzMinNtt: bzMin,
+    coronalHoleStream: brief?.coronal_hole_stream ?? null,
+  });
   return {
-    lead: "This graph compares solar-wind dynamic pressure with Kyoto Dst. Pressure rises mark compressions or shocks at Earth; Dst falling through −50 nT marks a ring-current storm. Read them together with Bz — pressure alone is not a Zimbabwe TEC forecast.",
+    lead: "This graph compares solar-wind dynamic pressure with Kyoto Dst. Pressure rises mark compressions or shocks at Earth; Dst falling through −50 nT marks a ring-current storm. Read them with GOES M/X, Bz and Kp — pressure alone is not a Zimbabwe TEC forecast.",
+    insights: [
+      ...insights,
+      peakPressure != null
+        ? `Peak dynamic pressure ${peakPressure.toFixed(1)} nPa — compare timing with solar-wind speed jumps and any Earth-directed CME on the Solar Activity tab.`
+        : "No dynamic-pressure samples are available in this live window.",
+      peakKp != null
+        ? `Paired peak Kp ${peakKp.toFixed(1)} — open the Kp bars and Zimbabwe VTEC/S4 when Dst and pressure move together.`
+        : "Paired Kp is unavailable in this live window.",
+    ],
     bullets: [
       trough != null
         ? `Most negative Dst in this live window is ${Math.round(trough)} nT${trough <= -50 ? " — storm-level ring current." : "."}`
@@ -251,15 +296,23 @@ export default function HeliosphericMonitorStack({ only, showWindBz = false }: {
   const feedRevision = data?.updated_utc ?? `${data?.protons.labels.length ?? 0}:${data?.imf.labels.length ?? 0}`;
   const windBzBlock = useMemo(() => analyzeSolarWindPanel(data, brief), [data, brief]);
   const imfBlock = useMemo(() => analyzeImfPanel(data), [data]);
-  const windCombined: ChartAnalysisBlock = useMemo(() => ({
-    lead: "Solar wind velocity with IMF Bz (GSM) on a shared UTC axis. Speed sets arrival energy; sustained southward Bz couples energy into Earth's magnetosphere.",
-    bullets: [
-      ...windBzBlock.bullets.slice(0, 2),
-      ...imfBlock.bullets.slice(0, 2),
-      "Zimbabwe impact: southward Bz lasting hours with elevated speed is the usual precursor window for ionospheric disturbance — check live TEC and S4 next.",
-    ],
-  }), [windBzBlock, imfBlock]);
-  const dstPressureBlock = useMemo(() => dstPressureAnalysis(data), [data]);
+  const windCombined: ChartAnalysisBlock = useMemo(() => {
+    const insights = [
+      ...(windBzBlock.insights ?? []),
+      ...(imfBlock.insights ?? []),
+      "Combined reading: elevated L1 speed plus sustained southward Bz is the usual precursor for Kp/Dst disturbance — then check Zimbabwe VTEC and S4. GOES M/X peaks alone do not prove this wind is flare ejecta.",
+    ].filter((line, index, all) => Boolean(line) && all.indexOf(line) === index);
+    return {
+      lead: "Solar wind velocity with IMF Bz (GSM) on a shared UTC axis. Speed sets arrival energy; sustained southward Bz couples energy into Earth's magnetosphere. Cross-read GOES M/X, Kp/Dst and Zimbabwe TEC.",
+      insights,
+      bullets: [
+        ...windBzBlock.bullets.slice(0, 2),
+        ...imfBlock.bullets.slice(0, 2),
+        "Zimbabwe impact: southward Bz lasting hours with elevated speed is the usual precursor window for ionospheric disturbance — check live TEC and S4 next.",
+      ],
+    };
+  }, [windBzBlock, imfBlock]);
+  const dstPressureBlock = useMemo(() => dstPressureAnalysis(data, brief), [data, brief]);
   const hasFeedErrors = Object.values(data?.errors ?? {}).some(Boolean);
   const retryFeeds = () => {
     setError(null);
