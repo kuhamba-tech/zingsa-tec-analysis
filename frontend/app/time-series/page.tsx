@@ -51,6 +51,9 @@ const INTERMAGNET_OBSERVATORIES = [
   { code: "KMH", label: "KMH — Keetmanshoop, Namibia" },
 ];
 
+const GUVI_DEFAULT_DATE = "2004-04-01";
+const GUVI_ARCHIVE_START = "2002-01-01";
+const GUVI_ARCHIVE_END = "2007-12-31";
 const GUVI_REFERENCE_DATES = ["2021-11-03", "2021-11-04", "2021-11-05"];
 
 const IONOSONDE_STATIONS = [
@@ -416,7 +419,8 @@ export default function TimeSeriesPage() {
   };
   const [ionosondeDay, setIonosondeDay] = useState(1);
   const [ionosondeCode, setIonosondeCode] = useState("MU12K");
-  const [guviDate, setGuviDate] = useState("2021-11-03");
+  const [guviDate, setGuviDate] = useState(GUVI_DEFAULT_DATE);
+  const guviDateInArchive = guviDate >= GUVI_ARCHIVE_START && guviDate <= GUVI_ARCHIVE_END;
 
   const changeMonthRange = (scope: "source" | "ground", edge: "start" | "end", year: number, month: number) => {
     const ground = scope === "ground";
@@ -749,7 +753,6 @@ export default function TimeSeriesPage() {
             { label: "6 Months", months: 6 },
             { label: "1 Year", months: 12 },
             { label: "Since Jan 2024", months: 1096 },
-            { label: "Since Jan 2024", months: 1096 },
           ].map((preset) => (
             <button
               key={preset.label}
@@ -792,8 +795,8 @@ export default function TimeSeriesPage() {
           </p>
         )}
         <p style={{ margin: 0, fontSize: "0.8rem", color: "#fff" }}>
-          Choose the start and end days with the calendars. Select the same date in both calendars for one day. Click Load all sources to apply.
-          {" "}Chosen dates: {sourceStartDate} to {sourceEndDate} UTC.
+          <strong>Chosen range</strong>{" "}{sourceStartDate} to {sourceEndDate} UTC.
+          {" "}Select the same date in both calendars for one day. Click Load all sources to apply.
         </p>
         {start && end && (
           <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
@@ -830,8 +833,10 @@ export default function TimeSeriesPage() {
             {guviLoading ? "Loading O/N2..." : "Load O/N2"}
           </button>
         </div>
-        <div style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-          Selected O/N2 date: {guviDate}. Load O/N2 to check measured regional samples. NASA test date: 1 April 2004.
+        <div role="status" style={{ fontSize: "0.8rem" }}>
+          {guviDateInArchive
+            ? "This date is within the measured archive. Load O/N2 to check for regional samples."
+            : "This date is outside the measured archive. Load O/N2 for reference metadata only."}
         </div>
         {guviLoading && (
           <div className="empty-state">Loading TIMED/GUVI O/N2 observations...</div>

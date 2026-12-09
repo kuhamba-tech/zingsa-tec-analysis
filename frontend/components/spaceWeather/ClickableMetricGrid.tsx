@@ -409,8 +409,10 @@ function MetricCardButton({
       {showDstScale ? <DstScaleLegend activeCode={activeDstCode ?? null} /> : null}
       {note ? <div className="sw-metric-note">{note}</div> : null}
       <div className="sw-metric-meta">
-        {freshness && freshness !== "DELAYED" && (
-          <span className={freshnessClass(freshness)}>{freshness}</span>
+        {freshness && (
+          <span className={freshnessClass(freshness)}>
+            {freshness === "LIVE" ? "CURRENT" : freshness}
+          </span>
         )}
         {source && <span className="sw-metric-source">{source}</span>}
         {observedAt && <span className="sw-metric-observed">{observedAt}</span>}

@@ -31,7 +31,9 @@ const EquatorialElectricFieldChart = dynamic(
   { ssr: false, loading: () => sectionFallback },
 );
 import { monitoringFreshness, observationTime } from "@/lib/monitoringStatus";
+import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
 import HomeStormAlertBanner from "@/components/layout/HomeStormAlertBanner";
+import SpaceWeatherStatusStrip from "@/components/spaceWeather/SpaceWeatherStatusStrip";
 import {
   afterNextPaint,
   getInitialLoadProfile,
@@ -522,6 +524,7 @@ export default function SpaceWeatherClient({
   const [tab, setTab] = useState(0);
   const observatory = useObservatorySnapshot();
   const [xrayRange, setXrayRange] = useState<"6H" | "1D" | "3D" | "7D" | "30D">("1D");
+  const { audience, setAudience, isEngineer } = useSpaceWeatherAudience();
 
   useEffect(() => {
     try {
@@ -1208,6 +1211,16 @@ export default function SpaceWeatherClient({
         </div>
       </div>
 
+      <SpaceWeatherStatusStrip
+        sw={sw}
+        solar={sa}
+        liveStationCounts={liveStationCounts}
+        now={now}
+        audience={audience}
+        onAudienceChange={setAudience}
+        onJumpTab={setTab}
+      />
+
       <div className="sw-monitor-status" role="status">
         <span
           className={`sw-feed-state sw-feed-state-${!sw && !sa ? "unavailable" : overallStatus.toLowerCase()}`}
@@ -1310,16 +1323,18 @@ export default function SpaceWeatherClient({
           >
             <CauseEffectTimelineStack variant="overview" />
           </DeferredMount>
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={loadProfile.lightPayload ? 72 : 120}
-            rootMargin="40px 0px"
-            minDelayMs={(loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs) + 1200}
-            fallback={sectionFallback}
-          >
-            <IndexScaleReference />
-            <AdvancedScientificIndices sw={sw} solar={sa} />
-          </DeferredMount>
+          {isEngineer && (
+            <DeferredMount
+              className="sw-deferred-block"
+              minHeight={loadProfile.lightPayload ? 72 : 120}
+              rootMargin="40px 0px"
+              minDelayMs={(loadProfile.tv ? Math.min(loadProfile.heavyMountDelayMs, 600) : loadProfile.heavyMountDelayMs) + 1200}
+              fallback={sectionFallback}
+            >
+              <IndexScaleReference />
+              <AdvancedScientificIndices sw={sw} solar={sa} />
+            </DeferredMount>
+          )}
         </>
       )}
 
@@ -1364,43 +1379,47 @@ export default function SpaceWeatherClient({
             xrayRange={xrayRange}
             onXrayRangeChange={setXrayRange}
           />
-          <EquatorialElectricFieldChart />
-          {/* F10.7 & Sunspot Number — full multi-cycle record */}
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={240}
-            rootMargin="200px 0px"
-            fallback={sectionFallback}
-          >
-            <SolarCycleFullRecordCharts />
-          </DeferredMount>
-
-          {/* Solar Cycle Progress */}
-          <div className="card">
-            <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Solar Cycle Progress</div>
-            <div className="sw-double-grid sw-double-grid--center">
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                  <span style={{ color: "var(--text-muted)" }}>Solar Cycle</span>
-                  <span style={{ fontWeight: 800 }}>25</span>
+          {isEngineer ? (
+            <>
+              <EquatorialElectricFieldChart />
+              <DeferredMount
+                className="sw-deferred-block"
+                minHeight={240}
+                rootMargin="200px 0px"
+                fallback={sectionFallback}
+              >
+                <SolarCycleFullRecordCharts />
+              </DeferredMount>
+              <div className="card">
+                <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Solar Cycle Progress</div>
+                <div className="sw-double-grid sw-double-grid--center">
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                      <span style={{ color: "var(--text-muted)" }}>Solar Cycle</span>
+                      <span style={{ fontWeight: 800 }}>25</span>
+                    </div>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
+                      <span style={{ color: "var(--text-muted)" }}>Cycle Progress</span>
+                      <span style={{ fontWeight: 800, color: "#f97316" }}>{sc25Progress}%</span>
+                    </div>
+                    <div style={{ height: "10px", background: "#1a2a3a", borderRadius: "5px", overflow: "hidden" }}>
+                      <div style={{ height: "100%", width: `${sc25Progress}%`, background: "linear-gradient(90deg, #22c55e, #eab308, #f97316)", borderRadius: "5px", transition: "width 0.5s" }} />
+                    </div>
+                    <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>Estimated Peak: 2024–2026 (Cycle 25 maximum window)</div>
+                  </div>
+                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.7 }}>
+                    <div>Start: December 2019</div>
+                    <div>Predicted end: ~2031</div>
+                    <div style={{ marginTop: "0.4rem", fontStyle: "italic" }}>Reference cycle window; no synthetic observation values are displayed.</div>
+                  </div>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                  <span style={{ color: "var(--text-muted)" }}>Cycle Progress</span>
-                  <span style={{ fontWeight: 800, color: "#f97316" }}>{sc25Progress}%</span>
-                </div>
-                {/* Progress bar */}
-                <div style={{ height: "10px", background: "#1a2a3a", borderRadius: "5px", overflow: "hidden" }}>
-                  <div style={{ height: "100%", width: `${sc25Progress}%`, background: "linear-gradient(90deg, #22c55e, #eab308, #f97316)", borderRadius: "5px", transition: "width 0.5s" }} />
-                </div>
-                <div style={{ fontSize: "0.85rem", color: "var(--text-muted)" }}>Estimated Peak: 2024–2026 (Cycle 25 maximum window)</div>
               </div>
-              <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", lineHeight: 1.7 }}>
-                <div>Start: December 2019</div>
-                <div>Predicted end: ~2031</div>
-                <div style={{ marginTop: "0.4rem", fontStyle: "italic" }}>Reference cycle window; no synthetic observation values are displayed.</div>
-              </div>
+            </>
+          ) : (
+            <div className="banner banner-info" role="status">
+              Switch to <strong>Engineers</strong> in the status strip for equatorial electric field, solar-cycle records, and deeper analysis panels.
             </div>
-          </div>
+          )}
         </div>
       )}
       {tab === 0 && (
@@ -1560,123 +1579,126 @@ export default function SpaceWeatherClient({
             Open the <strong>Zimbabwe Ionospheric Response</strong> tab for local CORS VTEC.
           </p>
 
-          {/* Active Regions + CME table side by side */}
-          <div className="sw-double-grid">
-            <AnalysisExplainPanel
-              analysis={analyzeFlareCatalogue(sa, kp)}
-              label="Flare-associated sources catalogue"
-              revision={`flares:${sa?.updated ?? ""}:${activeRegionRows.length}:${donkiFlares.length}:${kp ?? "na"}`}
-            >
-            <div className="card">
-              <div style={{ display: "flex", gap: "0.7rem", alignItems: "center", marginBottom: "0.7rem" }}>
-                {/* Mini sun icon */}
-                <svg viewBox="0 0 32 32" width="28" height="28" style={{ flexShrink: 0 }}>
-                  {Array.from({ length: 8 }, (_, i) => {
-                    const a = (i * 45 * Math.PI) / 180;
-                    return <line key={i} x1={16 + 11 * Math.cos(a)} y1={16 + 11 * Math.sin(a)} x2={16 + 14 * Math.cos(a)} y2={16 + 14 * Math.sin(a)} stroke="#f97316" strokeWidth="1.5" strokeLinecap="round" />;
-                  })}
-                  <circle cx="16" cy="16" r="8" fill="#f97316" />
-                </svg>
-                <div className="metric-label">Flare-associated sources ? catalogue</div>
+          {isEngineer ? (
+            <>
+              <div className="sw-double-grid">
+                <AnalysisExplainPanel
+                  analysis={analyzeFlareCatalogue(sa, kp)}
+                  label="Flare-associated sources catalogue"
+                  revision={`flares:${sa?.updated ?? ""}:${activeRegionRows.length}:${donkiFlares.length}:${kp ?? "na"}`}
+                >
+                <div className="card">
+                  <div style={{ display: "flex", gap: "0.7rem", alignItems: "center", marginBottom: "0.7rem" }}>
+                    <svg viewBox="0 0 32 32" width="28" height="28" style={{ flexShrink: 0 }}>
+                      {Array.from({ length: 8 }, (_, i) => {
+                        const a = (i * 45 * Math.PI) / 180;
+                        return <line key={i} x1={16 + 11 * Math.cos(a)} y1={16 + 11 * Math.sin(a)} x2={16 + 14 * Math.cos(a)} y2={16 + 14 * Math.sin(a)} stroke="#f97316" strokeWidth="1.5" strokeLinecap="round" />;
+                      })}
+                      <circle cx="16" cy="16" r="8" fill="#f97316" />
+                    </svg>
+                    <div className="metric-label">Flare-associated sources ? catalogue</div>
+                  </div>
+                  <DataTable
+                    headers={["SOURCE / EVENT", "LARGEST FLARE", "MAG. CLASS", "CATALOGUED FLARES"]}
+                    rows={activeRegionRows}
+                    emptyMsg={donkiLive ? "No flare regions in the last 7 days." : eventFeedUnavailableMsg}
+                  />
+                  {sa?.donki_date_start && (
+                    <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
+                      {eventFeedName} flares · {dateRange}
+                    </div>
+                  )}
+                </div>
+                </AnalysisExplainPanel>
+
+                <AnalysisExplainPanel
+                  analysis={analyzeCmeCatalogue(sa, kp)}
+                  label="Coronal Mass Ejections"
+                  revision={`cme:${sa?.updated ?? ""}:${cmeTableRows.length}:${kp ?? "na"}`}
+                >
+                <div className="card">
+                  <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Coronal Mass Ejections (CME)</div>
+                  <DataTable
+                    headers={["DATE (UTC)", "SPEED (KM/S)", "CONE HALF-ANGLE", "HALO", "EARTH IMPACT"]}
+                    rows={cmeTableRows}
+                    emptyMsg={donkiLive ? "No CME events in the last 7 days." : eventFeedUnavailableMsg}
+                  />
+                  {sa?.donki_date_start && (
+                    <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
+                      {eventFeedName} CME · {dateRange}
+                    </div>
+                  )}
+                </div>
+                </AnalysisExplainPanel>
               </div>
-              <DataTable
-                headers={["SOURCE / EVENT", "LARGEST FLARE", "MAG. CLASS", "CATALOGUED FLARES"]}
-                rows={activeRegionRows}
-                emptyMsg={donkiLive ? "No flare regions in the last 7 days." : eventFeedUnavailableMsg}
-              />
-              {sa?.donki_date_start && (
+
+              <AnalysisExplainPanel
+                analysis={analyzeRadioBurstTable(radioBurstRows.length, flareClass)}
+                label="Solar radio observations"
+                revision={`radio:${sa?.updated ?? ""}:${radioBurstRows.length}:${flareClass}`}
+              >
+              <div className="card">
+                <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Solar radio observations</div>
+                <DataTable
+                  headers={["TIME (UTC)", "TYPE", "FREQUENCY", "INTENSITY", "LOCATION"]}
+                  rows={radioBurstRows}
+                  emptyMsg="A measured radio-burst feed is not connected. GOES flare classes do not establish radio-burst type, frequency or intensity."
+                />
                 <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
-                  {eventFeedName} flares · {dateRange}
+                  NOAA GOES X-ray · proxy from {donkiLive ? eventFeedName : "solar flare events"}
                 </div>
-              )}
-            </div>
-            </AnalysisExplainPanel>
+              </div>
+              </AnalysisExplainPanel>
 
-            <AnalysisExplainPanel
-              analysis={analyzeCmeCatalogue(sa, kp)}
-              label="Coronal Mass Ejections"
-              revision={`cme:${sa?.updated ?? ""}:${cmeTableRows.length}:${kp ?? "na"}`}
-            >
-            <div className="card">
-              <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Coronal Mass Ejections (CME)</div>
-              <DataTable
-                headers={["DATE (UTC)", "SPEED (KM/S)", "CONE HALF-ANGLE", "HALO", "EARTH IMPACT"]}
-                rows={cmeTableRows}
-                emptyMsg={donkiLive ? "No CME events in the last 7 days." : eventFeedUnavailableMsg}
-              />
-              {sa?.donki_date_start && (
-                <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
-                  {eventFeedName} CME · {dateRange}
+              <AnalysisExplainPanel
+                analysis={analyzeOperationalImpact({
+                  flareClass,
+                  kp,
+                  s4,
+                  rtk: impact.rtk,
+                  scint: impact.scint,
+                  windKms: sa?.solar_wind?.speed ?? sw?.plasma_speed ?? null,
+                  bzNtt: sa?.solar_wind?.bz ?? null,
+                })}
+                label="Estimated operational context"
+                revision={`impact:${flareClass}:${kp ?? "na"}:${s4 ?? "na"}:${impact.rtk}`}
+              >
+              <div className="card">
+                <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Estimated operational context — provisional</div>
+                <div className="sw-triple-grid sw-triple-grid--tight">
+                  {[
+                    { label: "RTK Accuracy",        val: impact.rtk },
+                    { label: "PPP Convergence",     val: impact.ppp },
+                    { label: "Ionospheric Delay",   val: impact.iono },
+                    { label: "Signal Scintillation",val: impact.scint },
+                    { label: "HF Communication",    val: impact.hf },
+                  ].map(({ label, val }) => (
+                    <div key={label} style={{ background: "#0a1929", borderRadius: "7px", padding: "0.5rem 0.7rem" }}>
+                      <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "3px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</div>
+                      <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{val}</div>
+                    </div>
+                  ))}
                 </div>
-              )}
-            </div>
-            </AnalysisExplainPanel>
-          </div>
-
-          {/* Solar Radio Bursts */}
-          <AnalysisExplainPanel
-            analysis={analyzeRadioBurstTable(radioBurstRows.length, flareClass)}
-            label="Solar radio observations"
-            revision={`radio:${sa?.updated ?? ""}:${radioBurstRows.length}:${flareClass}`}
-          >
-          <div className="card">
-            <div className="metric-label" style={{ marginBottom: "0.7rem" }}>Solar radio observations</div>
-            <DataTable
-              headers={["TIME (UTC)", "TYPE", "FREQUENCY", "INTENSITY", "LOCATION"]}
-              rows={radioBurstRows}
-              emptyMsg="A measured radio-burst feed is not connected. GOES flare classes do not establish radio-burst type, frequency or intensity."
-            />
-            <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "0.5rem" }}>
-              NOAA GOES X-ray · proxy from {donkiLive ? eventFeedName : "solar flare events"}
-            </div>
-          </div>
-          </AnalysisExplainPanel>
-
-          {/* Impact on GNSS & CORS Networks (detailed row) */}
-          <AnalysisExplainPanel
-            analysis={analyzeOperationalImpact({
-              flareClass,
-              kp,
-              s4,
-              rtk: impact.rtk,
-              scint: impact.scint,
-              windKms: sa?.solar_wind?.speed ?? sw?.plasma_speed ?? null,
-              bzNtt: sa?.solar_wind?.bz ?? null,
-            })}
-            label="Estimated operational context"
-            revision={`impact:${flareClass}:${kp ?? "na"}:${s4 ?? "na"}:${impact.rtk}`}
-          >
-          <div className="card">
-            <div className="metric-label" style={{ marginBottom: "0.8rem" }}>Estimated operational context — provisional</div>
-            <div className="sw-triple-grid sw-triple-grid--tight">
-              {[
-                { label: "RTK Accuracy",        val: impact.rtk },
-                { label: "PPP Convergence",     val: impact.ppp },
-                { label: "Ionospheric Delay",   val: impact.iono },
-                { label: "Signal Scintillation",val: impact.scint },
-                { label: "HF Communication",    val: impact.hf },
-              ].map(({ label, val }) => (
-                <div key={label} style={{ background: "#0a1929", borderRadius: "7px", padding: "0.5rem 0.7rem" }}>
-                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "3px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</div>
-                  <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{val}</div>
+                <div style={{ background: "#0a1929", borderRadius: "7px", padding: "0.5rem 0.7rem" }}>
+                  <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "3px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>Zimbabwe CORS — provisional context</div>
+                  <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{impact.cors}</div>
                 </div>
-              ))}
-            </div>
-            {/* Africa CORS spanning full row */}
-            <div style={{ background: "#0a1929", borderRadius: "7px", padding: "0.5rem 0.7rem" }}>
-              <div style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginBottom: "3px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em" }}>Zimbabwe CORS — provisional context</div>
-              <div style={{ fontSize: "0.85rem", fontWeight: 600 }}>{impact.cors}</div>
-            </div>
-          </div>
-          </AnalysisExplainPanel>
+              </div>
+              </AnalysisExplainPanel>
 
-          <AnalysisExplainPanel
-            analysis={analyzeSolarActivityLevels(flareClass, kp)}
-            label="Solar activity levels"
-            revision={`levels:${flareClass}:${kp ?? "na"}`}
-          >
-            <SolarActivityLevels />
-          </AnalysisExplainPanel>
+              <AnalysisExplainPanel
+                analysis={analyzeSolarActivityLevels(flareClass, kp)}
+                label="Solar activity levels"
+                revision={`levels:${flareClass}:${kp ?? "na"}`}
+              >
+                <SolarActivityLevels />
+              </AnalysisExplainPanel>
+            </>
+          ) : (
+            <div className="banner banner-info" role="status">
+              Flare/CME catalogues, radio bursts, and operational-impact panels are under <strong>Engineers</strong> mode.
+            </div>
+          )}
 
         </div>
       )}
@@ -1789,7 +1811,11 @@ export default function SpaceWeatherClient({
           >
             <ZimbabweTecTeachingLab />
           </DeferredMount>
-          {!mobileHeavyLabs ? (
+          {!isEngineer ? (
+            <div className="banner banner-info" role="status">
+              Research charts, North–South lab, and method comparison stay under <strong>Engineers</strong> mode so Public viewing stays focused on live Zimbabwe TEC.
+            </div>
+          ) : !mobileHeavyLabs ? (
             <div className="card" style={{ padding: "0.9rem 1rem" }}>
               <p className="sw-supporting-text" style={{ margin: "0 0 0.65rem" }}>
                 Research charts, North–South lab, and Gg comparison are deferred on this
@@ -1805,42 +1831,42 @@ export default function SpaceWeatherClient({
             </div>
           ) : (
             <>
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={480}
-            rootMargin="140px 0px"
-            minDelayMs={loadProfile.heavyMountDelayMs + 700}
-            fallback={sectionFallback}
-          >
-            <ZimbabweScientificTecPlots part="research" />
-          </DeferredMount>
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={520}
-            rootMargin="140px 0px"
-            minDelayMs={loadProfile.heavyMountDelayMs + 850}
-            fallback={sectionFallback}
-          >
-            <NorthSouthTecResearchLab />
-          </DeferredMount>
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={200}
-            rootMargin="120px 0px"
-            minDelayMs={loadProfile.heavyMountDelayMs + 1050}
-            fallback={sectionFallback}
-          >
-            <TecMethodUnderstandingPanel />
-          </DeferredMount>
-          <DeferredMount
-            className="sw-deferred-block"
-            minHeight={360}
-            rootMargin="100px 0px"
-            minDelayMs={loadProfile.heavyMountDelayMs + 1300}
-            fallback={sectionFallback}
-          >
-            <TecMethodComparisonLab />
-          </DeferredMount>
+              <DeferredMount
+                className="sw-deferred-block"
+                minHeight={480}
+                rootMargin="140px 0px"
+                minDelayMs={loadProfile.heavyMountDelayMs + 700}
+                fallback={sectionFallback}
+              >
+                <ZimbabweScientificTecPlots part="research" />
+              </DeferredMount>
+              <DeferredMount
+                className="sw-deferred-block"
+                minHeight={520}
+                rootMargin="140px 0px"
+                minDelayMs={loadProfile.heavyMountDelayMs + 850}
+                fallback={sectionFallback}
+              >
+                <NorthSouthTecResearchLab />
+              </DeferredMount>
+              <DeferredMount
+                className="sw-deferred-block"
+                minHeight={200}
+                rootMargin="120px 0px"
+                minDelayMs={loadProfile.heavyMountDelayMs + 1050}
+                fallback={sectionFallback}
+              >
+                <TecMethodUnderstandingPanel />
+              </DeferredMount>
+              <DeferredMount
+                className="sw-deferred-block"
+                minHeight={360}
+                rootMargin="100px 0px"
+                minDelayMs={loadProfile.heavyMountDelayMs + 1300}
+                fallback={sectionFallback}
+              >
+                <TecMethodComparisonLab />
+              </DeferredMount>
             </>
           )}
         </div>

@@ -24,6 +24,7 @@ import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
 import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import type { ObservatorySnapshot } from "./observatory/useObservatorySnapshot";
+import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import DeferredMount from "./DeferredMount";
 import HourlyScienceBulletin from "./HourlyScienceBulletin";
@@ -734,7 +735,7 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
   const [timelines, setTimelines] = useState<Awaited<ReturnType<typeof getTimelines>> | null>(null);
   const [ekfStatus, setEkfStatus] = useState<EkfStatus | null>(null);
   const [loadingOutlook, setLoadingOutlook] = useState(true);
-  const [audience, setAudience] = useState<"public" | "engineers">("public");
+  const { audience, setAudience } = useSpaceWeatherAudience();
   const [liveBulletin, setLiveBulletin] = useState<HourlyScience | null>(null);
   const [archivedBulletin, setArchivedBulletin] = useState<HourlyScience | null>(null);
   const [archiveItems, setArchiveItems] = useState<Awaited<ReturnType<typeof getHourlyScienceArchive>>["items"]>([]);

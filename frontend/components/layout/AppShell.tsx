@@ -22,66 +22,53 @@ type NavItem = {
   matchQuery?: string;
 };
 
+/** Slimmer IA: Now / Advisories / Drivers tools / Research — fewer near-duplicates. */
 const NAV_GROUPS: { section: string; items: NavItem[] }[] = [
   {
-    section: "Dashboard",
+    section: "Now",
     items: [
-      { href: "/display/", label: "Touchscreen Display", icon: "▣" },
       { href: "/", label: "National Dashboard", icon: "🇿🇼", excludeWhenHash: true },
-      { href: "/#cors-network", label: "Live CORS", icon: "📡", matchHash: "#cors-network" },
-      { href: "/storm-watch/", label: "Alerts", icon: "🔔" },
-    ],
-  },
-  {
-    section: "GNSS Processing",
-    items: [
-      { href: "/processing/#download", label: "RINEX Data", icon: "📥", matchHash: "#download" },
-      { href: "/processing/#converter", label: "RINEX Processor", icon: "🔄", matchHash: "#converter" },
-      { href: "/processing/", label: "TEC Processor", icon: "⚙️", excludeWhenHash: true },
-      { href: "/prn-explorer/", label: "PRN Explorer", icon: "🛰️" },
-      { href: "/time-series/", label: "Time Series", icon: "📈" },
-    ],
-  },
-  {
-    section: "Space Weather",
-    items: [
       { href: "/space-weather/", label: "Live Space Weather", icon: "🌌" },
+      { href: "/storm-watch/", label: "Alerts", icon: "🔔" },
+      { href: "/display/", label: "Touchscreen Display", icon: "▣" },
+    ],
+  },
+  {
+    section: "Advisories",
+    items: [
       { href: "/space-weather/advisory-centre/", label: "Advisory Centre", icon: "🛡️" },
       { href: "/space-weather/gnss-intelligence/", label: "Navigation Weather", icon: "🛰️" },
-      { href: "/anomaly-detection/", label: "TEC Anomaly", icon: "🔮" },
-      { href: "/gic-monitor/", label: "GIC Monitor", icon: "🧲" },
-      { href: "/storm-watch/", label: "Alerts Centre", icon: "🌩️" },
+      { href: "/reports/?period=daily", label: "Space Weather Reports", icon: "📅", matchQuery: "period=" },
     ],
   },
-  {section:"Analysis Modules",items:[
-    {href:"/tec-climatology/",label:"TEC Climatology",icon:"📊"},
-    {href:"/day-night-tec/",label:"Day–Night TEC",icon:"🌓"},
-  ]},
   {
-    section: "AI Intelligence",
+    section: "Zimbabwe & network",
     items: [
+      { href: "/#cors-network", label: "CORS Network", icon: "📡", matchHash: "#cors-network" },
+      { href: "/cors-hardware/", label: "CORS Hardware", icon: "📡" },
+      { href: "/gic-monitor/", label: "GIC Monitor", icon: "🧲" },
+      { href: "/anomaly-detection/", label: "TEC Anomaly", icon: "🔮" },
+    ],
+  },
+  {
+    section: "Tools",
+    items: [
+      { href: "/processing/", label: "TEC Processor", icon: "⚙️", excludeWhenHash: true },
+      { href: "/processing/#download", label: "RINEX Data", icon: "📥", matchHash: "#download" },
+      { href: "/processing/#converter", label: "RINEX Processor", icon: "🔄", matchHash: "#converter" },
+      { href: "/prn-explorer/", label: "PRN Explorer", icon: "🛰️" },
+      { href: "/time-series/", label: "Time Series", icon: "📈" },
       { href: "/ai-assistant/", label: "AI Assistant", icon: "🤖" },
       { href: "/live-pipeline/", label: "Live Pipeline", icon: "⚡" },
     ],
   },
   {
-    section: "Infrastructure",
+    section: "Research",
     items: [
-      { href: "/#cors-network", label: "CORS Network", icon: "🗺️", matchHash: "#cors-network" },
-      { href: "/cors-hardware/", label: "CORS Hardware", icon: "📡" },
-    ],
-  },
-  {
-    section: "Reports",
-    items: [
-      { href: "/reports/?period=daily", label: "Space Weather Reports", icon: "📅", matchQuery: "period=" },
+      { href: "/tec-climatology/", label: "TEC Climatology", icon: "📊" },
+      { href: "/day-night-tec/", label: "Day–Night TEC", icon: "🌓" },
       { href: "/reports/?type=uptime&range=1w", label: "Station Uptime", icon: "📶", matchQuery: "type=uptime" },
       { href: "/scientific-library/", label: "Scientific Library", icon: "📖" },
-    ],
-  },
-  {
-    section: "Education",
-    items: [
       { href: "/understanding-tec/", label: "Understanding TEC", icon: "🌐" },
       { href: "/vtec-theory/", label: "Calculating TEC", icon: "📚" },
       { href: "/geomagnetic-storm-theory/", label: "Storm Theory", icon: "📐" },
