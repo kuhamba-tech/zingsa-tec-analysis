@@ -97,16 +97,440 @@ function latestPoint(points: TimelinePoint[]): { t: string; v: number } | null {
   return null;
 }
 
+/** GOES M/X peak used to cross-read Kp/Dst against the soft X-ray chart. */
+export type MxFlareMarker = { time: number; flux: number; label?: string };
+
+function fluxClassShort(flux: number): string {
+  if (!(flux > 0) || !Number.isFinite(flux)) return "—";
+  if (flux >= 1e-4) return `X${(flux / 1e-4).toFixed(1)}`;
+  if (flux >= 1e-5) return `M${(flux / 1e-5).toFixed(1)}`;
+  return `C${(flux / 1e-6).toFixed(1)}`;
+}
+
+function dayLabelFromMs(ms: number): string {
+  return new Date(ms).toLocaleString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/**
+ * Cross-graph reading: planetary Kp/Dst vs GOES M/X flares, L1 wind/Bz and coronal-hole context.
+ * Soft X-ray peaks are immediate radiative drivers; geomagnetic response waits for CME/HSS + Bz.
+ */
+export function crossRelateKpDstToSolarDrivers(opts: {
+  peakKp?: { time: number; value: number } | null;
+  troughDst?: { time: number; value: number } | null;
+  g1Count?: number;
+  activeKp4Count?: number;
+  dstThrough50Count?: number;
+  flares?: MxFlareMarker[];
+  windPeakKms?: number | null;
+  bzMinNtt?: number | null;
+  coronalHoleStream?: boolean | null;
+}): string[] {
+  const insights: string[] = [];
+  const flares = (opts.flares ?? [])
+    .filter((f) => Number.isFinite(f.time) && Number.isFinite(f.flux) && f.flux >= 1e-5)
+    .sort((a, b) => a.time - b.time);
+
+  if (flares.length) {
+    const named = flares
+      .slice(0, 8)
+      .map((f) => `${f.label?.split("·")[0]?.trim() || fluxClassShort(f.flux)} on ${dayLabelFromMs(f.time)}`)
+      .join("; ");
+    insights.push(
+      `GOES M/X flares in the paired soft X-ray window: ${named}. Those peaks mark active-region radiation (R-scale / dayside TEC risk within minutes) — they are not automatically the cause of every Kp bump on this chart.`,
+    );
+  } else {
+    insights.push(
+      "No M/X soft X-ray peaks are attached to this reading. Geomagnetic bumps here, if present, are more likely a coronal-hole high-speed stream / CIR or a CME that left without a labelled M peak in the attached X-ray sample.",
+    );
+  }
+
+  const peakKp = opts.peakKp;
+  const troughDst = opts.troughDst;
+  if (peakKp && flares.length) {
+    const nearest = flares.reduce(
+      (best, f) => {
+        const lagHours = (peakKp.time - f.time) / 3_600_000;
+        return Math.abs(lagHours) < Math.abs(best.lagHours) ? { flare: f, lagHours } : best;
+      },
+      { flare: flares[0]!, lagHours: (peakKp.time - flares[0]!.time) / 3_600_000 },
+    );
+    const lag = nearest.lagHours;
+    const flareName = nearest.flare.label?.split("·")[0]?.trim() || fluxClassShort(nearest.flare.flux);
+    if (lag >= -6 && lag <= 18) {
+      insights.push(
+        `Peak Kp ${peakKp.value.toFixed(2)} (${dayLabelFromMs(peakKp.time)}) sits within ~${Math.abs(lag).toFixed(0)} h of ${flareName}. Same-day overlap can be coincidence with a stream/CIR — still require L1 speed, density and sustained southward Bz before calling a flare-driven storm. Observed peak stayed ${peakKp.value >= 5 ? "at/above G1" : "below G1 (Kp 5)"}.`,
+      );
+    } else if (lag > 18 && lag <= 96) {
+      insights.push(
+        `Peak Kp ${peakKp.value.toFixed(2)} arrives ~${lag.toFixed(0)} h after ${flareName}. That delay band matches a possible CME transit — confirm with Earth-directed CME status, shock signatures in solar wind, and Bz, not with X-ray class alone.`,
+      );
+    } else {
+      insights.push(
+        `Peak Kp ${peakKp.value.toFixed(2)} on ${dayLabelFromMs(peakKp.time)} is not tightly locked to the nearest labelled M/X peak (${flareName}, lag ${lag.toFixed(0)} h). Prefer a high-speed stream / CIR reading unless coronagraph shows an Earth-directed ejection.`,
+      );
+    }
+  }
+
+  if (troughDst) {
+    const stormish = troughDst.value <= -50;
+    insights.push(
+      `Most negative Dst ${troughDst.value.toFixed(0)} nT on ${dayLabelFromMs(troughDst.time)} — ${dstStormNote(troughDst.value)}. ${
+        stormish
+          ? "Ring-current main phase needs sustained southward Bz on the IMF panel at the same time."
+          : "No classic main phase (Dst ≤ −50 nT) in this summary — mild Dst dips often accompany coronal-hole streams without an M-flare storm."
+      }`,
+    );
+  }
+
+  const g1 = opts.g1Count ?? 0;
+  const active = opts.activeKp4Count ?? 0;
+  if (g1 === 0 && (peakKp || active > 0)) {
+    insights.push(
+      `Kp stayed below G1 in this window (${g1} samples ≥ 5; ${active} samples in the Kp 4 “active” band). M-class flares can still disturb dayside HF/TEC without pushing planetary Kp to storm level when no geoeffective CME couples.`,
+    );
+  } else if (g1 > 0) {
+    insights.push(
+      `${g1} Kp sample${g1 === 1 ? "" : "s"} reached G1 (≥ 5). Pair those bars with IMF Bz and solar-wind speed before a Zimbabwe GNSS impact line.`,
+    );
+  }
+
+  if (opts.coronalHoleStream === true) {
+    insights.push(
+      "Solar brief flags a coronal-hole high-speed stream. Recurring multi-day Kp “bumps” with only mild Dst are the usual CH/HSS fingerprint — distinct from impulsive GOES M spikes on the X-ray chart.",
+    );
+  } else if (opts.coronalHoleStream === false && flares.length && g1 === 0) {
+    insights.push(
+      "No coronal-hole stream is flagged in the brief, and Kp never reached G1 — the labelled M flares did not organise a geomagnetic storm on this planetary chart.",
+    );
+  }
+
+  if (opts.windPeakKms != null && Number.isFinite(opts.windPeakKms)) {
+    insights.push(
+      `Paired L1 solar-wind peak speed ${Math.round(opts.windPeakKms)} km/s${
+        opts.bzMinNtt != null && Number.isFinite(opts.bzMinNtt)
+          ? `; most southward Bz ${opts.bzMinNtt.toFixed(1)} nT`
+          : ""
+      }. Fast wind without sustained southward Bz rarely drives Dst through −50 nT.`,
+    );
+  }
+
+  insights.push(
+    "Read the chain in order: GOES X-ray (flare beat) → solar wind & Bz at L1 → this Kp/Dst chart → Zimbabwe VTEC/S4. Do not attribute a Kp bar to an M flare unless timing, CME/HSS context and Bz agree.",
+  );
+
+  return insights;
+}
+
+/** Shared snapshot so every Cause→Effect / dashboard panel can name the neighbouring graphs. */
+export type CrossGraphSnapshot = {
+  flares?: MxFlareMarker[];
+  windPeakKms?: number | null;
+  windLatestKms?: number | null;
+  bzMinNtt?: number | null;
+  bzLatestNtt?: number | null;
+  peakKp?: number | null;
+  troughDst?: number | null;
+  s4Peak?: number | null;
+  tecPeakTecu?: number | null;
+  f107LatestSfu?: number | null;
+  coronalHoleStream?: boolean | null;
+  earthDirectedCme?: boolean | null;
+};
+
+function flareInventoryLine(flares: MxFlareMarker[] | undefined): string | null {
+  const list = (flares ?? []).filter((f) => f.flux >= 1e-5);
+  if (!list.length) return null;
+  return list
+    .slice(0, 6)
+    .map((f) => `${f.label?.split("·")[0]?.trim() || fluxClassShort(f.flux)} on ${dayLabelFromMs(f.time)}`)
+    .join("; ");
+}
+
+/** Solar-wind panel ↔ GOES M/X, Bz, Kp/Dst, CH/CME, Zimbabwe. */
+export function crossRelateSolarWindToOtherGraphs(opts: CrossGraphSnapshot & {
+  peakSpeed?: number | null;
+  latestSpeed?: number | null;
+}): string[] {
+  const insights: string[] = [];
+  const peak = opts.peakSpeed ?? opts.windPeakKms ?? null;
+  const latest = opts.latestSpeed ?? opts.windLatestKms ?? null;
+  const flares = flareInventoryLine(opts.flares);
+
+  if (latest != null) {
+    insights.push(
+      `L1 solar-wind latest ${Math.round(latest)} km/s${peak != null ? ` (window peak ${Math.round(peak)} km/s)` : ""}${
+        peak != null && peak >= 500 ? " — crossed the 500 km/s fast-stream line." : " — below the fast-stream line unless a later sample rises."
+      }`,
+    );
+  }
+
+  if (flares) {
+    insights.push(
+      `Paired GOES M/X flares: ${flares}. Soft X-ray peaks arrive in ~8 minutes; any CME-driven wind jump usually lags 1–3 days. Do not treat an M spike as proof that this wind is flare ejecta.`,
+    );
+  } else {
+    insights.push(
+      "No labelled M/X peaks are attached — if speed is elevated, prefer a coronal-hole high-speed stream / CIR reading until a CME is confirmed on the brief or coronagraph.",
+    );
+  }
+
+  if (opts.bzMinNtt != null) {
+    insights.push(
+      `Paired IMF most-southward Bz ${opts.bzMinNtt.toFixed(1)} nT${
+        opts.bzLatestNtt != null ? ` (latest ${opts.bzLatestNtt.toFixed(1)} nT)` : ""
+      }. Fast wind only couples efficiently while Bz stays southward — open the IMF panel next.`,
+    );
+  } else {
+    insights.push("IMF Bz is not attached to this wind reading — open the IMF panel before writing a storm sentence.");
+  }
+
+  if (opts.peakKp != null || opts.troughDst != null) {
+    insights.push(
+      `Paired planetary response: peak Kp ${opts.peakKp != null ? opts.peakKp.toFixed(1) : "n/a"}${
+        opts.troughDst != null ? `, most negative Dst ${Math.round(opts.troughDst)} nT` : ""
+      }. Storm wording still needs Kp ≥ 5 or Dst ≤ −50 nT with sustained southward Bz.`,
+    );
+  }
+
+  if (opts.coronalHoleStream === true) {
+    insights.push(
+      "Solar brief flags a coronal-hole stream — recurring multi-day fast wind with mild Kp bumps is the usual match, separate from impulsive GOES M flares.",
+    );
+  }
+  if (opts.earthDirectedCme === true) {
+    insights.push(
+      "Earth-directed CME is flagged — watch for a simultaneous jump in speed, density and temperature (sheath/shock), then Bz and Kp/Dst.",
+    );
+  }
+
+  insights.push(
+    "Chain: GOES X-ray → this solar-wind panel → IMF Bz → Kp/Dst → Zimbabwe VTEC/S4. Zimbabwe impact is not claimed from L1 speed alone.",
+  );
+  return insights;
+}
+
+/** IMF Bz panel ↔ wind, flares, Kp/Dst, Zimbabwe. */
+export function crossRelateImfToOtherGraphs(opts: CrossGraphSnapshot & {
+  mostSouthBz?: number | null;
+  latestBz?: number | null;
+}): string[] {
+  const insights: string[] = [];
+  const south = opts.mostSouthBz ?? opts.bzMinNtt ?? null;
+  const latest = opts.latestBz ?? opts.bzLatestNtt ?? null;
+  const flares = flareInventoryLine(opts.flares);
+
+  if (south != null || latest != null) {
+    insights.push(
+      `IMF Bz most southward ${south != null ? `${south.toFixed(1)} nT` : "n/a"}${
+        latest != null ? `; latest ${latest.toFixed(1)} nT` : ""
+      }. Coupling opens mainly while Bz ≤ −5 nT holds — brief spikes rarely organise a storm.`,
+    );
+  }
+
+  if (opts.windPeakKms != null) {
+    insights.push(
+      `Paired L1 wind peak ${Math.round(opts.windPeakKms)} km/s. Read Bz with speed: high speed + northward Bz is usually geoeffectively weak.`,
+    );
+  }
+
+  if (flares) {
+    insights.push(
+      `GOES M/X context: ${flares}. Flares do not set Bz; an eruptive flare/CME can carry a magnetic cloud whose Bz appears here 1–3 days later.`,
+    );
+  }
+
+  if (opts.peakKp != null || opts.troughDst != null) {
+    const storm =
+      (opts.peakKp != null && opts.peakKp >= 5) ||
+      (opts.troughDst != null && opts.troughDst <= -50);
+    insights.push(
+      `Paired Kp peak ${opts.peakKp != null ? opts.peakKp.toFixed(1) : "n/a"}; Dst trough ${
+        opts.troughDst != null ? `${Math.round(opts.troughDst)} nT` : "n/a"
+      }. ${storm ? "Indices already show storm-level disturbance — confirm Zimbabwe TEC/S4." : "Indices stay below classic storm thresholds in this pairing."}`,
+    );
+  }
+
+  insights.push(
+    "Chain: flare/CME catalogue → solar wind → this Bz panel → Kp/Dst → Zimbabwe VTEC/S4. Do not escalate GNSS products from a single southward sample.",
+  );
+  return insights;
+}
+
+/** Zimbabwe VTEC ↔ flares, Kp/Dst, Bz, S4, F10.7. */
+export function crossRelateVtecToOtherGraphs(opts: CrossGraphSnapshot & {
+  tecPeak?: number | null;
+  tecLatest?: number | null;
+}): string[] {
+  const insights: string[] = [];
+  const flares = flareInventoryLine(opts.flares);
+  const peak = opts.tecPeak ?? opts.tecPeakTecu ?? null;
+
+  if (peak != null || opts.tecLatest != null) {
+    insights.push(
+      `Zimbabwe VTEC peak ${peak != null ? `${peak.toFixed(1)} TECU` : "n/a"}${
+        opts.tecLatest != null ? `; latest ${opts.tecLatest.toFixed(1)} TECU` : ""
+      }. Absolute level alone is not a storm — compare shape to the quiet diurnal EUV curve.`,
+    );
+  }
+
+  if (flares) {
+    insights.push(
+      `Paired GOES M/X: ${flares}. A same-minute dayside TEC jump during sunlight can be flare EUV/X-ray ionization; a change many hours later with Kp/Dst is storm electrodynamics.`,
+    );
+  }
+
+  if (opts.peakKp != null || opts.troughDst != null || opts.bzMinNtt != null) {
+    insights.push(
+      `Drivers on the upstream panels: Kp peak ${opts.peakKp != null ? opts.peakKp.toFixed(1) : "n/a"}, Dst ${
+        opts.troughDst != null ? `${Math.round(opts.troughDst)} nT` : "n/a"
+      }, most-south Bz ${opts.bzMinNtt != null ? `${opts.bzMinNtt.toFixed(1)} nT` : "n/a"}. Storm-day TEC departures need Kp ≥ 5 or Dst ≤ −50 nT with southward Bz — otherwise prefer the quiet EUV reading.`,
+    );
+  }
+
+  if (opts.f107LatestSfu != null) {
+    insights.push(
+      `Paired F10.7 ${opts.f107LatestSfu.toFixed(1)} sfu sets the weeks-long TEC climate; it does not time today's storm departure.`,
+    );
+  }
+
+  if (opts.s4Peak != null) {
+    insights.push(
+      `Paired S4 peak ${opts.s4Peak.toFixed(2)} — if S4 rises with TEC gradients after a storm driver, that is the local scintillation sentence.`,
+    );
+  }
+
+  insights.push(
+    "Chain for this panel: GOES X-ray (flare) + F10.7 (climate) → wind/Bz → Kp/Dst → this VTEC → S4/GNSS risk.",
+  );
+  return insights;
+}
+
+/** S4 / GNSS risk ↔ TEC, Kp/Dst, flares, wind. */
+export function crossRelateGnssToOtherGraphs(opts: CrossGraphSnapshot & {
+  s4PeakLocal?: number | null;
+  s4Latest?: number | null;
+  riskPeak?: number | null;
+}): string[] {
+  const insights: string[] = [];
+  const s4 = opts.s4PeakLocal ?? opts.s4Peak ?? null;
+  const flares = flareInventoryLine(opts.flares);
+
+  if (s4 != null) {
+    insights.push(
+      `Peak S4 ${s4.toFixed(2)}${
+        s4 >= 0.5 ? " — strong fading territory on GNSS links." : s4 >= 0.3 ? " — moderate scintillation possible." : " — mostly quiet scintillation."
+      }${opts.s4Latest != null ? ` Latest ${opts.s4Latest.toFixed(2)}.` : ""}`,
+    );
+  }
+
+  if (opts.tecPeakTecu != null) {
+    insights.push(
+      `Paired VTEC peak ${opts.tecPeakTecu.toFixed(1)} TECU. Scintillation often rides sharp TEC gradients after a storm or evening equatorial irregularities — read both charts together.`,
+    );
+  }
+
+  if (opts.peakKp != null || opts.troughDst != null) {
+    insights.push(
+      `Paired geomagnetic indices: Kp ${opts.peakKp != null ? opts.peakKp.toFixed(1) : "n/a"}, Dst ${
+        opts.troughDst != null ? `${Math.round(opts.troughDst)} nT` : "n/a"
+      }. Rising S4 without storm drivers can still be quiet-time equatorial scintillation near Zimbabwe latitudes.`,
+    );
+  }
+
+  if (flares) {
+    insights.push(
+      `GOES M/X context: ${flares}. Immediate flare effects are mainly dayside HF/TEC; scintillation from a CME/stream arrives later with the geomagnetic response.`,
+    );
+  }
+
+  if (opts.riskPeak != null) {
+    insights.push(
+      `Composite GNSS risk peak ${opts.riskPeak.toFixed(0)} — treat as an operations summary that still needs station tracking quality and ROTI confirmation.`,
+    );
+  }
+
+  insights.push(
+    "Chain: drivers (X-ray → wind → Bz → Kp/Dst) → VTEC → this S4/risk panel. Do not declare a positioning outage from S4 alone.",
+  );
+  return insights;
+}
+
+/** F10.7 ↔ TEC climate, flares, storms. */
+export function crossRelateF107ToOtherGraphs(opts: CrossGraphSnapshot & {
+  f107Peak?: number | null;
+  f107Latest?: number | null;
+}): string[] {
+  const insights: string[] = [];
+  const latest = opts.f107Latest ?? opts.f107LatestSfu ?? null;
+  const peak = opts.f107Peak ?? null;
+  const flares = flareInventoryLine(opts.flares);
+
+  if (latest != null) {
+    insights.push(
+      `F10.7 latest ${latest.toFixed(1)} sfu${peak != null ? ` (window peak ${peak.toFixed(1)} sfu)` : ""}. This is the EUV climate proxy for Zimbabwe baseline TEC over weeks, not today's G-scale.`,
+    );
+  }
+
+  if (flares) {
+    insights.push(
+      `Paired M/X flares (${flares}) are impulsive GOES soft X-ray events. F10.7 can rise with the active Sun but does not label each M peak.`,
+    );
+  }
+
+  if (opts.tecPeakTecu != null) {
+    insights.push(
+      `Paired Zimbabwe VTEC peak ${opts.tecPeakTecu.toFixed(1)} TECU — higher F10.7 weeks usually lift the quiet diurnal TEC floor; storm departures still need Kp/Dst/Bz.`,
+    );
+  }
+
+  if (opts.peakKp != null || opts.troughDst != null) {
+    insights.push(
+      `Paired Kp ${opts.peakKp != null ? opts.peakKp.toFixed(1) : "n/a"} / Dst ${
+        opts.troughDst != null ? `${Math.round(opts.troughDst)} nT` : "n/a"
+      } — geomagnetic storms are read on those charts, not from F10.7.`,
+    );
+  }
+
+  insights.push(
+    "Chain: F10.7 (climate) sits beside GOES X-ray (flare beat); storm impact still runs wind → Bz → Kp/Dst → Zimbabwe TEC/S4.",
+  );
+  return insights;
+}
+
 export function analyzeKpDstTimeline(
   kpPoints: TimelinePoint[],
   dstPoints: TimelinePoint[],
   hasKpEkf: boolean,
   hasDstEkf: boolean,
+  drivers?: {
+    flares?: MxFlareMarker[];
+    windPeakKms?: number | null;
+    bzMinNtt?: number | null;
+    coronalHoleStream?: boolean | null;
+  },
 ): ChartAnalysisBlock {
   const kpPeak = peakPoint(kpPoints);
   const dstTrough = troughPoint(dstPoints);
   const latestKp = latestPoint(kpPoints);
   const latestDst = latestPoint(dstPoints);
+  const kpVals = validValues(kpPoints);
+  const dstVals = validValues(dstPoints);
+  const g1Count = kpVals.filter((v) => v >= 5).length;
+  const activeKp4Count = kpVals.filter((v) => v >= 4 && v < 5).length;
+  const dstThrough50Count = dstVals.filter((v) => v <= -50).length;
+
+  const insights = crossRelateKpDstToSolarDrivers({
+    peakKp: kpPeak ? { time: Date.parse(kpPeak.t), value: kpPeak.v } : null,
+    troughDst: dstTrough ? { time: Date.parse(dstTrough.t), value: dstTrough.v } : null,
+    g1Count,
+    activeKp4Count,
+    dstThrough50Count,
+    flares: drivers?.flares,
+    windPeakKms: drivers?.windPeakKms,
+    bzMinNtt: drivers?.bzMinNtt,
+    coronalHoleStream: drivers?.coronalHoleStream,
+  });
 
   const bullets: string[] = [
     KP_BEAT,
@@ -116,7 +540,7 @@ export function analyzeKpDstTimeline(
 
   if (kpPeak) {
     bullets.push(
-      `Highest Kp in this window: ${fmt(kpPeak.v)} on ${dayKey(kpPeak.t)} (${kpStormClass(kpPeak.v)}). Red/orange spikes on the left track geomagnetic disturbance at Earth.`,
+      `Highest Kp in this window: ${fmt(kpPeak.v)} on ${dayKey(kpPeak.t)} (${kpStormClass(kpPeak.v)}). Pale bars track geomagnetic disturbance at Earth.`,
     );
   }
   if (dstTrough) {
@@ -146,12 +570,14 @@ export function analyzeKpDstTimeline(
     );
   }
 
+  bullets.push(ZIMBABWE_TRANSLATION);
+
   const lead =
     kpPeak && kpPeak.v >= 5
       ? `Storm window: peak Kp ${fmt(kpPeak.v)} with Dst down to ${fmt(dstTrough?.v ?? null, 0)} nT. Write the driver (CME or coronal-hole stream) and whether Bz was south before calling a Zimbabwe impact.`
-      : "Kp and Dst together. A storm sentence needs Kp at or above 5, or Dst through −50 nT, with southward Bz. Kp 4 stays 'active'.";
+      : "Kp and Dst together — the planetary response after the GOES flare beat and L1 solar wind/Bz. A storm sentence needs Kp ≥ 5 or Dst ≤ −50 nT with southward Bz. Kp 4 stays 'active'.";
 
-  return { lead, bullets };
+  return { lead, insights, bullets };
 }
 
 export function analyzeKpTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
@@ -189,7 +615,10 @@ export function analyzeDstTimeline(points: TimelinePoint[]): ChartAnalysisBlock 
   };
 }
 
-export function analyzeF107Timeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeF107Timeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
@@ -204,13 +633,23 @@ export function analyzeF107Timeline(points: TimelinePoint[]): ChartAnalysisBlock
   if (latest) {
     bullets.push(`Current flux ${fmt(latest.v, 1)} sfu (${dayKey(latest.t)}). Rising F10.7 over weeks raises average TEC; sudden storms still appear first on the Kp/Dst chart.`);
   }
+  const insights = crossRelateF107ToOtherGraphs({
+    ...cross,
+    f107Peak: peak?.v ?? null,
+    f107Latest: latest?.v ?? null,
+    f107LatestSfu: latest?.v ?? cross?.f107LatestSfu ?? null,
+  });
   return {
-    lead: "Solar radio flux. Use it for the background TEC level of the cycle, not for today's storm.",
+    lead: "Solar radio flux. Use it for the background TEC level of the cycle, not for today's storm — cross-read GOES flares and Zimbabwe VTEC.",
+    insights,
     bullets,
   };
 }
 
-export function analyzeSolarWindTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeSolarWindTimeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
@@ -228,15 +667,19 @@ export function analyzeSolarWindTimeline(points: TimelinePoint[]): ChartAnalysis
     );
   }
   const insights = [
-    latest
-      ? `Latest solar-wind speed ${fmt(latest.v, 0)} km/s${stats.pctChange != null ? ` (${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}% vs window start)` : ""}.`
-      : "No solar-wind speed samples in this window.",
-    peak ? `Window peak ${fmt(peak.v, 0)} km/s on ${dayKey(peak.t)}.` : "Peak speed unavailable.",
-    "Elevated speed alone does not produce a geomagnetic storm — southward IMF Bz persistence is required for efficient coupling.",
-    "Zimbabwe impact remains unconfirmed until TEC/S4/CORS performance respond.",
-  ];
+    ...crossRelateSolarWindToOtherGraphs({
+      ...cross,
+      peakSpeed: peak?.v ?? null,
+      latestSpeed: latest?.v ?? null,
+      windPeakKms: peak?.v ?? cross?.windPeakKms ?? null,
+      windLatestKms: latest?.v ?? cross?.windLatestKms ?? null,
+    }),
+    stats.pctChange != null
+      ? `Window speed change vs start: ${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}%.`
+      : null,
+  ].filter((line): line is string => Boolean(line));
   return buildScientificBlock({
-    assessment: "Solar-wind speed at Earth. Name a coronal-hole stream or a CME shock, then read Bz.",
+    assessment: "Solar-wind speed at Earth. Name a coronal-hole stream or a CME shock, then read Bz — and cross-check GOES M/X and Kp/Dst.",
     insights,
     bullets,
     sections: {
@@ -250,7 +693,10 @@ export function analyzeSolarWindTimeline(points: TimelinePoint[]): ChartAnalysis
   });
 }
 
-export function analyzeTecTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeTecTimeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
@@ -270,17 +716,15 @@ export function analyzeTecTimeline(points: TimelinePoint[]): ChartAnalysisBlock 
       `Latest ${fmt(latest.v, 2)} TECU (${delta >= 0 ? "+" : ""}${fmt(delta, 2)} vs window mean) on ${dayKey(latest.t)}.`,
     );
   }
-  const insights = [
-    latest && avg != null
-      ? `Latest Zimbabwe network VTEC ${fmt(latest.v, 2)} TECU (${latest.v - avg >= 0 ? "+" : ""}${fmt(latest.v - avg, 2)} vs window mean ${fmt(avg, 2)} TECU).`
-      : "Insufficient VTEC samples for a quantitative window summary.",
-    peak ? `Window peak ${fmt(peak.v, 2)} TECU on ${dayKey(peak.t)}.` : "Peak VTEC unavailable.",
-    "Do not label elevated absolute TEC as a storm without a local quiet-day baseline and supporting geomagnetic drivers.",
-    "Distinguish ordinary daytime EUV rise from flare-time dayside response and later storm-time electrodynamics.",
-  ];
+  const insights = crossRelateVtecToOtherGraphs({
+    ...cross,
+    tecPeak: peak?.v ?? null,
+    tecLatest: latest?.v ?? null,
+    tecPeakTecu: peak?.v ?? cross?.tecPeakTecu ?? null,
+  });
   return buildScientificBlock({
     assessment:
-      "Zimbabwe network VTEC. Write the UTC time, then say whether the change matches a flare, a later storm, or the ordinary daytime curve.",
+      "Zimbabwe network VTEC. Write the UTC time, then say whether the change matches a flare, a later storm, or the ordinary daytime curve — using the driver panels upstream.",
     insights,
     bullets,
     sections: {
@@ -294,7 +738,10 @@ export function analyzeTecTimeline(points: TimelinePoint[]): ChartAnalysisBlock 
   });
 }
 
-export function analyzeS4Timeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeS4Timeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
@@ -309,15 +756,25 @@ export function analyzeS4Timeline(points: TimelinePoint[]): ChartAnalysisBlock {
   if (latest) {
     bullets.push(`Latest S4 ${fmt(latest.v, 2)} on ${dayKey(latest.t)}. Cross-check with Kp and TEC when S4 rises during storm intervals.`);
   }
+  const insights = crossRelateGnssToOtherGraphs({
+    ...cross,
+    s4PeakLocal: peak?.v ?? null,
+    s4Latest: latest?.v ?? null,
+    s4Peak: peak?.v ?? cross?.s4Peak ?? null,
+  });
   return {
-    lead: "Scintillation over Zimbabwe. This is the local GNSS-quality line in the bulletin, read next to TEC, Bz and Kp.",
+    lead: "Scintillation over Zimbabwe. This is the local GNSS-quality line in the bulletin, read next to TEC, Bz, Kp and the GOES flare chart.",
+    insights,
     bullets,
   };
 }
 
 const GNSS_RISK_LABELS = ["Low", "Moderate", "High", "Critical"];
 
-export function analyzeGnssRiskTimeline(points: TimelinePoint[]): ChartAnalysisBlock {
+export function analyzeGnssRiskTimeline(
+  points: TimelinePoint[],
+  cross?: CrossGraphSnapshot,
+): ChartAnalysisBlock {
   const vals = validValues(points);
   const peak = peakPoint(points);
   const latest = latestPoint(points);
@@ -336,8 +793,14 @@ export function analyzeGnssRiskTimeline(points: TimelinePoint[]): ChartAnalysisB
       bullets.push(`${highBins} sample(s) at high/critical risk in this window — review Kp/Dst and S4 timelines for drivers.`);
     }
   }
+  const insights = crossRelateGnssToOtherGraphs({
+    ...cross,
+    riskPeak: peak?.v ?? null,
+    s4Peak: cross?.s4Peak ?? null,
+  });
   return {
-    lead: "GNSS operations risk — combined index for survey and navigation users.",
+    lead: "GNSS operations risk — combined index for survey and navigation users, cross-read against Kp/Dst, VTEC and S4.",
+    insights,
     bullets,
   };
 }

@@ -13,10 +13,11 @@ import {
 } from "chart.js";
 import { Chart } from "react-chartjs-2";
 import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
-import { getIonoResponseFigures } from "@/lib/api";
+import { getIonoResponseFigures, getSolarActivity, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
+import { crossRelateKpDstToSolarDrivers, type MxFlareMarker } from "@/lib/dashboardChartAnalysis";
 import { formatUtcAxisTick, ONE_H_MS } from "@/lib/chartTimeAxis";
 import { reportPlotAreaPlugin, type PlotAreaReporter } from "@/lib/chartPlotArea";
-import type { IonoResponseFigures, IonoResponsePoint } from "@/lib/types";
+import type { IonoResponseFigures, IonoResponsePoint, SolarActivityFull } from "@/lib/types";
 
 ChartJS.register(LinearScale, PointElement, LineElement, BarElement, Tooltip, Legend);
 ChartJS.defaults.color = "#ffffff";
@@ -92,10 +93,48 @@ export default function ZimbabweIonoResponseFigures({
   onPickTime?: (time: number) => void;
 } = {}) {
   const [data, setData] = useState<IonoResponseFigures | null>(null);
+  const [solar, setSolar] = useState<SolarActivityFull | null>(null);
+  const [brief, setBrief] = useState<SolarBriefResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [explainOpen, setExplainOpen] = useState(false);
   const explainRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadDrivers = () => {
+      getSolarActivity()
+        .then((payload) => {
+          if (!cancelled) setSolar(payload);
+        })
+        .catch(() => {
+          /* Keep last good solar feed for cross-graph insights. */
+        });
+      getSolarBrief()
+        .then((payload) => {
+          if (!cancelled) {
+            setBrief((current) => {
+              if (
+                (current?.c_percent != null || (current?.monitor_regions?.length ?? 0) > 0) &&
+                payload.mode === "unavailable"
+              ) {
+                return current;
+              }
+              return payload;
+            });
+          }
+        })
+        .catch(() => {
+          /* Brief optional for CH / Earth-facing context. */
+        });
+    };
+    loadDrivers();
+    const driverTimer = window.setInterval(loadDrivers, 5 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(driverTimer);
+    };
+  }, [retry]);
 
   useEffect(() => {
     let cancelled = false;
@@ -188,7 +227,7 @@ export default function ZimbabweIonoResponseFigures({
   const end = analysisDomain ? new Date(analysisDomain.max - 1).toISOString().slice(0, 10) : data?.end;
 
   const analysis = useMemo(() => {
-    if (!data || !kpChart) return { lead: "", bullets: [] as string[] };
+    if (!data || !kpChart) return { lead: "", bullets: [] as string[], insights: [] as string[] };
     let peakKp: { value: number; time: string } | null = null;
     let latestKp: { value: number; time: string } | null = null;
     let pairedKp: { value: number; ekf: number; time: string } | null = null;
@@ -229,11 +268,66 @@ export default function ZimbabweIonoResponseFigures({
     const filterSentence = filterBits.length
       ? `Where the dashed forecast is drawn, ${filterBits.join(", and ")}. A one-step jump that the filter does not follow stays on the observed series.`
       : "The dashed forecast stays off until the filter has a real observed start. No prediction is invented for a series the filter cannot run.";
+
+    // Detect M/X peaks from the paired GOES timeline inside this Kp/Dst window.
+    const winMin = analysisDomain?.min ?? (data.start ? Date.parse(`${data.start}T00:00:00Z`) : NaN);
+    const winMax = analysisDomain?.max ?? (data.end ? Date.parse(`${data.end}T23:59:59Z`) : NaN);
+    const xraySamples = (solar?.xray_timeline ?? [])
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux > 0
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null)
+      .filter((row) =>
+        (!Number.isFinite(winMin) || row.time >= winMin) &&
+        (!Number.isFinite(winMax) || row.time <= winMax),
+      );
+    const flares: MxFlareMarker[] = [];
+    if (xraySamples.length >= 3) {
+      for (let index = 1; index < xraySamples.length - 1; index += 1) {
+        const prev = xraySamples[index - 1]!;
+        const curr = xraySamples[index]!;
+        const next = xraySamples[index + 1]!;
+        if (curr.flux < 1e-5) continue;
+        if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+        const nearby = xraySamples.filter(
+          (sample) => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000,
+        );
+        const localPeak = nearby.reduce(
+          (best, sample) => (sample.flux > best.flux ? sample : best),
+          curr,
+        );
+        if (flares.some((existing) => Math.abs(existing.time - localPeak.time) < 3 * 60 * 60 * 1000)) {
+          continue;
+        }
+        const cls =
+          localPeak.flux >= 1e-4
+            ? `X${(localPeak.flux / 1e-4).toFixed(1)}`
+            : `M${(localPeak.flux / 1e-5).toFixed(1)}`;
+        flares.push({ time: localPeak.time, flux: localPeak.flux, label: cls });
+      }
+      flares.sort((a, b) => a.time - b.time);
+    }
+
+    const insights = crossRelateKpDstToSolarDrivers({
+      peakKp: peakKp ? { time: Date.parse(peakKp.time), value: peakKp.value } : null,
+      troughDst: lowestDst ? { time: Date.parse(lowestDst.time), value: lowestDst.value } : null,
+      g1Count: g1,
+      activeKp4Count: active,
+      dstThrough50Count: through50,
+      flares,
+      coronalHoleStream: brief?.coronal_hole_stream ?? null,
+    });
+
     return {
-      lead: `This graph means the planetary magnetic response from ${start} to ${end}. The pale bars are observed Kp, from 0 to 9, on the left axis. The white line is observed Kyoto Dst, in nanotesla, on the right axis. The dashed lines are the Extended Kalman Filter forecast made before each sample is seen: blue for Kp and amber for Dst. Its importance is whether the field at Earth has already become a storm. Kp 4 is active. A G-scale rating starts at Kp 5. Zimbabwe is checked with TEC and scintillation on the CORS network.`,
+      lead: `This graph means the planetary magnetic response from ${start} to ${end}. The pale bars are observed Kp, from 0 to 9, on the left axis. The white line is observed Kyoto Dst, in nanotesla, on the right axis. The dashed lines are the Extended Kalman Filter forecast made before each sample is seen: blue for Kp and amber for Dst. Its importance is whether the field at Earth has already become a storm — read it after the GOES M/X flare chart and the L1 solar-wind / Bz panels. Kp 4 is active. A G-scale rating starts at Kp 5. Zimbabwe is checked with TEC and scintillation on the CORS network.`,
+      insights,
       bullets: [kpSentence, dstSentence, filterSentence],
     };
-  }, [data, kpChart, start, end]);
+  }, [data, kpChart, start, end, analysisDomain, solar, brief]);
 
   useAutoOpenOnView(explainRef, explainOpen, setExplainOpen, {
     enabled: Boolean(data && kpChart),

@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { getScientificAiPolicy, sendChat } from "@/lib/api";
 import type { ChatContextSummary, ChatMessage, ScientificAiPolicy } from "@/lib/types";
+import styles from "./page.module.css";
 
 const SUGGESTIONS = [
   "What is the current ionospheric condition over Zimbabwe?",
@@ -90,7 +91,7 @@ export default function AiAssistantPage() {
   }
 
   return (
-    <div className="page-content-narrow">
+    <div className={`page-content-narrow ${styles.page}`}>
       <div>
         <h1 className="page-title">🤖 AI Assistant</h1>
         <p className="page-subtitle">
@@ -99,8 +100,8 @@ export default function AiAssistantPage() {
         </p>
       </div>
 
-      <section className="card" aria-label="Scientific AI mode and framework">
-        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}>
+      <section className={`card ${styles.policyCard}`} aria-label="Scientific AI mode and framework">
+        <div className={styles.policyHeader}>
           <div>
             <div className="metric-label">ZINGSA Scientific AI policy</div>
             <p style={{ margin: "0.3rem 0 0", color: "var(--text-muted)", fontSize: "0.82rem" }}>
@@ -109,7 +110,7 @@ export default function AiAssistantPage() {
                 : "Loading policy metadata…"}
             </p>
           </div>
-          <div role="group" aria-label="Scientific answer mode" style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem" }}>
+          <div className={styles.policyModes} role="group" aria-label="Scientific answer mode">
             {(["public", "operational", "research"] as const).map((value) => (
               <button
                 key={value}
@@ -123,14 +124,14 @@ export default function AiAssistantPage() {
             ))}
           </div>
         </div>
-        <p style={{ margin: "0.75rem 0 0", fontSize: "0.82rem", lineHeight: 1.5 }}>
+        <p className={styles.policyInstruction}>
           {policy?.modes[mode]?.instruction
             ?? "The selected mode changes depth while preserving one evidence and integrity policy."}
         </p>
         {policy && (
           <details style={{ marginTop: "0.65rem" }}>
             <summary style={{ cursor: "pointer", fontWeight: 700 }}>Scientific reasoning framework</summary>
-            <ol style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(10rem, 1fr))", gap: "0.35rem 1.4rem", margin: "0.65rem 0 0 1.2rem", fontSize: "0.8rem" }}>
+            <ol className={styles.framework}>
               {policy.reasoning_framework.map((step) => <li key={step}>{step}</li>)}
             </ol>
           </details>
@@ -140,26 +141,23 @@ export default function AiAssistantPage() {
       <ContextPanel context={lastContext} />
 
       {messages.length === 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+        <div className={styles.suggestions}>
           {SUGGESTIONS.map((s) => (
-            <button key={s} className="btn" onClick={() => send(s)} style={{ fontSize: "0.78rem" }}>{s}</button>
+            <button key={s} className="btn" onClick={() => send(s)}>{s}</button>
           ))}
         </div>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem", minHeight: "200px" }}>
+      <div className={styles.messages}>
         {messages.map((m, i) => (
-          <div key={i} style={{ display: "flex", justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
+          <div key={i} className={styles.messageRow} style={{ justifyContent: m.role === "user" ? "flex-end" : "flex-start" }}>
             <div
+              className={styles.message}
               style={{
-                maxWidth: "80%",
-                padding: "0.65rem 1rem",
                 borderRadius: m.role === "user" ? "12px 12px 0 12px" : "12px 12px 12px 0",
                 background: m.role === "user" ? "var(--accent)" : "var(--surface)",
                 border: m.role === "assistant" ? "1px solid var(--border)" : "none",
                 color: m.role === "user" ? "#000" : "var(--text)",
-                fontSize: "0.88rem",
-                lineHeight: 1.55,
                 whiteSpace: m.role === "user" ? "pre-wrap" : undefined,
               }}
             >
@@ -174,24 +172,25 @@ export default function AiAssistantPage() {
         {loading && <div style={{ color: "var(--text-muted)", fontSize: "0.85rem" }}>AI is thinking…</div>}
       </div>
 
-      <div style={{ display: "flex", gap: "0.6rem" }}>
+      <div className={styles.composer}>
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send(input))}
           placeholder="Ask about TEC, space weather, GNSS…"
           disabled={loading}
-          style={{ flex: 1, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "8px", padding: "0.6rem 0.9rem", color: "var(--text)", fontSize: "0.9rem" }}
         />
-        <button className="btn btn-primary" onClick={() => send(input)} disabled={loading || !input.trim()}>
-          Send
-        </button>
-        {messages.length > 0 && (
-          <>
+        <div className={styles.composerActions}>
+          <button className="btn btn-primary" onClick={() => send(input)} disabled={loading || !input.trim()}>
+            Send
+          </button>
+          {messages.length > 0 && (
+            <>
             <button className="btn" onClick={exportTranscript}>Export</button>
             <button className="btn" onClick={() => { setMessages([]); setLastContext(null); }}>Clear</button>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

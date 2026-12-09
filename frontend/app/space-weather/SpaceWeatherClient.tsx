@@ -989,19 +989,51 @@ export default function SpaceWeatherClient({
   // ── X-Ray series for charts (timed W/m² timeline; NOAA-style log card) ────
   const xrayTimeline = sa?.xray_timeline ?? [];
   const xrayAnalysis = useMemo<ChartAnalysisBlock>(() => {
-    const longVals = xrayTimeline
-      .map((p) => p.long)
-      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
-    if (!longVals.length) {
+    const samples = xrayTimeline
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux > 0
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null);
+    if (!samples.length) {
       return analyzeGoesXrayExplanation({ flareClass });
     }
+    const longVals = samples.map((row) => row.flux);
     const peak = Math.max(...longVals);
     const latest = longVals[longVals.length - 1];
+    const peaks: { time: number; flux: number }[] = [];
+    if (samples.length >= 3) {
+      for (let index = 1; index < samples.length - 1; index += 1) {
+        const prev = samples[index - 1]!;
+        const curr = samples[index]!;
+        const next = samples[index + 1]!;
+        if (curr.flux < 1e-5) continue;
+        if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+        const nearby = samples.filter(
+          (sample) => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000,
+        );
+        const localPeak = nearby.reduce(
+          (best, sample) => (sample.flux > best.flux ? sample : best),
+          curr,
+        );
+        if (peaks.some((existing) => Math.abs(existing.time - localPeak.time) < 3 * 60 * 60 * 1000)) {
+          continue;
+        }
+        peaks.push(localPeak);
+      }
+      peaks.sort((a, b) => a.time - b.time);
+    }
     return analyzeGoesXrayExplanation({
       flareClass,
       sampleCount: longVals.length,
       latest,
       peak,
+      peaks,
+      epochs: samples.map((row) => row.time),
+      longBand: longVals,
     });
   }, [xrayTimeline, flareClass]);
   const xrayExplanationOpen = selectedGraph === "xray";

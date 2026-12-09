@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -37,6 +37,7 @@ import {
   analyzeSolarWindTimeline,
   analyzeStationsOnlineTimeline,
   analyzeTecTimeline,
+  type CrossGraphSnapshot,
 } from "@/lib/dashboardChartAnalysis";
 import type {
   EkfPoint,
@@ -395,6 +396,80 @@ export default function DashboardPage() {
   const dstEkfCombined = alignEkfToPoints(dstPoints, ekf?.series.dst?.points);
   const hasKpEkf = kpEkfCombined.data.some((v) => v !== null);
   const hasDstEkf = dstEkfCombined.data.some((v) => v !== null);
+  const mxFlareMarkers = useMemo(() => {
+    const samples = (solar?.xray_timeline ?? [])
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux > 0
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null);
+    const peaks: { time: number; flux: number; label: string }[] = [];
+    if (samples.length < 3) return peaks;
+    for (let index = 1; index < samples.length - 1; index += 1) {
+      const prev = samples[index - 1]!;
+      const curr = samples[index]!;
+      const next = samples[index + 1]!;
+      if (curr.flux < 1e-5) continue;
+      if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+      const nearby = samples.filter((sample) => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000);
+      const localPeak = nearby.reduce((best, sample) => (sample.flux > best.flux ? sample : best), curr);
+      if (peaks.some((existing) => Math.abs(existing.time - localPeak.time) < 3 * 60 * 60 * 1000)) continue;
+      const label =
+        localPeak.flux >= 1e-4
+          ? `X${(localPeak.flux / 1e-4).toFixed(1)}`
+          : `M${(localPeak.flux / 1e-5).toFixed(1)}`;
+      peaks.push({ time: localPeak.time, flux: localPeak.flux, label });
+    }
+    return peaks.sort((a, b) => a.time - b.time);
+  }, [solar?.xray_timeline]);
+  const crossSnap = useMemo((): CrossGraphSnapshot => {
+    const peakOf = (points: TimelinePoint[]) =>
+      points.reduce<number | null>((best, point) => {
+        if (point.v == null || !Number.isFinite(point.v)) return best;
+        return best == null || point.v > best ? point.v : best;
+      }, null);
+    const troughOf = (points: TimelinePoint[]) =>
+      points.reduce<number | null>((best, point) => {
+        if (point.v == null || !Number.isFinite(point.v)) return best;
+        return best == null || point.v < best ? point.v : best;
+      }, null);
+    const latestOf = (points: TimelinePoint[]) => {
+      for (let i = points.length - 1; i >= 0; i -= 1) {
+        const value = points[i]?.v;
+        if (value != null && Number.isFinite(value)) return value;
+      }
+      return null;
+    };
+    return {
+      flares: mxFlareMarkers,
+      windPeakKms: peakOf(solarWindPoints),
+      windLatestKms: latestOf(solarWindPoints),
+      peakKp: peakOf(kpPoints),
+      troughDst: troughOf(dstPoints),
+      s4Peak: peakOf(s4Points),
+      tecPeakTecu: peakOf(tecPoints),
+      f107LatestSfu: latestOf(f107Points),
+    };
+  }, [mxFlareMarkers, solarWindPoints, kpPoints, dstPoints, s4Points, tecPoints, f107Points]);
+
+  const kpDstAnalysis = useMemo(
+    () =>
+      analyzeKpDstTimeline(kpPoints, dstPoints, hasKpEkf, hasDstEkf, {
+        flares: crossSnap.flares,
+        windPeakKms: crossSnap.windPeakKms,
+        bzMinNtt: crossSnap.bzMinNtt,
+        coronalHoleStream: crossSnap.coronalHoleStream,
+      }),
+    [kpPoints, dstPoints, hasKpEkf, hasDstEkf, crossSnap],
+  );
+  const f107Analysis = useMemo(() => analyzeF107Timeline(f107Points, crossSnap), [f107Points, crossSnap]);
+  const windAnalysis = useMemo(() => analyzeSolarWindTimeline(solarWindPoints, crossSnap), [solarWindPoints, crossSnap]);
+  const tecAnalysis = useMemo(() => analyzeTecTimeline(tecPoints, crossSnap), [tecPoints, crossSnap]);
+  const s4Analysis = useMemo(() => analyzeS4Timeline(s4Points, crossSnap), [s4Points, crossSnap]);
+  const gnssAnalysis = useMemo(() => analyzeGnssRiskTimeline(gnssPoints, crossSnap), [gnssPoints, crossSnap]);
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "1.4rem" }}>
@@ -514,9 +589,7 @@ export default function DashboardPage() {
               tooltipDetails={conditionsForSeries(timelineValues(kpPoints), "kp")}
               tooltipDetailLabel="Geomagnetic (Kp)"
             />
-            <ChartAnalysisBox
-              block={analyzeKpDstTimeline(kpPoints, dstPoints, hasKpEkf, hasDstEkf)}
-            />
+            <ChartAnalysisBox block={kpDstAnalysis} />
             <p className="operations-source">{liveSource("Source: /space-weather/timelines Kp and Dst API feed.", kpPoints)}</p>
           </div>
         )}
@@ -530,7 +603,7 @@ export default function DashboardPage() {
             source={liveSource("Source: /space-weather/timelines NOAA SWPC F10.7 cm flux API feed.", f107Points)}
             empty="Live NOAA F10.7 solar flux feed is unavailable."
             ekfPoints={ekf?.series.f107?.points}
-            analysis={analyzeF107Timeline(f107Points)}
+            analysis={f107Analysis}
           />
           <TimelinePanel
             title="Live NOAA Solar Wind Timeline"
@@ -540,7 +613,7 @@ export default function DashboardPage() {
             source={liveSource("Source: /space-weather/timelines NOAA SWPC solar-wind plasma API feed.", solarWindPoints)}
             empty="Live NOAA solar-wind plasma feed is unavailable."
             ekfPoints={ekf?.series.solar_wind?.points}
-            analysis={analyzeSolarWindTimeline(solarWindPoints)}
+            analysis={windAnalysis}
           />
           <TimelinePanel
             title="Network Mean TEC Timeline"
@@ -551,7 +624,7 @@ export default function DashboardPage() {
             empty="No mean TEC history in the archive yet — requires logged VTEC samples."
             ekfPoints={ekf?.series.mean_vtec?.points}
             conditionKind="tec"
-            analysis={analyzeTecTimeline(tecPoints)}
+            analysis={tecAnalysis}
           />
           <GicLiveTimelinePanel data={gicBundle} />
           <TimelinePanel
@@ -563,7 +636,7 @@ export default function DashboardPage() {
             empty="Live scintillation S4 telemetry is unavailable."
             ekfPoints={ekf?.series.s4?.points}
             conditionKind="s4"
-            analysis={analyzeS4Timeline(s4Points)}
+            analysis={s4Analysis}
           />
           <TimelinePanel
             title="GNSS Risk Score Timeline"
@@ -573,7 +646,7 @@ export default function DashboardPage() {
             source={liveSource("Source: composite GNSS risk score from archived dashboard snapshots.", gnssPoints)}
             empty="GNSS risk timeline unavailable — archive needs more samples."
             ekfPoints={ekf?.series.gnss_risk?.points}
-            analysis={analyzeGnssRiskTimeline(gnssPoints)}
+            analysis={gnssAnalysis}
           />
           <TimelinePanel
             title="CORS Connected Timeline"

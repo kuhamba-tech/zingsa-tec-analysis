@@ -7,7 +7,7 @@ import DeferredMount from "./DeferredMount";
 import SwSectionBanner from "./SwSectionBanner";
 import AnalysisExplainPanel from "./AnalysisExplainPanel";
 import dynamic from "next/dynamic";
-import { getHeliosphericMonitor, getTimelines, type SpaceWeatherGraph } from "@/lib/api";
+import { getHeliosphericMonitor, getSolarBrief, getTimelines, type SolarBriefResponse, type SpaceWeatherGraph } from "@/lib/api";
 import { getLoadProfile } from "@/lib/loadBudget";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import {
@@ -19,7 +19,16 @@ import {
   utcTimeAxisProps,
 } from "@/lib/chartTimeAxis";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
-import { BZ_BEAT, DST_BEAT, FLARE_BEAT, KP_BEAT, TEC_BEAT, WIND_BEAT, ZIMBABWE_TRANSLATION } from "@/lib/scientistBulletin";
+import {
+  crossRelateGnssToOtherGraphs,
+  crossRelateImfToOtherGraphs,
+  crossRelateKpDstToSolarDrivers,
+  crossRelateSolarWindToOtherGraphs,
+  crossRelateVtecToOtherGraphs,
+  type CrossGraphSnapshot,
+} from "@/lib/dashboardChartAnalysis";
+import { analyzeGoesXrayExplanation } from "@/lib/heliosphericChartAnalysis";
+import { BZ_BEAT, DST_BEAT, KP_BEAT, TEC_BEAT, WIND_BEAT, ZIMBABWE_TRANSLATION } from "@/lib/scientistBulletin";
 import { xrayFluxColor } from "@/lib/solarEventColors";
 import type {
   HeliosphericMonitorResponse,
@@ -302,6 +311,7 @@ export default function CauseEffectTimelineStack({
 
   const [helio, setHelio] = useState<HeliosphericMonitorResponse | null>(null);
   const [timelines, setTimelines] = useState<SpaceWeatherTimelines | null>(null);
+  const [solarBrief, setSolarBrief] = useState<SolarBriefResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncHoverMs, setSyncHoverMs] = useState<number | null>(null);
@@ -311,6 +321,35 @@ export default function CauseEffectTimelineStack({
     variant === "local" ? 24 : loadProfile.defaultRangeHours,
   );
   const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    if (!showDrivers) return;
+    let cancelled = false;
+    const loadBrief = () => {
+      getSolarBrief()
+        .then((payload) => {
+          if (cancelled) return;
+          setSolarBrief((current) => {
+            if (
+              (current?.c_percent != null || (current?.monitor_regions?.length ?? 0) > 0) &&
+              payload.mode === "unavailable"
+            ) {
+              return current;
+            }
+            return payload;
+          });
+        })
+        .catch(() => {
+          /* Keep last good brief. */
+        });
+    };
+    loadBrief();
+    const timer = window.setInterval(loadBrief, 5 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [showDrivers]);
 
   useEffect(() => {
     let cancelled = false;
@@ -549,19 +588,71 @@ export default function CauseEffectTimelineStack({
     const kpPeak = peak(kpVals);
     const dstMin = trough(dstVals);
     const s4Peak = peak(s4Vals);
+
+    // Detect M/X local maxima on the Cause→Effect X-ray panel for deeper insights.
+    const xrayPeaks: { time: number; flux: number }[] = [];
+    const xrayEpochs = xrayPanel?.epochs ?? [];
+    const xrayFlux = xrayPanel?.series.flux ?? [];
+    const xraySamples = xrayEpochs
+      .map((time, index) => {
+        const flux = xrayFlux[index];
+        return flux != null && Number.isFinite(flux) && flux > 0 ? { time, flux } : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null);
+    if (xraySamples.length >= 3) {
+      for (let index = 1; index < xraySamples.length - 1; index += 1) {
+        const prev = xraySamples[index - 1]!;
+        const curr = xraySamples[index]!;
+        const next = xraySamples[index + 1]!;
+        if (curr.flux < 1e-5) continue;
+        if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+        const nearby = xraySamples.filter(
+          (sample) => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000,
+        );
+        const localPeak = nearby.reduce(
+          (best, sample) => (sample.flux > best.flux ? sample : best),
+          curr,
+        );
+        if (xrayPeaks.some((existing) => Math.abs(existing.time - localPeak.time) < 3 * 60 * 60 * 1000)) {
+          continue;
+        }
+        xrayPeaks.push(localPeak);
+      }
+      xrayPeaks.sort((a, b) => a.time - b.time);
+    }
+
+    const xrayAnalysis: ChartAnalysisBlock = analyzeGoesXrayExplanation({
+      sampleCount: xrayVals.length || undefined,
+      latest: latest(xrayVals),
+      peak: xrayPeak,
+      peaks: xrayPeaks,
+      epochs: xrayEpochs,
+      longBand: xrayFlux,
+      brief: solarBrief,
+    });
+
+    const crossSnap: CrossGraphSnapshot = {
+      flares: xrayPeaks,
+      windPeakKms: windPeak,
+      windLatestKms: latest(windVals),
+      bzMinNtt: bzMin,
+      bzLatestNtt: latest(bzVals),
+      peakKp: kpPeak,
+      troughDst: dstMin,
+      s4Peak: s4Peak,
+      coronalHoleStream: solarBrief?.coronal_hole_stream ?? null,
+      earthDirectedCme: solarBrief?.earth_directed_cme ?? null,
+    };
+
     return {
-      xray: {
-        lead: "GOES X-ray flux. This is the flare beat of the bulletin, about 8 minutes from the Sun.",
-        bullets: [
-          FLARE_BEAT,
-          xrayPeak != null
-            ? `Peak long-channel flux in this window is ${xrayPeak.toExponential(2)} W/m² (${xrayVals.length} samples).`
-            : "No GOES X-ray samples are available in this window yet.",
-          "Horizontal lines mark C (10⁻⁶), M (10⁻⁵) and X (10⁻⁴) W/m². If Zimbabwe TEC jumps in the same UTC minute, write a dayside flare response, not a geomagnetic storm.",
-        ],
-      },
+      xray: xrayAnalysis,
       wind: {
-        lead: "Solar wind at L1. Name the C/M/X flares, Earth-facing regions and CME status, then read Bz.",
+        lead: "Solar wind at L1. Name the C/M/X flares, Earth-facing regions and CME status, then read Bz — and the Kp/Dst response.",
+        insights: crossRelateSolarWindToOtherGraphs({
+          ...crossSnap,
+          peakSpeed: windPeak,
+          latestSpeed: latest(windVals),
+        }),
         bullets: [
           WIND_BEAT,
           windPeak != null
@@ -571,7 +662,12 @@ export default function CauseEffectTimelineStack({
         ],
       },
       imf: {
-        lead: "IMF Bz at L1. Duration matters more than a single negative spike.",
+        lead: "IMF Bz at L1. Duration matters more than a single negative spike — read with solar wind, then Kp/Dst and Zimbabwe TEC.",
+        insights: crossRelateImfToOtherGraphs({
+          ...crossSnap,
+          mostSouthBz: bzMin,
+          latestBz: latest(bzVals),
+        }),
         bullets: [
           BZ_BEAT,
           bzMin != null
@@ -579,20 +675,67 @@ export default function CauseEffectTimelineStack({
             : "No IMF Bz samples are available in this window yet.",
         ],
       },
-      geo: {
-        lead: "Kp is the planetary summary. Dst is the ring current. Write both, then look at Zimbabwe.",
-        bullets: [
-          KP_BEAT,
-          DST_BEAT,
-          kpPeak != null ? `Peak observed Kp ${kpPeak.toFixed(1)}.` : "No Kp samples in this window yet.",
-          dstMin != null
-            ? `Most negative Dst ${Math.round(dstMin)} nT${dstMin <= -50 ? " — storm-level ring current." : "."}`
-            : "No Dst samples in this window yet.",
-          ZIMBABWE_TRANSLATION,
-        ],
-      },
+      geo: (() => {
+        const kpEpochs = kpPanel?.epochs ?? [];
+        const kpObs = kpPanel?.series.observed ?? [];
+        let peakKpTimed: { time: number; value: number } | null = null;
+        let g1Count = 0;
+        let activeKp4Count = 0;
+        for (let i = 0; i < kpObs.length; i += 1) {
+          const value = kpObs[i];
+          if (value == null || !Number.isFinite(value)) continue;
+          const time = kpEpochs[i];
+          if (time != null && Number.isFinite(time)) {
+            if (!peakKpTimed || value > peakKpTimed.value) peakKpTimed = { time, value };
+          }
+          if (value >= 5) g1Count += 1;
+          else if (value >= 4) activeKp4Count += 1;
+        }
+        const dstEpochs = dstPanel?.epochs ?? [];
+        const dstValsSeries = dstPanel?.series.dst ?? [];
+        let troughDstTimed: { time: number; value: number } | null = null;
+        let dstThrough50Count = 0;
+        for (let i = 0; i < dstValsSeries.length; i += 1) {
+          const value = dstValsSeries[i];
+          if (value == null || !Number.isFinite(value)) continue;
+          const time = dstEpochs[i];
+          if (time != null && Number.isFinite(time)) {
+            if (!troughDstTimed || value < troughDstTimed.value) troughDstTimed = { time, value };
+          }
+          if (value <= -50) dstThrough50Count += 1;
+        }
+        const insights = crossRelateKpDstToSolarDrivers({
+          peakKp: peakKpTimed,
+          troughDst: troughDstTimed,
+          g1Count,
+          activeKp4Count,
+          dstThrough50Count,
+          flares: xrayPeaks,
+          windPeakKms: windPeak,
+          bzMinNtt: bzMin,
+          coronalHoleStream: solarBrief?.coronal_hole_stream ?? null,
+        });
+        return {
+          lead: "Kp is the planetary summary. Dst is the ring current. Read them after GOES M/X flares and L1 wind/Bz, then look at Zimbabwe.",
+          insights,
+          bullets: [
+            KP_BEAT,
+            DST_BEAT,
+            kpPeak != null ? `Peak observed Kp ${kpPeak.toFixed(1)}.` : "No Kp samples in this window yet.",
+            dstMin != null
+              ? `Most negative Dst ${Math.round(dstMin)} nT${dstMin <= -50 ? " — storm-level ring current." : "."}`
+              : "No Dst samples in this window yet.",
+            ZIMBABWE_TRANSLATION,
+          ],
+        };
+      })(),
       vtec: {
-        lead: "Mean daily TEC for northern, central and southern Zimbabwe. This is the local sentence after the solar and geomagnetic beats.",
+        lead: "Mean daily TEC for northern, central and southern Zimbabwe. This is the local sentence after the solar and geomagnetic beats — cross-read GOES M/X, Bz and Kp/Dst.",
+        insights: crossRelateVtecToOtherGraphs({
+          ...crossSnap,
+          tecPeak: null,
+          tecLatest: null,
+        }),
         bullets: [
           TEC_BEAT,
           `Shared UTC window: ${rangeHours === 720 ? "30 days" : rangeHours === 168 ? "7 days" : `${rangeHours} hours`}.`,
@@ -601,7 +744,12 @@ export default function CauseEffectTimelineStack({
         ],
       },
       gnss: {
-        lead: "S4 and the GNSS risk label are the local quality line. They do not, by themselves, prove a positioning outage.",
+        lead: "S4 and the GNSS risk label are the local quality line. They do not, by themselves, prove a positioning outage — pair with VTEC and the driver stack.",
+        insights: crossRelateGnssToOtherGraphs({
+          ...crossSnap,
+          s4PeakLocal: s4Peak,
+          s4Latest: latest(s4Vals),
+        }),
         bullets: [
           s4Peak != null
             ? `Peak S4 in this window is ${s4Peak.toFixed(2)}${s4Peak >= 0.5 ? " — strong fading territory." : "."}`
@@ -612,7 +760,7 @@ export default function CauseEffectTimelineStack({
         ],
       },
     } satisfies Record<string, ChartAnalysisBlock>;
-  }, [xrayPanel, windPanel, imfPanel, kpPanel, dstPanel, gnssHourly, rangeHours]);
+  }, [xrayPanel, windPanel, imfPanel, kpPanel, dstPanel, gnssHourly, rangeHours, solarBrief]);
 
   const analysisRevision = `${rangeHours}:${calendar?.day ?? "live"}:${xrayPanel?.labels.length ?? 0}:${windPanel?.labels.length ?? 0}:${imfPanel?.labels.length ?? 0}:${kpPanel?.labels.length ?? 0}:${dstPanel?.labels.length ?? 0}:${gnssHourly?.labels.length ?? 0}`;
 

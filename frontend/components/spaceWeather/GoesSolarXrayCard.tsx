@@ -5,7 +5,7 @@ import { ChartDateRangeContext, utcDayBounds } from "@/components/charts/ChartDa
 import type { CSSProperties, KeyboardEvent } from "react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { getGoesXrayArchive } from "@/lib/api";
+import { getGoesXrayArchive, getSolarBrief, type SolarBriefResponse } from "@/lib/api";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import { FLARE_SCALE, xrayFluxColor } from "@/lib/solarEventColors";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
@@ -136,6 +136,35 @@ export default function GoesSolarXrayCard({
   const archiveEnd = monthly ? (analysisDomain?.max ?? todayEnd) : null;
   const archiveStart = archiveEnd == null ? null : archiveEnd - windowDays * UTC_DAY_MS;
   const [archive, setArchive] = useState<{ end: number; points: GoesXrayTimelinePoint[] } | null>(null);
+  const [solarBrief, setSolarBrief] = useState<SolarBriefResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadBrief = () => {
+      getSolarBrief()
+        .then((payload) => {
+          if (!active) return;
+          setSolarBrief((current) => {
+            if (
+              (current?.c_percent != null || (current?.monitor_regions?.length ?? 0) > 0) &&
+              payload.mode === "unavailable"
+            ) {
+              return current;
+            }
+            return payload;
+          });
+        })
+        .catch(() => {
+          /* Keep last good brief; analysis states unavailable when null. */
+        });
+    };
+    loadBrief();
+    const timer = window.setInterval(loadBrief, 5 * 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (archiveStart == null || archiveEnd == null) return;
@@ -257,8 +286,8 @@ export default function GoesSolarXrayCard({
     const classDetails = longBand.map((v) => (v != null ? fluxClass(v) : null));
     return { labels, epochs, longBand, shortBand, axis, classDetails, startMs, endMs, observedDays: monthly ? new Set(epochs.map(startOfUtcDay)).size : 0 };
   }, [timeline, fallbackSeries, fallbackUpdated, range, calendar?.day, analysisDomain, monthly, archive, archiveStart, archiveEnd]);
-  const flareMarkers = useMemo(() => {
-    if (!chart) return [];
+  const flarePeaks = useMemo(() => {
+    if (!chart) return [] as { time: number; flux: number }[];
     // Local maxima that reach M-class (≥1e-5) or X-class (≥1e-4) long-band flux.
     const M_THRESHOLD = 1e-5;
     const samples = chart.epochs
@@ -291,9 +320,12 @@ export default function GoesSolarXrayCard({
       peaks.push(edge);
     }
     peaks.sort((a, b) => a.time - b.time);
-
+    return peaks;
+  }, [chart]);
+  const flareMarkers = useMemo(() => {
+    if (!chart || !flarePeaks.length) return [];
     const spanDays = (chart.endMs - chart.startMs) / (24 * 60 * 60 * 1000);
-    return peaks.map(peak => {
+    return flarePeaks.map(peak => {
       const cls = fluxClass(peak.flux);
       const stamp = new Date(peak.time);
       const dayLabel = stamp.toLocaleString("en-GB", {
@@ -310,7 +342,7 @@ export default function GoesSolarXrayCard({
         highlighted: true,
       };
     });
-  }, [chart]);
+  }, [chart, flarePeaks]);
   const selectedReadings = useMemo(() => {
     if (!chart || selectedTime == null) return null;
     const read = (values: (number | null)[]) => nearestReading(
@@ -326,22 +358,48 @@ export default function GoesSolarXrayCard({
     const longs = chart.longBand.filter((value): value is number => value != null && Number.isFinite(value) && value > 0);
     const latest = longs.at(-1) ?? null;
     const peak = longs.length ? Math.max(...longs) : null;
+    const spanDays = (chart.endMs - chart.startMs) / (24 * 60 * 60 * 1000);
+    const peaksForAnalysis = flarePeaks.map((row) => {
+      const cls = fluxClass(row.flux);
+      const dayLabel = new Date(row.time).toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      });
+      return {
+        time: row.time,
+        flux: row.flux,
+        label: spanDays > 3 ? `${cls} · ${dayLabel}` : cls,
+      };
+    });
     const fromChart = analyzeGoesXrayExplanation({
       sampleCount: longs.length || undefined,
       latest,
       peak,
+      peaks: peaksForAnalysis,
+      epochs: chart.epochs,
+      longBand: chart.longBand,
+      brief: solarBrief,
     });
     if (!analysis) return fromChart;
     return {
       lead: fromChart.lead || analysis.lead,
+      insights: [
+        ...(fromChart.insights ?? []),
+        ...(analysis.insights ?? []).filter(
+          (insight) => !(fromChart.insights ?? []).includes(insight),
+        ),
+      ],
       bullets: [
         ...fromChart.bullets,
         ...analysis.bullets.filter((bullet) => !fromChart.bullets.includes(bullet)),
       ],
+      sections: fromChart.sections ?? analysis.sections,
+      confidence: fromChart.confidence ?? analysis.confidence,
     };
-  }, [analysis, chart]);
+  }, [analysis, chart, flarePeaks, solarBrief]);
   const analysisKey = chartAnalysis
-    ? `${chart?.epochs[0] ?? ""}:${chart?.epochs.at(-1) ?? ""}:${chartAnalysis.lead}:${chartAnalysis.bullets.join("|")}`
+    ? `${chart?.epochs[0] ?? ""}:${chart?.epochs.at(-1) ?? ""}:${chartAnalysis.lead}:${(chartAnalysis.insights ?? []).join("|")}:${chartAnalysis.bullets.join("|")}`
     : "none";
 
   const hasData = Boolean(chart);

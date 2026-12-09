@@ -705,16 +705,51 @@ export default function StormAnalysis({
     }),
     [xrayTimeline, domain],
   );
-  const xrayAnalysis = useMemo(() => withWindowNote(analyzeGoesXrayExplanation({
-    flareClass: solar?.flare_class?.trim() || undefined,
-    sampleCount: domainXray.length || undefined,
-    latest: domainXray.at(-1)?.long ?? null,
-    peak: domainXray.reduce<number | null>((best, point) => {
-      const value = point.long;
-      if (value == null || !Number.isFinite(value)) return best;
-      return best == null || value > best ? value : best;
-    }, null),
-  }), domain), [solar?.flare_class, domainXray, domain]);
+  const xrayAnalysis = useMemo(() => {
+    const samples = domainXray
+      .map((point) => {
+        const time = Date.parse(point.t);
+        const flux = point.long;
+        return Number.isFinite(time) && flux != null && Number.isFinite(flux) && flux > 0
+          ? { time, flux }
+          : null;
+      })
+      .filter((row): row is { time: number; flux: number } => row != null);
+    const peaks: { time: number; flux: number }[] = [];
+    if (samples.length >= 3) {
+      for (let index = 1; index < samples.length - 1; index += 1) {
+        const prev = samples[index - 1]!;
+        const curr = samples[index]!;
+        const next = samples[index + 1]!;
+        if (curr.flux < 1e-5) continue;
+        if (curr.flux < prev.flux || curr.flux < next.flux) continue;
+        const nearby = samples.filter(
+          (sample) => Math.abs(sample.time - curr.time) <= 2 * 60 * 60 * 1000,
+        );
+        const localPeak = nearby.reduce(
+          (best, sample) => (sample.flux > best.flux ? sample : best),
+          curr,
+        );
+        if (peaks.some((existing) => Math.abs(existing.time - localPeak.time) < 3 * 60 * 60 * 1000)) {
+          continue;
+        }
+        peaks.push(localPeak);
+      }
+      peaks.sort((a, b) => a.time - b.time);
+    }
+    return withWindowNote(
+      analyzeGoesXrayExplanation({
+        flareClass: solar?.flare_class?.trim() || undefined,
+        sampleCount: samples.length || undefined,
+        latest: samples.at(-1)?.flux ?? null,
+        peak: samples.length ? Math.max(...samples.map((row) => row.flux)) : null,
+        peaks,
+        epochs: samples.map((row) => row.time),
+        longBand: samples.map((row) => row.flux),
+      }),
+      domain,
+    );
+  }, [solar?.flare_class, domainXray, domain]);
   const windAnalysis = useMemo(
     () => withWindowNote(analyzeSolarWindPanel(domainHelio), domain),
     [domainHelio, domain],

@@ -1,5 +1,10 @@
 import type { ChartAnalysisBlock } from "./multiSourceChartAnalysis";
 import {
+  crossRelateImfToOtherGraphs,
+  crossRelateKpDstToSolarDrivers,
+  crossRelateSolarWindToOtherGraphs,
+} from "./dashboardChartAnalysis";
+import {
   buildScientificBlock,
   seriesStats,
   solarWindDynamicPressureNpa,
@@ -36,32 +41,247 @@ export function analyzeHeliosphericOverview(): ChartAnalysisBlock {
   };
 }
 
+export type GoesXrayFlarePeak = {
+  time: number;
+  flux: number;
+  label?: string;
+};
+
+function goesFluxClassLabel(flux: number): string {
+  if (!(flux > 0) || !Number.isFinite(flux)) return "—";
+  if (flux >= 1e-4) return `X${(flux / 1e-4).toFixed(1)}`;
+  if (flux >= 1e-5) return `M${(flux / 1e-5).toFixed(1)}`;
+  if (flux >= 1e-6) return `C${(flux / 1e-6).toFixed(1)}`;
+  if (flux >= 1e-7) return `B${(flux / 1e-7).toFixed(1)}`;
+  return `A${Math.max(flux / 1e-8, 0.1).toFixed(1)}`;
+}
+
+function goesPeakDayLabel(ms: number): string {
+  return new Date(ms).toLocaleString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+/** Median of sorted positive samples — used for baseline development phases. */
+function medianPositive(values: number[]): number | null {
+  const sorted = values.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/**
+ * Split the long-band series into coarse development phases (elevated vs quiet baseline).
+ * Uses only measured samples — never invents coronal holes or disk locations.
+ */
+function describeXrayDevelopmentPhases(
+  epochs: number[] | undefined,
+  longBand: (number | null)[] | undefined,
+): string | null {
+  if (!epochs?.length || !longBand?.length || epochs.length !== longBand.length) return null;
+  const pairs = epochs
+    .map((time, index) => {
+      const flux = longBand[index];
+      return flux != null && Number.isFinite(flux) && flux > 0 ? { time, flux } : null;
+    })
+    .filter((row): row is { time: number; flux: number } => row != null);
+  if (pairs.length < 24) return null;
+
+  const spanMs = pairs[pairs.length - 1]!.time - pairs[0]!.time;
+  const spanDays = spanMs / (24 * 60 * 60 * 1000);
+  if (spanDays < 3) return null;
+
+  // ~3–5 day bins so a 30-day window yields readable activity phases.
+  const binMs = Math.max(2.5 * 24 * 60 * 60 * 1000, spanMs / 8);
+  const phases: { start: number; end: number; median: number; peak: number; mCount: number }[] = [];
+  let cursor = pairs[0]!.time;
+  while (cursor <= pairs[pairs.length - 1]!.time) {
+    const end = cursor + binMs;
+    const slice = pairs.filter((p) => p.time >= cursor && p.time < end);
+    if (slice.length >= 4) {
+      const fluxes = slice.map((p) => p.flux);
+      phases.push({
+        start: slice[0]!.time,
+        end: slice[slice.length - 1]!.time,
+        median: medianPositive(fluxes) ?? fluxes[0]!,
+        peak: Math.max(...fluxes),
+        mCount: slice.filter((p) => p.flux >= 1e-5).length,
+      });
+    }
+    cursor = end;
+  }
+  if (phases.length < 2) return null;
+
+  const describe = (phase: (typeof phases)[0]) => {
+    const base = goesFluxClassLabel(phase.median);
+    const peak = goesFluxClassLabel(phase.peak);
+    const tone =
+      phase.median >= 1e-6
+        ? "elevated C-class baseline"
+        : phase.median >= 3e-7
+          ? "moderate B-class baseline"
+          : "quiet B/A baseline";
+    return `${goesPeakDayLabel(phase.start)}–${goesPeakDayLabel(phase.end)}: ${tone} (median ${base}, peak ${peak}${
+      phase.peak >= 1e-5 ? `; M+ samples present` : ""
+    })`;
+  };
+
+  // Highlight contrast between the most active and quietest bins.
+  const byMedian = [...phases].sort((a, b) => b.median - a.median);
+  const active = byMedian[0]!;
+  const quiet = byMedian[byMedian.length - 1]!;
+  return `How the window developed: ${describe(active)}. Quieter contrast: ${describe(quiet)}. M-class flares ride as sharp spikes on an active-region baseline — they are not the same phenomenon as a coronal-hole high-speed stream.`;
+}
+
+/**
+ * GOES soft X-ray chart reading: M/X peaks, development, Earth-facing context, and
+ * explicit separation from coronal-hole streams. Uses only measured flux + optional brief.
+ */
 export function analyzeGoesXrayExplanation(opts?: {
   flareClass?: string;
   sampleCount?: number;
   latest?: number | null;
   peak?: number | null;
+  /** Detected M/X local maxima in the displayed window (long band). */
+  peaks?: GoesXrayFlarePeak[];
+  epochs?: number[];
+  longBand?: (number | null)[];
+  /** NOAA/SolarHam brief for Earth-facing regions and coronal-hole stream flags. */
+  brief?: SolarWindBriefContext;
 }): ChartAnalysisBlock {
-  const flareClass = opts?.flareClass ?? "Unavailable";
+  const flareClass =
+    opts?.flareClass?.trim() ||
+    (opts?.latest != null && opts.latest > 0 ? goesFluxClassLabel(opts.latest) : "Unavailable");
+  const peaks = (opts?.peaks ?? [])
+    .filter((p) => Number.isFinite(p.time) && Number.isFinite(p.flux) && p.flux >= 1e-5)
+    .sort((a, b) => a.time - b.time);
+  const mPeaks = peaks.filter((p) => p.flux < 1e-4);
+  const xPeaks = peaks.filter((p) => p.flux >= 1e-4);
+  const strongest = peaks.length
+    ? peaks.reduce((best, p) => (p.flux > best.flux ? p : best), peaks[0]!)
+    : null;
+  const derivedPeak =
+    opts?.peak != null && Number.isFinite(opts.peak) && opts.peak > 0
+      ? opts.peak
+      : strongest?.flux ?? null;
+  const peakClass = derivedPeak != null ? goesFluxClassLabel(derivedPeak) : null;
+
+  const peakInventory =
+    peaks.length > 0
+      ? `M/X peaks labelled in this window: ${peaks
+          .map((p) => {
+            const cls = p.label?.split("·")[0]?.trim() || goesFluxClassLabel(p.flux);
+            return `${cls} on ${goesPeakDayLabel(p.time)}`;
+          })
+          .join("; ")}.`
+      : derivedPeak != null && derivedPeak >= 1e-5
+        ? `Strongest long-band peak in this window reaches ${peakClass} (${derivedPeak.toExponential(2)} W/m²) — local M/X markers may be sparse if the cadence is coarse.`
+        : "No M-class (≥10⁻⁵ W/m²) or X-class peak is labelled in this window yet.";
+
+  const development = describeXrayDevelopmentPhases(opts?.epochs, opts?.longBand);
+
+  const brief = opts?.brief ?? null;
+  const facingCount = brief?.earth_facing_region_count ?? brief?.spotted_region_count ?? null;
+  const monitors = brief?.monitor_regions ?? [];
+  const earthFacingMonitors = monitors.filter((region) => !region.limb);
+  const earthFacingInsight =
+    facingCount != null || earthFacingMonitors.length
+      ? [
+          facingCount != null
+            ? `Earth-facing sunspot regions in the NOAA disk summary: ${facingCount}. Soft X-ray flux alone cannot locate the source — only an Earth-facing active region can illuminate the dayside ionosphere strongly and potentially launch an Earth-directed CME.`
+            : null,
+          earthFacingMonitors.length
+            ? `Named Earth-facing monitors: ${earthFacingMonitors
+                .slice(0, 5)
+                .map((region) => {
+                  const flare =
+                    region.flare_today
+                      ? ` flared ${region.flare_today} today`
+                      : region.flare_yesterday
+                        ? ` flared ${region.flare_yesterday} yesterday`
+                        : "";
+                  const mag = region.magnetic_class?.trim()
+                    ? ` (${region.magnetic_class.trim()})`
+                    : "";
+                  return `AR ${region.number}${mag}${flare}`;
+                })
+                .join("; ")}${earthFacingMonitors.length > 5 ? `; +${earthFacingMonitors.length - 5} more` : ""}.`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      : "Earth-facing region catalogue is unavailable in this sample — do not invent disk longitude from the flux curve alone.";
+
+  const coronalHoleInsight =
+    brief?.coronal_hole_stream === true
+      ? `A coronal-hole high-speed stream is flagged in the forecast brief${
+          brief.stream_polarity ? ` (${brief.stream_polarity} polarity)` : ""
+        }. That is a separate driver from M-class flares: open-field holes feed fast wind days later at L1; flares are closed-field active-region explosions seen in soft X-rays within ~8 minutes.`
+      : brief?.coronal_hole_stream === false
+        ? "No coronal-hole high-speed stream is flagged in the current brief. Treat any dark AIA 193 Å patches as candidates only — they did not erupt the M-flares on this GOES plot."
+        : "Coronal-hole stream status is unavailable here. Important: M-class spikes on this graph come from active regions / sunspots, not from coronal holes. Coronal holes produce high-speed solar wind, not soft X-ray flare peaks.";
+
+  const cmeInsight =
+    brief?.earth_directed_cme === true
+      ? "An Earth-directed CME is reported in the brief — watch L1 speed, density and Bz for arrival; M-flare timing alone does not prove the ejection is geoeffective."
+      : brief?.earth_directed_cme === false
+        ? "No Earth-directed CME is reported in the current brief. An M-flare can still cause an immediate dayside HF/TEC response without a later geomagnetic storm."
+        : "Earth-directed CME status is unavailable — pair this X-ray plot with coronagraph / DONKI and L1 plasma before claiming a storm driver.";
+
+  const rScaleInsight =
+    strongest != null && strongest.flux >= 1e-4
+      ? `Strongest peak ${goesFluxClassLabel(strongest.flux)} meets or exceeds the R3 / X1 radio-blackout scale on the dayside.`
+      : strongest != null && strongest.flux >= 5e-5
+        ? `Strongest peak ${goesFluxClassLabel(strongest.flux)} reaches the R2 (M5) radio-blackout band.`
+        : strongest != null
+          ? `Strongest peak ${goesFluxClassLabel(strongest.flux)} reaches the R1 (M1) radio-blackout threshold — HF absorption is mainly a sunlit-ionosphere concern.`
+          : derivedPeak != null && derivedPeak >= 1e-5
+            ? `Window peak ${peakClass} is at or above R1 (M1 = 10⁻⁵ W/m²).`
+            : "This window stays below the R1 (M1) radio-blackout threshold in the labelled peaks.";
+
   const liveBits: string[] = [];
-  if (opts?.sampleCount) {
-    liveBits.push(`${opts.sampleCount} samples in the displayed window`);
-  }
+  if (opts?.sampleCount) liveBits.push(`${opts.sampleCount} samples in the displayed window`);
   if (opts?.latest != null && Number.isFinite(opts.latest) && opts.latest > 0) {
-    liveBits.push(`latest ${opts.latest.toExponential(2)} W/m²`);
+    liveBits.push(`latest ${opts.latest.toExponential(2)} W/m² (${goesFluxClassLabel(opts.latest)})`);
   }
-  if (opts?.peak != null && Number.isFinite(opts.peak) && opts.peak > 0) {
-    liveBits.push(`peak ${opts.peak.toExponential(2)} W/m²`);
+  if (derivedPeak != null) {
+    liveBits.push(`peak ${derivedPeak.toExponential(2)} W/m² (${peakClass})`);
+  }
+  if (mPeaks.length || xPeaks.length) {
+    liveBits.push(`${mPeaks.length} M-class and ${xPeaks.length} X-class labelled peak${mPeaks.length + xPeaks.length === 1 ? "" : "s"}`);
   }
 
+  const insights = [
+    peakInventory,
+    development,
+    coronalHoleInsight,
+    earthFacingInsight,
+    rScaleInsight,
+    cmeInsight,
+    "Operational chain: soft X-ray M/X peak → immediate dayside radio blackout / possible TEC enhancement; any geomagnetic storm waits for a CME or high-speed stream at L1 with sustained southward Bz. Confirm Zimbabwe CORS VTEC, ROTI and S4 before changing GNSS operations.",
+  ].filter((line): line is string => Boolean(line?.trim()));
+
   return {
-    lead: `GOES soft X-ray flux, 0.1–0.8 nm. Current class on this dashboard: ${flareClass}.`,
+    lead: `GOES soft X-ray flux (0.1–0.8 nm long band). Current class on this dashboard: ${flareClass}. M/X spikes mark active-region flares — not coronal-hole eruptions.`,
+    insights,
     bullets: [
       FLARE_BEAT,
-      "Peak flux bands (W/m²): A ≈ 10⁻⁸–10⁻⁷, B ≈ 10⁻⁷–10⁻⁶, C ≈ 10⁻⁶–10⁻⁵, M ≈ 10⁻⁵–10⁻⁴, X ≥ 10⁻⁴. The number after the letter is the multiplier inside that class.",
-      "A TEC change near an X-ray spike is a possible association; establish daylight geometry, timing and a local baseline before attribution. Solar-flare and geomagnetic effects are distinct.",
+      "Peak flux bands (W/m²): A ≈ 10⁻⁸–10⁻⁷, B ≈ 10⁻⁷–10⁻⁶, C ≈ 10⁻⁶–10⁻⁵, M ≈ 10⁻⁵–10⁻⁴, X ≥ 10⁻⁴. The number after the letter is the multiplier inside that class. Dashed R1/R2/R3 lines map to NOAA radio-blackout scales.",
+      "Flares vs coronal holes: flares are impulsive soft X-ray rises from sunspot active regions. Coronal holes are darker open-field regions that release fast solar wind hours to days later — they do not produce the labelled M-class peaks on this graph.",
+      "Earth-facing test: only active regions on the Earth-facing disk can strongly affect dayside HF/TEC and potentially send a CME toward Earth. Limb or far-side sources still raise GOES flux but are weaker for Earth impact.",
+      "A TEC change near an X-ray spike is a possible dayside flare association; establish daylight geometry, timing and a local baseline before attribution. Solar-flare and geomagnetic effects are distinct.",
       ...(liveBits.length ? [`In this plot: ${liveBits.join("; ")}.`] : []),
-    ],
+      brief?.flares_today || brief?.flares_yesterday
+        ? [
+            flareDaySentence("GOES flares today", brief.flares_today),
+            flareDaySentence("GOES flares yesterday", brief.flares_yesterday),
+          ]
+            .filter(Boolean)
+            .join(" ")
+        : null,
+    ].filter((line): line is string => Boolean(line?.trim())),
   };
 }
 
@@ -189,25 +409,27 @@ export function analyzeImfPanel(data: HeliosphericMonitorResponse | null): Chart
       ? solarWindEyMvm(latestSpeed, latest.bz)
       : null;
   const insights = [
-    `Latest Bz ${latest.bz.toFixed(1)} nT at L1${latest.bt != null ? ` with Bt ${latest.bt.toFixed(1)} nT` : ""}${
-      latest.bz <= -5
-        ? " — southward orientation favours dayside reconnection while it persists."
-        : " — not in a sustained southward coupling regime (≤ −5 nT)."
-    }`,
+    ...crossRelateImfToOtherGraphs({
+      mostSouthBz: south.bz,
+      latestBz: latest.bz,
+      bzMinNtt: south.bz,
+      bzLatestNtt: latest.bz,
+      windPeakKms: fastest,
+      windLatestKms: latestSpeed,
+      peakKp,
+      troughDst: latestDst,
+    }),
     longest.length
       ? `Longest Bz ≤ −5 nT interval in this window: ${utcStamp(longest[0].time)} → ${utcStamp(longest[longest.length - 1].time)} (most southward ${Math.min(...longest.map((p) => p.bz)).toFixed(1)} nT).`
       : "No sustained Bz ≤ −5 nT interval is resolved in this RTSW window.",
     ey != null
       ? `Estimated dawn–dusk electric field Ey ≈ ${ey.toFixed(2)} mV/m (−V×Bz×10⁻³); instantaneous Ey alone does not set storm intensity.`
       : "Ey cannot be estimated without paired speed and Bz samples.",
-    storm
-      ? "Kp or Dst already show geomagnetic disturbance in the paired traces — confirm Zimbabwe TEC/S4 before claiming local GNSS impact."
-      : "Paired Kp/Dst have not reached G1 / −50 nT storm thresholds in this window; elevated wind or a single Bz sample is not a storm.",
   ];
 
   return buildScientificBlock({
     assessment:
-      "Interplanetary magnetic field at Sun–Earth L1 (Bt white, By blue, Bz red; north positive). Coupling efficiency depends on Bz persistence with solar-wind speed — this is not a Kp or NOAA G-scale rating.",
+      "Interplanetary magnetic field at Sun–Earth L1 (Bt white, By blue, Bz red; north positive). Coupling efficiency depends on Bz persistence with solar-wind speed — cross-read wind, Kp/Dst and Zimbabwe TEC; this is not a Kp or NOAA G-scale rating.",
     insights,
     bullets: [
       `${field}${windowSpeed}`,
@@ -473,22 +695,34 @@ export function analyzeSolarWindPanel(
     latest.density != null
       ? solarWindDynamicPressureNpa(latest.density, latest.speed)
       : null;
+  const observedKp = (data?.kp.observed ?? []).filter((value): value is number => value != null && Number.isFinite(value));
+  const peakKp = observedKp.length ? Math.max(...observedKp) : null;
+  const dstVals = (data?.dst?.dst ?? []).filter((value): value is number => value != null && Number.isFinite(value));
+  const troughDst = dstVals.length ? Math.min(...dstVals) : null;
   const insights = [
-    `Latest solar-wind speed ${Math.round(latest.speed)} km/s${
-      stats.pctChange != null ? ` (${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}% vs start of window)` : ""
-    }${crossedFast ? " — at or above the 500 km/s fast-stream line at some point in this plot." : " — remained below the 500 km/s fast-stream line."}`,
+    ...crossRelateSolarWindToOtherGraphs({
+      peakSpeed: peak.speed,
+      latestSpeed: latest.speed,
+      windPeakKms: peak.speed,
+      windLatestKms: latest.speed,
+      bzMinNtt: bz,
+      bzLatestNtt: bz,
+      peakKp,
+      troughDst,
+      coronalHoleStream: brief?.coronal_hole_stream ?? null,
+      earthDirectedCme: brief?.earth_directed_cme ?? null,
+    }),
     pdyn != null
       ? `Proton-only dynamic pressure Pdyn ≈ ${pdyn.toFixed(2)} nPa (1.6726×10⁻⁶ n V²).`
       : "Dynamic pressure not computed (density missing at the latest sample).",
-    bz != null
-      ? `Paired Bz ${bz.toFixed(1)} nT — elevated speed without southward Bz does not by itself produce a geomagnetic storm.`
-      : "Paired Bz unavailable at the latest wind sample.",
-    "Solar driver naming uses measured flare/CME/coronal-hole catalogue context when present — not speed alone.",
-  ];
+    stats.pctChange != null
+      ? `Window speed change vs start: ${stats.pctChange >= 0 ? "+" : ""}${stats.pctChange.toFixed(1)}%.`
+      : null,
+  ].filter((line): line is string => Boolean(line));
 
   return buildScientificBlock({
     assessment:
-      "Solar wind at Sun–Earth L1 (speed yellow, density blue, proton temperature orange; 500 km/s marks a fast stream). Read with IMF Bz and the flare/CME catalogue — speed alone is not a storm forecast.",
+      "Solar wind at Sun–Earth L1 (speed yellow, density blue, proton temperature orange; 500 km/s marks a fast stream). Read with IMF Bz, GOES M/X, Kp/Dst and the flare/CME catalogue — speed alone is not a storm forecast.",
     insights,
     bullets: [now, range, plasma, solarActivity, driver].filter(Boolean),
     sections: {
@@ -547,8 +781,24 @@ export function analyzeKpForecastPanel(data: HeliosphericMonitorResponse | null)
     ? "Kp has reached 5 or Dst has fallen through −50 nT, so this is a geomagnetic storm. For Zimbabwe, check whether TEC or S4 left the quiet-day curve while Bz was south."
     : `A peak of ${peakKp ? peakKp.value.toFixed(2) : "this size"} is ${peakKp && peakKp.value >= 4 ? "active" : "unsettled"}. Kp 5 would be G1. Zimbabwe is near 20°S, so the local check is TEC and scintillation on the CORS network.`;
 
+  const bzVals = (data?.imf.bz ?? []).filter((value): value is number => value != null && Number.isFinite(value));
+  const bzMin = bzVals.length ? Math.min(...bzVals) : null;
+  const g1Count = observed.filter((point) => point.value >= 5).length;
+  const activeKp4Count = observed.filter((point) => point.value >= 4 && point.value < 5).length;
+  const dstThrough50Count = dstPoints.filter((point) => point.value <= -50).length;
+  const insights = crossRelateKpDstToSolarDrivers({
+    peakKp: peakKp ? { time: Date.parse(peakKp.time), value: peakKp.value } : null,
+    troughDst: lowDst ? { time: Date.parse(lowDst.time), value: lowDst.value } : null,
+    g1Count,
+    activeKp4Count,
+    dstThrough50Count,
+    windPeakKms: peakSpeed,
+    bzMinNtt: bzMin,
+  });
+
   return {
-    lead: "This graph shows the planetary magnetic response. The bars are Kp, from 0 to 9: green observed, amber estimated, and cyan the NOAA prediction. The line underneath is the Kyoto Dst ring current in nanotesla. Its importance is whether the field at Earth has already become a storm. NOAA G-scale wording is for high latitudes; Zimbabwe is checked with TEC and scintillation.",
+    lead: "This graph shows the planetary magnetic response. The bars are Kp, from 0 to 9: green observed, amber estimated, and cyan the NOAA prediction. The line underneath is the Kyoto Dst ring current in nanotesla. Its importance is whether the field at Earth has already become a storm — read after GOES M/X and L1 wind/Bz. NOAA G-scale wording is for high latitudes; Zimbabwe is checked with TEC and scintillation.",
+    insights,
     bullets: [kpLine, dstLine, `${windLine} ${verdict}`.trim()],
   };
 }
