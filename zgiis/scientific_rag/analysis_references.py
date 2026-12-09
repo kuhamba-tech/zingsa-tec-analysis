@@ -17,13 +17,16 @@ TOPICS = {
 OTHER_PLANETS = re.compile(r"\b(?:hermaean|mercury|mercurian|venus|venusian|mars|martian|jupiter|jovian|saturn)\b", re.I)
 
 
-def analysis_references(topic: str) -> list[dict]:
+def analysis_references(topic: str) -> dict:
     return _verified_matches(topic, int(monotonic() // 900))
 
 
 @lru_cache(maxsize=24)
-def _verified_matches(topic: str, _cache_interval: int) -> list[dict]:
-    hits = search_openalex(TOPICS[topic], per_page=5, timeout=3).get("hits") or []
+def _verified_matches(topic: str, _cache_interval: int) -> dict:
+    discovery = search_openalex(TOPICS[topic], per_page=5, timeout=3)
+    if not discovery.get("available"):
+        return {"status": "unavailable", "references": []}
+    hits = discovery.get("hits") or []
     references = []
     seen = set()
     for hit in hits[:4]:
@@ -51,4 +54,4 @@ def _verified_matches(topic: str, _cache_interval: int) -> list[dict]:
         })
         if len(references) == 3:
             break
-    return references
+    return {"status": "verified" if references else "no_verified_matches", "references": references}

@@ -18,11 +18,16 @@ def grounded_fallback(
     tec_summary: Optional[dict],
     sw: Optional[dict],
     ekf_summary: Optional[dict],
+    provider_unavailable: bool = False,
 ) -> str:
     """Deterministic operator brief when OpenAI is not configured."""
     lines = [
-        "ZGIIS AI Assistant is running in grounded mode (OPENAI_API_KEY not set).",
-        "The following brief uses only live platform context — no invented measurements.",
+        (
+            "ZINGSA AI Assistant is running in grounded mode because the language-model provider is unavailable."
+            if provider_unavailable
+            else "ZINGSA AI Assistant is running in grounded mode (OPENAI_API_KEY not set)."
+        ),
+        "The following brief uses only live platform context - no invented measurements.",
         "",
     ]
     if context_text:

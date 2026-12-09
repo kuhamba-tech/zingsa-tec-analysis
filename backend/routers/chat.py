@@ -135,10 +135,9 @@ async def read_space_weather_references(
     from zgiis.scientific_rag.analysis_references import analysis_references
 
     try:
-        references = await asyncio.wait_for(asyncio.to_thread(analysis_references, topic), timeout=12)
+        return await asyncio.wait_for(asyncio.to_thread(analysis_references, topic), timeout=12)
     except TimeoutError:
         return {"status": "unavailable", "references": []}
-    return {"status": "verified" if references else "no_verified_matches", "references": references}
 
 
 def _db():
@@ -181,12 +180,32 @@ async def chat(body: ChatRequest, _=Depends(require_api_key)):
         )
         from zgiis.space_weather.fetch_indices import get_space_weather
 
-        sw = get_space_weather(use_third_party=False)
-        db = _db()
-        tec_summary = fetch_tec_summary(db, station=body.station, hours=2.0)
-        ekf_summary = fetch_ekf_summary(hours=6.0)
-        live_summary = _live_pipeline_summary()
-        trend_summary = fetch_trend_summary(recent_window="6h", baseline_window="72h")
+        async def optional_context(fn, *args, default=None, timeout: float = 8.0, **kwargs):
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(fn, *args, **kwargs),
+                    timeout=timeout,
+                )
+            except Exception as exc:
+                log.warning("Optional scientific context unavailable: %s", exc)
+                return default
+
+        sw, tec_summary, ekf_summary, live_summary, trend_summary = await asyncio.gather(
+            optional_context(get_space_weather, use_third_party=False, default={}),
+            optional_context(
+                lambda: fetch_tec_summary(_db(), station=body.station, hours=2.0),
+                default=None,
+            ),
+            optional_context(fetch_ekf_summary, 6.0, default=None),
+            optional_context(_live_pipeline_summary, default=None, timeout=4.0),
+            optional_context(
+                fetch_trend_summary,
+                default=None,
+                timeout=10.0,
+                recent_window="6h",
+                baseline_window="72h",
+            ),
+        )
 
         _, context_lines, structured = build_context_block(
             tec_summary, sw, ekf_summary, live_summary, trend_summary
@@ -194,20 +213,31 @@ async def chat(body: ChatRequest, _=Depends(require_api_key)):
 
         messages = [{"role": m.role, "content": m.content} for m in body.messages]
         try:
-            reply = ai_chat(
-                messages=messages,
-                tec_summary=tec_summary,
-                sw=sw,
-                ekf_summary=ekf_summary,
-                live_summary=live_summary,
-                trend_summary=trend_summary,
-                mode=body.mode,
+            reply = await asyncio.wait_for(
+                asyncio.to_thread(
+                    ai_chat,
+                    messages=messages,
+                    tec_summary=tec_summary,
+                    sw=sw,
+                    ekf_summary=ekf_summary,
+                    live_summary=live_summary,
+                    trend_summary=trend_summary,
+                    mode=body.mode,
+                    timeout=25,
+                ),
+                timeout=30,
             )
-        except RuntimeError as exc:
+        except Exception as exc:
             log.warning("Scientific AI provider unavailable; using grounded fallback: %s", exc)
             from zgiis.ai.assistant import grounded_fallback
 
-            reply = grounded_fallback("\n".join(context_lines), tec_summary, sw, ekf_summary)
+            reply = grounded_fallback(
+                "\n".join(context_lines),
+                tec_summary,
+                sw,
+                ekf_summary,
+                provider_unavailable=True,
+            )
 
         return ChatResponse(
             reply=reply,
