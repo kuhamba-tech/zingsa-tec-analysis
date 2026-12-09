@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Storm Watch — ZGIIS",
-  description: "Live log of readings that have drifted from forecast across Zimbabwe's space-weather and ionospheric indicators.",
+  title: "Alerts Centre — ZGIIS",
+  description:
+    "Operational triage for Zimbabwe space weather: observed Kp/Dst storm thresholds, early-warning feeds, and Extended Kalman Filter residual events. Charts stay on Live Space Weather; formal sector products stay on Advisory Centre.",
 };
 
 export default function StormWatchLayout({ children }: { children: React.ReactNode }) {
