@@ -517,7 +517,21 @@
 
 .impactArtwork {
   min-width: 0;
-  max-width: 9rem;
+  max-width: 9.5rem;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--impact-accent) 45%, transparent),
+    0 10px 28px rgba(0, 0, 0, 0.45),
+    0 0 24px color-mix(in srgb, var(--impact-accent) 22%, transparent);
+  background: radial-gradient(circle at 35% 20%, color-mix(in srgb, var(--impact-accent) 18%, transparent), transparent 60%);
+}
+
+.impactArtwork :global(svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
 }
 
 .impactCopy {

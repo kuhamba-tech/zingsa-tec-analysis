@@ -72,6 +72,12 @@ const IMPACT_ARTWORK_BY_ICON = {
   power: "electricity",
   aviation: "flight",
   mobile: "navigation",
+  construction: "construction",
+  telecom: "telecom",
+  navigation: "navigation",
+  surveying: "surveying",
+  electricity: "electricity",
+  flight: "flight",
 } as const satisfies Record<string, ScienceArtworkKind>;
 
 const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean; eduKey?: SolarWindEduKey }> = {

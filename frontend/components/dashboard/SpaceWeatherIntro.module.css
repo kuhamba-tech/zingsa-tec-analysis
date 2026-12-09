@@ -22,7 +22,7 @@
 .panel .arrivalCopy p { font-size:.85rem; line-height:1.45; }
 .timing { display:flex; flex-direction:column; align-items:center; gap:.3rem; padding:.65rem .4rem; border:1px solid var(--timing-color); border-radius:13px; color:#fff; background:#03121f; box-shadow:inset 0 0 15px color-mix(in srgb,var(--timing-color) 20%,transparent); text-align:center; font-size:.88rem; font-weight:800; line-height:1.3; }
 .timing > span { color:var(--timing-color); font-size:1.8rem; line-height:1; }
-.artwork { display:block; width:100%; aspect-ratio:1 / 1.08; min-width:0; height:auto; border:1px solid #154468; border-radius:10px; overflow:hidden; background:#03162a; }
+.artwork { display:block; width:100%; aspect-ratio:1 / 1.08; min-width:0; height:auto; border:1px solid rgba(84, 216, 255, 0.28); border-radius:14px; overflow:hidden; background:#03162a; }
 .solarArt { background:url('/images/sun-earth-realistic.webp') 0% 50% / auto 150%; position:relative; }
 .solarArt > span { position:absolute; width:48%; height:36%; border:3px solid #ffd44d; border-radius:50%; left:25%; top:25%; transform:rotate(-40deg); box-shadow:0 0 10px #ff9000,inset 0 0 8px #ff9000; }
 .cmeArt { background-position:12% 45%; }

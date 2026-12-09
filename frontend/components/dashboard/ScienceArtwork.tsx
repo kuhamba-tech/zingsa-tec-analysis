@@ -2,13 +2,13 @@ import { useId } from "react";
 import styles from "./SpaceWeatherIntro.module.css";
 
 const SECTOR_COLORS = {
-  navigation: ["#54d8ff", "#103c65"],
-  surveying: ["#c4b5fd", "#302353"],
-  agriculture: ["#90ecab", "#174838"],
-  construction: ["#ffc576", "#503219"],
-  electricity: ["#fce48c", "#49331b"],
-  telecom: ["#f5a3dc", "#482242"],
-  flight: ["#a7dbff", "#18365e"],
+  navigation: ["#54d8ff", "#0a2a4a"],
+  surveying: ["#c4b5fd", "#24183f"],
+  agriculture: ["#7dffb0", "#0f3a2a"],
+  construction: ["#ffb86b", "#3a2410"],
+  electricity: ["#ffe566", "#3a2a0c"],
+  telecom: ["#ff9ad5", "#3a1630"],
+  flight: ["#9ad7ff", "#122848"],
 } as const;
 
 export type ScienceArtworkKind =
@@ -17,83 +17,195 @@ export type ScienceArtworkKind =
 
 function SectorArtwork({ kind, id }: { kind: keyof typeof SECTOR_COLORS; id: string }) {
   const [accent, ground] = SECTOR_COLORS[kind];
+  const glow = `${id}-glow`;
+  const sheen = `${id}-sheen`;
   return (
     <svg className={styles.artwork} viewBox="0 0 140 150" aria-hidden="true" focusable="false">
       <defs>
-        <radialGradient id={id} cx=".64" cy=".28" r=".78">
+        <radialGradient id={id} cx=".58" cy=".22" r=".9">
           <stop stopColor={ground} />
-          <stop offset="1" stopColor="#06101e" />
+          <stop offset=".55" stopColor="#07111f" />
+          <stop offset="1" stopColor="#03070f" />
         </radialGradient>
+        <radialGradient id={glow} cx=".5" cy=".42" r=".55">
+          <stop stopColor={accent} stopOpacity=".55" />
+          <stop offset="1" stopColor={accent} stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={sheen} x1="0" y1="0" x2="1" y2="1">
+          <stop stopColor="#ffffff" stopOpacity=".18" />
+          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+        <filter id={`${id}-soft`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="1.2" result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
       </defs>
-      <rect width="140" height="150" fill={`url(#${id})`} />
-      <g fill="none" stroke={accent} opacity=".23">
-        <circle cx="70" cy="72" r="51" strokeDasharray="2 5" />
-        <path d="M19 72H26M114 72H121M70 21V28M70 116V123" />
-        <ellipse cx="70" cy="130" rx="42" ry="7" fill={accent} fillOpacity=".2" stroke="none" />
+      <rect width="140" height="150" rx="14" fill={`url(#${id})`} />
+      <rect width="140" height="150" rx="14" fill={`url(#${glow})`} />
+      <rect width="140" height="150" rx="14" fill={`url(#${sheen})`} />
+
+      {/* Orbital / constellation frame shared across sectors */}
+      <g fill="none" stroke={accent} opacity=".28" strokeWidth="1.2">
+        <circle cx="70" cy="68" r="54" strokeDasharray="1.5 6" />
+        <ellipse cx="70" cy="68" rx="54" ry="18" opacity=".55" />
+        <circle cx="22" cy="48" r="1.6" fill={accent} stroke="none" opacity=".9" />
+        <circle cx="118" cy="42" r="1.8" fill={accent} stroke="none" opacity=".9" />
+        <circle cx="108" cy="96" r="1.4" fill={accent} stroke="none" opacity=".75" />
       </g>
-      <g fill="none" stroke={accent} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-        {kind === "navigation" && <>
-          <rect x="31" y="29" width="59" height="97" rx="9" fill="#071a2d" />
-          <path d="M37 55L60 44L84 52M37 83L57 90L84 77M51 47L57 90M73 50L66 102" opacity=".45" strokeWidth="2" />
-          <path d="M46 97L60 83L60 64L76 54" stroke="#ecfbff" strokeDasharray="3 5" strokeWidth="2.5" />
-          <path d="M67 56a9 9 0 1 1 18 0c0 6-9 15-9 15s-9-9-9-15Z" fill={accent} stroke="none" />
-          <circle cx="76" cy="55" r="3" fill="#09213a" stroke="none" />
-          <path d="M55 114H66M96 73Q112 66 114 51M100 83Q122 75 125 57" />
-        </>}
-        {kind === "surveying" && <>
-          <path d="M46 119L64 66M70 67L88 119M67 66V112M37 119H54M81 119H98" />
-          <rect x="51" y="46" width="34" height="23" rx="4" fill={ground} />
-          <path d="M60 45V35H76V45M86 51L99 48V63L86 61M29 117L49 108M99 103L119 95" />
-          <circle cx="66" cy="57" r="5" fill={accent} />
-          <path d="M99 55H113M117 45V65M107 55H127" stroke="#f5f0ff" strokeWidth="2" />
-          <circle cx="117" cy="55" r="9" strokeWidth="1.5" />
-        </>}
-        {kind === "agriculture" && <>
-          <path d="M5 119Q44 93 69 113Q101 94 135 110M18 142L53 118M47 145L69 122M88 145L92 118M121 139L110 115" opacity=".65" />
-          <path d="M38 96V62H66L81 81H106V103H37Z" fill={ground} />
-          <path d="M47 67H64L74 81H47ZM94 80V70" />
-          <circle cx="49" cy="103" r="16" fill="#09251e" />
-          <circle cx="99" cy="103" r="10" fill="#09251e" />
-          <circle cx="49" cy="103" r="5" fill={accent} stroke="none" />
-          <circle cx="99" cy="103" r="3" fill={accent} stroke="none" />
-          <path d="M54 49Q62 41 70 49M46 41Q62 25 78 41M40 33Q62 11 84 33" strokeWidth="2" />
-        </>}
-        {kind === "construction" && <>
-          <path d="M17 118L35 111M113 120L127 111M110 43L116 37M27 65L34 59" opacity=".65"/>
-          <rect x="25" y="102" width="73" height="17" rx="8" fill="#21170e" />
-          <path d="M36 111H87" strokeDasharray="3 6" />
-          <path d="M31 101V75H56L70 98ZM58 99V85H84V103" fill={ground} />
-          <path d="M39 94V82H52L59 94ZM70 84L83 52L111 60L120 90L111 94L102 67L87 64L80 85" />
-          <path d="M111 94L105 104Q112 112 123 104L128 94L120 90Z" fill={accent} />
-          <circle cx="84" cy="59" r="3" fill={accent} />
-        </>}
-        {kind === "electricity" && <>
-          <path d="M69 35L40 123M69 35L97 123M49 95H88M55 78H83M61 61H77M45 110L89 98M91 110L50 97M61 62L85 78M77 62L54 78" />
-          <path d="M28 70H108L69 48ZM34 94H104M13 78Q24 81 31 71M107 71Q115 81 128 78" strokeWidth="2" />
-          <path d="M99 27L88 48H99L95 63L114 40H104L111 27Z" fill={accent} stroke="#fff2be" strokeWidth="1" />
-        </>}
-        {kind === "telecom" && <>
-          <path d="M23 105H116M54 105L63 86L77 105" />
-          <path d="M39 55Q65 61 80 87Q53 101 35 79Q26 68 39 55Z" fill={ground} />
-          <path d="M30 59Q44 82 80 87M61 71L83 49" />
-          <circle cx="84" cy="48" r="4" fill={accent} />
-          <path d="M83 34Q98 35 98 50M86 25Q108 27 108 48M88 16Q119 19 118 48" />
-          <path d="M32 116H93M99 116H107" opacity=".55" strokeWidth="2" />
-        </>}
-        {kind === "flight" && <>
-          <path d="M17 109Q33 98 48 113T86 111T124 103" strokeDasharray="4 6" opacity=".72" />
-          <path d="M70 32Q66 26 63 33L62 56L35 72L34 82L62 72L64 88L54 96V101L70 97L86 101V96L76 88L78 72L106 82L105 72L78 56L77 33Q74 26 70 32Z" fill={accent} stroke="#eaf6ff" strokeWidth="1.5" transform="rotate(27 70 69)" />
-          <circle cx="19" cy="109" r="3" fill={accent} />
-          <circle cx="123" cy="103" r="4" fill="#061323" />
-          <path d="M24 52H40M31 46H47M95 123H111" opacity=".55" strokeWidth="2" />
-        </>}
+      <ellipse cx="70" cy="132" rx="44" ry="8" fill={accent} fillOpacity=".12" />
+
+      <g fill="none" stroke={accent} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" filter={`url(#${id}-soft)`}>
+        {kind === "navigation" && (
+          <>
+            {/* Phone + car + GNSS constellation beams */}
+            <rect x="28" y="34" width="46" height="82" rx="8" fill="#061624" />
+            <rect x="33" y="42" width="36" height="58" rx="3" fill="#0b2d49" stroke="none" />
+            <path d="M38 58L46 52L58 60L50 72L62 68" stroke="#e7fbff" strokeWidth="2" opacity=".85" />
+            <path d="M44 88a8 8 0 1 1 16 0c0 5-8 14-8 14s-8-9-8-14Z" fill={accent} stroke="none" />
+            <circle cx="52" cy="87" r="2.4" fill="#061624" stroke="none" />
+            <path d="M42 108H62" strokeWidth="2" />
+            {/* Mini car silhouette */}
+            <path d="M82 104H122L118 92H108L104 84H92L88 92H82Z" fill={ground} />
+            <circle cx="92" cy="104" r="5" fill="#061624" />
+            <circle cx="112" cy="104" r="5" fill="#061624" />
+            <circle cx="92" cy="104" r="2" fill={accent} stroke="none" />
+            <circle cx="112" cy="104" r="2" fill={accent} stroke="none" />
+            {/* Satellite signal arcs */}
+            <path d="M96 48Q110 40 118 52" strokeWidth="2" />
+            <path d="M92 40Q112 28 124 46" strokeWidth="2" opacity=".7" />
+            <circle cx="118" cy="30" r="4" fill={accent} stroke="#eafcff" strokeWidth="1" />
+            <path d="M118 34V42M114 38H122" strokeWidth="1.8" />
+          </>
+        )}
+
+        {kind === "surveying" && (
+          <>
+            {/* Theodolite + prism pole + laser to GNSS sky */}
+            <path d="M48 122L64 70M70 70L86 122M68 70V116" />
+            <path d="M40 122H58M78 122H96" />
+            <rect x="54" y="48" width="30" height="22" rx="4" fill={ground} />
+            <circle cx="69" cy="59" r="6" fill={accent} stroke="#f4edff" strokeWidth="1.4" />
+            <path d="M61 48V38H77V48" />
+            <path d="M84 56L108 48" stroke="#f4edff" strokeWidth="2" strokeDasharray="3 4" />
+            {/* Prism / rover pole */}
+            <path d="M108 48V118M102 118H114" />
+            <path d="M108 48L102 56L114 56Z" fill={accent} stroke="none" />
+            {/* Sky constellation links */}
+            <circle cx="36" cy="36" r="2.5" fill={accent} stroke="none" />
+            <circle cx="58" cy="24" r="2.2" fill={accent} stroke="none" />
+            <circle cx="92" cy="28" r="2.8" fill={accent} stroke="none" />
+            <path d="M36 36L58 24L92 28" strokeWidth="1.6" opacity=".7" />
+            <path d="M24 96L44 108M100 92L120 84" opacity=".55" strokeWidth="2" />
+          </>
+        )}
+
+        {kind === "agriculture" && (
+          <>
+            {/* Crop rows + RTK tractor + sat dome */}
+            <path d="M8 118Q40 98 68 116Q100 96 134 112" opacity=".8" />
+            <path d="M14 136L48 116M40 140L66 118M78 140L92 118M112 138L108 116" opacity=".55" strokeWidth="2" />
+            <path d="M34 98V62H66L82 84H108V106H33Z" fill={ground} />
+            <path d="M44 68H64L74 84H44Z" fill="#08281d" stroke="none" />
+            <circle cx="48" cy="106" r="14" fill="#061c15" />
+            <circle cx="98" cy="106" r="9" fill="#061c15" />
+            <circle cx="48" cy="106" r="4.5" fill={accent} stroke="none" />
+            <circle cx="98" cy="106" r="3" fill={accent} stroke="none" />
+            {/* RTK dome on cab */}
+            <path d="M52 62V52" strokeWidth="2.2" />
+            <circle cx="52" cy="48" r="5" fill={accent} stroke="#eafff3" strokeWidth="1.2" />
+            <path d="M42 40Q52 28 62 40M36 32Q52 16 68 32" strokeWidth="1.8" opacity=".85" />
+            <circle cx="112" cy="34" r="5" fill={accent} stroke="#eafff3" strokeWidth="1" />
+            <path d="M112 39V46M108 42H116" strokeWidth="1.6" />
+          </>
+        )}
+
+        {kind === "construction" && (
+          <>
+            {/* Excavator + site grid + machine-control mast */}
+            <path d="M18 120H108" opacity=".5" strokeDasharray="4 5" />
+            <path d="M30 70V120M50 58V120M70 64V120M90 52V120" opacity=".28" strokeWidth="1.5" />
+            <rect x="24" y="104" width="70" height="16" rx="7" fill="#21170e" />
+            <path d="M32 104V76H58L72 100ZM60 102V86H86V106" fill={ground} />
+            <path d="M40 96V82H54L60 96Z" />
+            {/* Boom + bucket */}
+            <path d="M72 86L90 48L118 58L126 92L116 96L108 68L94 64L86 88" />
+            <path d="M118 96L112 108Q120 116 130 108L134 96L126 92Z" fill={accent} />
+            {/* Machine-control prism mast */}
+            <path d="M56 76V44" strokeWidth="2.2" />
+            <path d="M56 44L50 52L62 52Z" fill={accent} stroke="none" />
+            <path d="M48 36Q56 26 64 36" strokeWidth="1.8" />
+            <circle cx="108" cy="30" r="4.5" fill={accent} stroke="#fff1d8" strokeWidth="1" />
+          </>
+        )}
+
+        {kind === "electricity" && (
+          <>
+            {/* Transmission tower + GIC / aurora arcs */}
+            <path d="M70 28L42 122M70 28L98 122" />
+            <path d="M48 98H92M54 80H86M60 62H80M46 112L90 100M92 112L50 100" />
+            <path d="M30 72H110L70 48Z" strokeWidth="2.2" />
+            <path d="M16 78Q28 84 34 72M106 72Q114 84 126 78" strokeWidth="2" opacity=".8" />
+            {/* Induced current / aurora ribbons */}
+            <path d="M18 40Q40 28 58 42Q74 54 92 36Q110 22 128 38" strokeWidth="2.2" opacity=".85" />
+            <path d="M22 52Q44 40 62 54Q80 66 100 48Q116 36 130 50" strokeWidth="1.6" opacity=".55" />
+            <path d="M102 24L90 46H100L96 62L116 40H106L112 24Z" fill={accent} stroke="#fff6c8" strokeWidth="1.1" />
+            <circle cx="34" cy="34" r="3" fill={accent} stroke="none" opacity=".9" />
+            <circle cx="122" cy="56" r="2.5" fill={accent} stroke="none" opacity=".75" />
+          </>
+        )}
+
+        {kind === "telecom" && (
+          <>
+            {/* Dish + mast + scintillating ionosphere waves */}
+            <path d="M24 112H118" />
+            <path d="M62 112L72 88L86 112" />
+            <path d="M40 58Q70 64 86 94Q56 108 36 84Q26 72 40 58Z" fill={ground} />
+            <path d="M32 62Q48 88 86 94" />
+            <path d="M64 74L90 46" />
+            <circle cx="92" cy="44" r="5" fill={accent} stroke="#ffe4f5" strokeWidth="1.1" />
+            {/* Mast / cellular tower */}
+            <path d="M108 112V58M102 70H114M100 86H116" strokeWidth="2.2" />
+            <path d="M108 58L100 48M108 58L116 48" />
+            {/* Scintillation / multipath ripples */}
+            <path d="M24 36Q40 28 52 38M20 28Q42 16 58 30" strokeWidth="1.8" opacity=".8" />
+            <path d="M88 28Q104 18 120 30M84 38Q106 26 124 40" strokeWidth="1.8" opacity=".7" />
+            <circle cx="70" cy="24" r="3.5" fill={accent} stroke="none" />
+            <path d="M28 120H96M104 120H116" opacity=".5" strokeWidth="2" />
+          </>
+        )}
+
+        {kind === "flight" && (
+          <>
+            {/* Aircraft + polar HF path + GNSS integrity rings */}
+            <path d="M16 116Q36 100 54 118T94 114T128 106" strokeDasharray="3 5" opacity=".75" />
+            <path
+              d="M70 34Q66 28 62 36L61 58L32 74L31 84L61 74L63 92L52 100V106L70 101L88 106V100L77 92L79 74L109 84L108 74L79 58L78 36Q74 28 70 34Z"
+              fill={accent}
+              stroke="#eaf6ff"
+              strokeWidth="1.4"
+              transform="rotate(22 70 72)"
+            />
+            {/* HF radio / polar route arcs */}
+            <path d="M28 44Q48 24 70 36Q92 48 116 30" strokeWidth="2" opacity=".8" />
+            <path d="M24 56Q50 34 70 48Q94 60 122 42" strokeWidth="1.6" opacity=".5" />
+            <circle cx="24" cy="116" r="3.2" fill={accent} stroke="none" />
+            <circle cx="126" cy="106" r="4" fill="#061323" stroke={accent} />
+            {/* Integrity / RAIM rings */}
+            <circle cx="108" cy="48" r="10" strokeWidth="1.5" opacity=".7" />
+            <circle cx="108" cy="48" r="5" fill={accent} fillOpacity=".25" strokeWidth="1.4" />
+            <path d="M34 88H48M98 128H114" opacity=".45" strokeWidth="2" />
+          </>
+        )}
       </g>
     </svg>
   );
 }
 
 export default function ScienceArtwork({ kind }: { kind: ScienceArtworkKind }) {
-  const id = useId();
+  const id = useId().replace(/:/g, "");
   const backgroundId = id + "-background";
   const metalId = id + "-metal";
   if (kind in SECTOR_COLORS) return <SectorArtwork kind={kind as keyof typeof SECTOR_COLORS} id={backgroundId} />;

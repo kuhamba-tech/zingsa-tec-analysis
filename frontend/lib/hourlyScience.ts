@@ -62,7 +62,7 @@ export type PublicImpactCard = {
   body: string;
   kicker?: string;
   accent?: string;
-  icon?: "survey" | "agriculture" | "power" | "aviation" | "mobile";
+  icon?: "survey" | "agriculture" | "power" | "aviation" | "mobile" | "construction" | "telecom";
 };
 
 export type PublicArticleSection = {
