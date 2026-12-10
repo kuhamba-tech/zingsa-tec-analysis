@@ -32,7 +32,12 @@ from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend import navigation_broadcast_scheduler, space_weather_logger, station_status_logger
+from backend import (
+    navigation_broadcast_scheduler,
+    space_weather_logger,
+    station_status_logger,
+    uptime_monitor,
+)
 from backend.startup_warmup import start_background_warmup, start_light_cache_warmup
 from backend.routers import (
     chat,
@@ -76,6 +81,7 @@ async def lifespan(app: FastAPI):
     # Warm caches and start NTRIP ingest in background threads — never block HTTP startup.
     start_background_warmup(include_live_ingest=True)
     station_status_logger.start()
+    uptime_monitor.start()
     navigation_broadcast_scheduler.start()
     threading.Thread(
         target=_auto_train_cnn_gru,
@@ -85,6 +91,7 @@ async def lifespan(app: FastAPI):
     yield
     navigation_broadcast_scheduler.stop()
     station_status_logger.stop()
+    uptime_monitor.stop()
     space_weather_logger.stop()
     from backend import live_manager
 

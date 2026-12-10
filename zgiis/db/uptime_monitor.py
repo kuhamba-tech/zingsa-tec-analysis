@@ -6,6 +6,49 @@ import uuid
 from zgiis.db.config import schema_init_enabled
 
 
+def _parse_timestamp(value):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def incident_metrics(incidents) -> tuple[int, int, float | None]:
+    active = 0
+    durations: list[float] = []
+    for started_at, ended_at in incidents:
+        started = _parse_timestamp(started_at)
+        if started is None:
+            continue
+        if ended_at is None:
+            active += 1
+            continue
+        ended = _parse_timestamp(ended_at)
+        if ended is None:
+            continue
+        minutes = (ended - started).total_seconds() / 60
+        if 0 <= minutes < 10**8:
+            durations.append(minutes)
+    return (
+        active,
+        len(durations),
+        sum(durations) / len(durations) if durations else None,
+    )
+
+
+def heartbeat_is_live(checked_at, now: datetime) -> bool:
+    checked = _parse_timestamp(checked_at)
+    if checked is None:
+        return False
+    age = (now - checked).total_seconds()
+    return -30 <= age < 90
+
+
 class _DirectMonitorConnection:
     """One Postgres connection that is closed when the check finishes.
 
@@ -151,20 +194,36 @@ class UptimeMonitorDB:
         from datetime import timedelta
         from zgiis.cors.stations import ZIMBABWE_CORS_STATIONS
         now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(hours=hours)
         names = {s.code.lower().rstrip('_'): s.name for s in ZIMBABWE_CORS_STATIONS}
         health = self.execute('SELECT checked_at,successful_at,error FROM uptime_monitor_health WHERE id=1').fetchone()
         checked, successful, error = health or (None, None, None)
-        alive = bool(checked and (now - datetime.fromisoformat(checked)).total_seconds() < 90)
-        args = [(now - timedelta(hours=hours)).isoformat()]
+        alive = heartbeat_is_live(checked, now)
+        args = [cutoff.isoformat()]
         where = ''
         if station:
             where = ' AND e.station_code=?'
             args.append(station.lower().rstrip('_'))
         rows = self.execute('SELECT e.id,e.station_code,e.event_type,e.time,i.started_at,i.ended_at FROM uptime_monitor_events e JOIN uptime_incidents i ON i.id=e.incident_id WHERE (e.time>=? OR i.ended_at IS NULL)' + where + ' ORDER BY e.time DESC LIMIT 100', args).fetchall()
+        incident_args = [cutoff.isoformat(), cutoff.isoformat()]
+        incident_where = ''
+        if station:
+            incident_where = ' AND station_code=?'
+            incident_args.append(station.lower().rstrip('_'))
+        incidents = self.execute(
+            'SELECT started_at,ended_at FROM uptime_incidents '
+            'WHERE (ended_at IS NULL OR ended_at>=? OR started_at>=?)'
+            + incident_where,
+            incident_args,
+        ).fetchall()
+        active_incidents, resolved_incidents, mean_repair_minutes = incident_metrics(incidents)
         return {
             'status': 'stopped' if not alive else 'communication_error' if error else 'monitoring',
             'checked_at': checked, 'successful_at': successful, 'error': error,
             'tracked': self.execute('SELECT COUNT(*) FROM uptime_monitor_state').fetchone()[0],
+            'active_incidents': active_incidents,
+            'resolved_incidents': resolved_incidents,
+            'mean_repair_minutes': mean_repair_minutes,
             'events': [dict(id=r[0], station_code=r[1], station_name=names.get(r[1], r[1].upper()), event_type=r[2], time=r[3], started_at=r[4], ended_at=r[5]) for r in rows],
         }
 

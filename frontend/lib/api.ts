@@ -765,6 +765,8 @@ export function getGlobalGim(day?: string, utcTime?: string) {
 export type UptimeMonitorReport = {
   status: string; checked_at: string | null; successful_at: string | null;
   error: string | null; tracked: number;
+  active_incidents?: number; resolved_incidents?: number;
+  mean_repair_minutes?: number | null;
   events: { id: string; station_code: string; station_name: string; event_type: string;
     time: string; started_at: string; ended_at: string | null }[];
 };

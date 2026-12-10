@@ -2,6 +2,12 @@
 
 Location: `/reports/?type=uptime&range=1w`, Recent Station Events above the map.
 
+Production runs a dedicated Render worker. The FastAPI process also starts a
+lease-safe fallback monitor when background services are enabled, so the web
+service can take over within 90 seconds if the dedicated worker stops. Only
+one worker can confirm a transition; duplicate workers cannot create duplicate
+incidents.
+
 Run independently of the API/browser on Windows:
 
 ```powershell

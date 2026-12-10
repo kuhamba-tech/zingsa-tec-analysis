@@ -4,14 +4,34 @@ import { useEffect, useMemo, useState } from "react";
 import { getUptimeMonitor, type UptimeMonitorReport } from "@/lib/api";
 
 function cat(value: string | null) {
-  return value ? new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Harare", dateStyle: "medium", timeStyle: "medium" }).format(new Date(value)) : "Awaiting first check";
+  if (!value) return "Awaiting first check";
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Unknown";
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Harare",
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(date);
 }
 
 function duration(start: string, end: string | null, now: number) {
-  const seconds = Math.max(0, Math.floor(((end ? Date.parse(end) : now) - Date.parse(start)) / 1000));
+  const startMs = Date.parse(start);
+  const endMs = end ? Date.parse(end) : now;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "Unknown";
+  const seconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    return `${days}d ${hours % 24}h`;
+  }
   return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+function durationMinutes(value: number | null | undefined) {
+  if (value == null || !Number.isFinite(value) || value < 0) return "—";
+  const end = new Date(Date.UTC(1970, 0, 1) + value * 60000);
+  return Number.isFinite(end.getTime()) ? duration("1970-01-01T00:00:00Z", end.toISOString(), 0) : "—";
 }
 
 function eventLabel(eventType: string) {
@@ -57,11 +77,9 @@ export default function UptimeMonitoringPanel({ hours, station }: { hours: numbe
     if (filter === "recovered") return rows.filter((event) => Boolean(event.ended_at));
     return rows;
   }, [filter, report?.events]);
-  const activeIncidents = (report?.events ?? []).filter((event) => !event.ended_at).length;
-  const resolved = (report?.events ?? []).filter((event) => event.ended_at);
-  const meanRepair = resolved.length
-    ? resolved.reduce((sum, event) => sum + (Date.parse(event.ended_at!) - Date.parse(event.started_at)), 0) / resolved.length / 60000
-    : null;
+  const activeIncidents = report?.active_incidents
+    ?? (report?.events ?? []).filter((event) => !event.ended_at && event.event_type === "DOWN").length;
+  const meanRepair = report?.mean_repair_minutes ?? null;
 
   return <section className="card uptime-monitor-panel" aria-labelledby="recent-station-events">
     <div className="uptime-monitor-heading">
@@ -75,7 +93,7 @@ export default function UptimeMonitoringPanel({ hours, station }: { hours: numbe
     </div>
     <div className="uptime-kpi-grid">
       <div className="uptime-kpi"><span>Active incidents</span><strong className={activeIncidents ? "is-danger" : "is-good"}>{activeIncidents}</strong><small>Confirmed and unresolved</small></div>
-      <div className="uptime-kpi"><span>Mean time to repair</span><strong>{meanRepair == null ? "—" : duration("1970-01-01T00:00:00Z", new Date(meanRepair * 60000).toISOString(), 0)}</strong><small>Resolved incidents</small></div>
+      <div className="uptime-kpi"><span>Mean time to repair</span><strong>{durationMinutes(meanRepair)}</strong><small>{report?.resolved_incidents ?? 0} resolved incidents</small></div>
       <div className="uptime-kpi"><span>Monitoring health</span><strong className={healthy ? "is-good" : "is-warning"}>{healthLabel}</strong><small>Last worker check: {cat(report?.checked_at ?? null)}</small></div>
     </div>
     {report?.error && <p className="banner banner-warn" role="alert">{report.error}</p>}
