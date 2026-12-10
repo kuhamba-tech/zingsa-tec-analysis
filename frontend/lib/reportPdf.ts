@@ -148,6 +148,150 @@ export async function downloadSpaceWeatherReportPdf(report: SpaceWeatherReport) 
     );
   }
 
+  const { buildReportCrossReference } = await import("@/lib/spaceWeatherReportAnalysis");
+  const cross = buildReportCrossReference(report);
+  paragraph("Cross-reference of graphs in this period", true);
+  paragraph(cross.lead);
+  for (const text of cross.paragraphs) paragraph(text);
+  for (const reading of cross.graphReadings) {
+    paragraph(reading.title, true);
+    paragraph(reading.analysis.lead);
+    for (const line of reading.analysis.insights ?? []) paragraph(line);
+    for (const line of reading.analysis.bullets) paragraph(line);
+  }
+
+  if (report.tec_variation) {
+    paragraph("How TEC varied over this period", true);
+    if (report.tec_variation.lead) paragraph(report.tec_variation.lead);
+    for (const line of report.tec_variation.insights ?? []) paragraph(line);
+    const tecSections = report.tec_variation.sections;
+    if (tecSections) {
+      const labels: [keyof NonNullable<typeof tecSections>, string][] = [
+        ["whatHappening", "What is happening?"],
+        ["whyHappening", "Why is it happening?"],
+        ["trends", "Trend analysis"],
+        ["literature", "Scientific literature"],
+        ["zimbabweImpact", "Zimbabwe impact assessment"],
+        ["forecast", "Forecast and outlook"],
+        ["recommendations", "Recommended actions"],
+        ["confidence", "Data quality and confidence"],
+      ];
+      for (const [key, label] of labels) {
+        const body = tecSections[key];
+        if (!body) continue;
+        paragraph(label, true);
+        paragraph(body);
+      }
+    }
+    if (report.tec_variation.hourly?.length) {
+      if (y > 240) {
+        doc.addPage();
+        y = 20;
+      }
+      y = await addTable(
+        doc,
+        y,
+        [["CAT hour", "Mean TECU", "Minimum", "Maximum", "Samples"]],
+        report.tec_variation.hourly.map((row) => [
+          `${String(row.hour_cat).padStart(2, "0")}:00`,
+          fmtNum(row.mean, 1),
+          fmtNum(row.min, 1),
+          fmtNum(row.max, 1),
+          String(row.samples),
+        ]),
+        "TEC by CAT hour",
+      );
+    }
+    if (report.tec_variation.daily?.length) {
+      if (y > 240) {
+        doc.addPage();
+        y = 20;
+      }
+      y = await addTable(
+        doc,
+        y,
+        [["CAT day", "Mean TECU", "Minimum", "Maximum", "Samples"]],
+        report.tec_variation.daily.map((row) => [
+          row.day,
+          fmtNum(row.mean, 1),
+          fmtNum(row.min, 1),
+          fmtNum(row.max, 1),
+          String(row.samples),
+        ]),
+        "TEC by CAT day",
+      );
+    }
+  }
+
+  if (report.driver_cross?.samples?.length) {
+    if (y > 240) {
+      doc.addPage();
+      y = 20;
+    }
+    y = await addTable(
+      doc,
+      y,
+      [["Time", "Speed", "Density", "IMF Bz", "Kp", "Dst"]],
+      report.driver_cross.samples.map((sample) => [
+        `${sample.time.slice(0, 16).replace("T", " ")} UTC`,
+        fmtNum(sample.speed, 0),
+        fmtNum(sample.density, 2),
+        fmtNum(sample.bz, 2),
+        fmtNum(sample.kp, 2),
+        fmtNum(sample.dst, 0),
+      ]),
+      "Speed, proton density, IMF Bz, Kp and Dst in this period",
+    );
+  }
+
+  if (report.solar_events) {
+    const flares = (report.solar_events.flares ?? []).filter((flare) => flare.detailed || flare.noticeable);
+    if (flares.length) {
+      if (y > 240) {
+        doc.addPage();
+        y = 20;
+      }
+      y = await addTable(
+        doc,
+        y,
+        [["Flare peak", "Class", "Region", "Candidate holes", "AIA 193 observation"]],
+        flares.map((flare) => [
+          `${flare.time.slice(0, 16).replace("T", " ")} UTC`,
+          flare.flare_class,
+          flare.region ?? "Not assigned",
+          flare.coronal_hole_count == null
+            ? flare.detailed
+              ? "Unavailable"
+              : "Not measured"
+            : String(flare.coronal_hole_count),
+          flare.coronal_hole_time
+            ? `${flare.coronal_hole_time.slice(0, 16).replace("T", " ")} UTC`
+            : "Unavailable",
+        ]),
+        "Candidate coronal holes when each flare erupted",
+      );
+    }
+    const samples = report.solar_events.hole_samples ?? [];
+    if (samples.length) {
+      if (y > 240) {
+        doc.addPage();
+        y = 20;
+      }
+      y = await addTable(
+        doc,
+        y,
+        [["AIA 193 time", "Candidate holes", "Dark-patch share", "Largest patch"]],
+        samples.map((sample) => [
+          `${sample.time.slice(0, 16).replace("T", " ")} UTC`,
+          sample.count == null ? "Unavailable" : String(sample.count),
+          sample.area_percent == null ? "Unavailable" : `${sample.area_percent.toFixed(1)}%`,
+          sample.largest_place ?? "—",
+        ]),
+        "Candidate coronal-hole count through this period",
+      );
+    }
+  }
+
   if (report.charts.labels.length) {
     if (y > 240) {
       doc.addPage();
@@ -156,12 +300,17 @@ export async function downloadSpaceWeatherReportPdf(report: SpaceWeatherReport) 
     y = await addTable(
       doc,
       y,
-      [["Time (UTC)", "Kp", "Dst (nT)", "TEC (TECU)"]],
+      [["Time", "Wind", "F10.7", "Kp", "Dst", "TEC", "S4", "Risk", "Stations"]],
       report.charts.labels.map((label, i) => [
         label,
+        fmtNum(report.charts.wind?.[i], 0),
+        fmtNum(report.charts.f107?.[i], 1),
         fmtNum(report.charts.kp[i], 1),
         fmtNum(report.charts.dst[i], 0),
         fmtNum(report.charts.tec[i], 2),
+        fmtNum(report.charts.s4?.[i], 3),
+        fmtNum(report.charts.gnss_risk?.[i], 1),
+        fmtNum(report.charts.stations_online?.[i], 0),
       ]),
       "Time series snapshot",
     );

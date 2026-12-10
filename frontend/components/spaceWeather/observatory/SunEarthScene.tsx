@@ -578,44 +578,91 @@ function SolarWindFlow({
 }) {
   const streams = useMemo(() => {
     const nose = EARTH_X - THREE.MathUtils.clamp((standoffRe ?? 10) * RE, 1.65, 2.6);
-    const lanes = [-1, -0.55, -0.19, 0.19, 0.55, 1];
+    const lanes = enterPlasma
+      ? [-1, -0.55, -0.19, 0.19, 0.55, 1]
+      : [-1.08, -0.86, -0.64, -0.43, -0.24, -0.08, 0.08, 0.24, 0.43, 0.64, 0.86, 1.08];
     return lanes.map((lane) => {
       const side = Math.sign(lane);
       const entering = enterPlasma && Math.abs(lane) < 0.45;
       const point = (x: number, y: number) => new THREE.Vector3(x, y, 0.08);
-      const start = point(SUN_X + SUN_R * 0.85, lane * 0.68);
+      const laneY = lane * 0.64;
+      const start = point(SUN_X + SUN_R * 0.85, laneY);
       const curve = new THREE.CurvePath<THREE.Vector3>();
 
       if (entering) {
+        const entryX = -2.2;
+        curve.add(new THREE.LineCurve3(start, point(entryX, laneY)));
         curve.add(new THREE.CubicBezierCurve3(
-          start, point(-2.4, lane * 0.72), point(nose + 0.15, side * EARTH_R * 0.95),
+          point(entryX, laneY), point(nose - 0.35, laneY * 0.9), point(nose + 0.15, side * EARTH_R * 0.95),
           point(EARTH_X + 1.85, side * 0.18),
         ));
       } else {
-        // Northward Bz: plasma keeps flowing past Earth, but stays outside the
-        // closed shield and is deflected around the dayside, flanks and tail.
-        // The magnetopause arc reaches about 3.8 scene units above and below
-        // Earth, so the diverted stream has to clear that boundary.
-        const flank = side * (4.35 + Math.abs(lane) * 0.28);
-        const approach = point(nose - 1.55, lane * 0.48);
-        curve.add(new THREE.CubicBezierCurve3(
-          start, point(-2.3, lane * 0.64), point(nose - 3.0, lane * 0.54), approach,
-        ));
-        curve.add(new THREE.CubicBezierCurve3(
-          approach,
-          point(nose - 1.05, side * (1.15 + Math.abs(lane) * 0.4)),
-          point(nose - 0.7, flank * 0.86),
-          point(nose - 0.15, flank),
-        ));
-        curve.add(new THREE.CubicBezierCurve3(
-          point(nose - 0.15, flank),
-          point(EARTH_X - 0.2, flank * 1.04),
-          point(EARTH_X + 2.8, flank * 1.02),
-          point(EARTH_X + 5.8, flank * 0.94),
-        ));
+        // Northward Bz: streams approach from the Sun, split ahead of the
+        // shield, and wrap as a sheath that follows the magnetopause contour
+        // above and below, then continue downstream outside the tail.
+        const spread = Math.abs(lane);
+        const heading = side === 0 ? 1 : side;
+        const r0 = THREE.MathUtils.clamp(standoffRe ?? 10, 8, 13);
+        const alpha = 0.62;
+        const gap = 0.2 + spread * 0.28;
+        const outside = (theta: number, extra = 0) => {
+          const radius = shueRadiusRe(theta, r0, alpha) * RE + gap + extra;
+          return point(EARTH_X - radius * Math.cos(theta), radius * Math.sin(theta));
+        };
+        const bowX = nose - 0.95 - spread * 0.06;
+        const flank = outside(heading * 1.96, 0.02);
+        const tailY = heading * Math.max(Math.abs(flank.y) * 0.92, Math.abs(laneY) + 1.7);
+        const splitX = bowX - 0.85;
+        // Incoming solar wind stays straight and horizontal until the split.
+        curve.add(new THREE.LineCurve3(start, point(splitX, laneY)));
+        // Turn outward from the lane height and follow the shield. Do not dip
+        // inward first, which folds the stream back on itself at the split.
+        const deflectionPoints = [
+          point(splitX, laneY),
+          point(splitX + 0.32, laneY + heading * 0.03),
+          point(splitX + 0.64, laneY + heading * (0.1 + spread * 0.05)),
+        ];
+        let joined = false;
+        for (let step = 0; step <= 30; step++) {
+          const theta = 0.14 + step * 0.066;
+          if (theta > 2.12) break;
+          const sample = outside(heading * theta, 0.02);
+          if (!joined && Math.abs(sample.y) < Math.abs(laneY) + 0.08) continue;
+          joined = true;
+          deflectionPoints.push(sample);
+        }
+        let outward = Math.abs(laneY);
+        for (const sample of deflectionPoints) {
+          if (sample.x > EARTH_X + 1.2) break;
+          if (Math.abs(sample.y) < outward) sample.y = heading * outward;
+          else outward = Math.abs(sample.y);
+        }
+        deflectionPoints.push(
+          point(EARTH_X + 2.2, flank.y * 0.95),
+          point(EARTH_X + 3.75, tailY),
+          point(EARTH_X + 5.3, tailY * 0.98),
+          point(EARTH_X + 6.95, tailY * 0.98),
+        );
+        const deflection = new THREE.CatmullRomCurve3(
+          deflectionPoints,
+          false,
+          "centripetal",
+          0.06,
+        );
+        const keptOutside = deflection.getSpacedPoints(160).map((sample) => {
+          const dx = EARTH_X - sample.x;
+          const dist = Math.hypot(dx, sample.y);
+          if (sample.x < bowX - 0.2 || dist < 0.001) return sample;
+          const theta = Math.atan2(sample.y, dx);
+          const minDist = shueRadiusRe(theta, r0, alpha) * RE + 0.32 + spread * 0.18;
+          if (dist >= minDist) return sample;
+          const scale = minDist / dist;
+          return point(EARTH_X - dx * scale, sample.y * scale);
+        });
+        curve.add(new THREE.CatmullRomCurve3(keptOutside, false, "centripetal", 0.04));
       }
 
-      const arrows = (entering ? [0.82] : [0.28, 0.62, 0.86]).map((progress) => {
+      const arrows = (entering ? [0.82] : [0.22, 0.9]).map((progress) => {
         const tip = curve.getPoint(progress);
         const tangent = curve.getTangent(progress);
         const wing = new THREE.Vector3(-tangent.y, tangent.x, 0);

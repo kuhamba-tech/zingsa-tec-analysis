@@ -5,6 +5,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   getCachedSpaceWeather,
   getSpaceWeather,
@@ -34,7 +35,7 @@ function fmtVtec(value: number | null | undefined): string {
   return `${value.toFixed(1)} TECU`;
 }
 
-export default function AskSpaceWeatherAI() {
+export default function AskSpaceWeatherAI({ embedded = false }: { embedded?: boolean }) {
   const searchParams = useSearchParams();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>("hub");
@@ -42,6 +43,7 @@ export default function AskSpaceWeatherAI() {
   const [sw, setSw] = useState<SpaceWeatherCurrent | null>(null);
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
 
   const close = useCallback(() => {
@@ -88,6 +90,20 @@ export default function AskSpaceWeatherAI() {
     void loadLivePeek();
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Tab") {
+        const stops = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]',
+        ) ?? []).filter((element) => element.getClientRects().length > 0);
+        const first = stops[0];
+        const last = stops.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
+      }
       if (event.key === "Escape") {
         event.preventDefault();
         if (view !== "hub") {
@@ -137,11 +153,12 @@ export default function AskSpaceWeatherAI() {
   }, [sw]);
 
   return (
-    <div className={styles.root}>
+    <div className={embedded ? styles.embeddedRoot : styles.sidebarRoot}>
       <button
         ref={pillRef}
         type="button"
         className={styles.pill}
+        aria-label="AskSpaceWeather"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => openTo("hub")}
@@ -160,7 +177,7 @@ export default function AskSpaceWeatherAI() {
         </span>
       </button>
 
-      {open && (
+      {open && createPortal(
         <div
           className={styles.backdrop}
           role="presentation"
@@ -169,6 +186,7 @@ export default function AskSpaceWeatherAI() {
           }}
         >
           <div
+            ref={dialogRef}
             className={`${styles.modal} ${styles.modalHub} ${view !== "hub" ? styles.modalWide : ""}`}
             role="dialog"
             aria-modal="true"
@@ -411,7 +429,8 @@ export default function AskSpaceWeatherAI() {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

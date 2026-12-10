@@ -35,7 +35,6 @@ import SunCoronalHoleExplain from "./SunCoronalHoleExplain";
 import styles from "./SpaceWeatherNewsArticle.module.css";
 
 const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
-
 const ZimbabweIonoTecMaps = dynamic(() => import("./ZimbabweIonoTecMaps"), {
   ssr: false,
   loading: () => <p role="status">Loading measured TEC maps…</p>,

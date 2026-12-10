@@ -437,6 +437,11 @@ export interface SpaceWeatherReportCharts {
   kp: (number | null)[];
   dst: (number | null)[];
   tec: (number | null)[];
+  wind?: (number | null)[];
+  f107?: (number | null)[];
+  s4?: (number | null)[];
+  gnss_risk?: (number | null)[];
+  stations_online?: (number | null)[];
 }
 
 export interface SpaceWeatherReportDiurnalCard {
@@ -452,6 +457,82 @@ export interface SpaceWeatherReportDiurnalCard {
   sample_count: number;
   hours_cat: number[];
   note: string;
+}
+
+export interface SpaceWeatherReportSolarFlare {
+  time: string;
+  flare_class: string;
+  region?: number | null;
+  noticeable?: boolean;
+  detailed?: boolean;
+  coronal_hole_count?: number | null;
+  coronal_hole_time?: string | null;
+  coronal_hole_gap_minutes?: number | null;
+  largest_place?: string | null;
+  source?: string | null;
+}
+
+export interface SpaceWeatherReportHoleSample {
+  time: string;
+  count?: number | null;
+  area_percent?: number | null;
+  largest_place?: string | null;
+}
+
+export interface SpaceWeatherReportSolarEvents {
+  flare_source?: string | null;
+  hole_source?: string | null;
+  noticeable_flare_count?: number;
+  flare_count?: number;
+  flares?: SpaceWeatherReportSolarFlare[];
+  hole_samples?: SpaceWeatherReportHoleSample[];
+}
+
+export interface SpaceWeatherReportDriverSample {
+  time: string;
+  speed?: number | null;
+  density?: number | null;
+  bz?: number | null;
+  kp?: number | null;
+  dst?: number | null;
+}
+
+export interface SpaceWeatherReportDriverCross {
+  coverage?: Record<string, number>;
+  samples?: SpaceWeatherReportDriverSample[];
+  extremes?: Record<string, unknown>[];
+  charts?: {
+    labels: string[];
+    speed: (number | null)[];
+    density: (number | null)[];
+    bz: (number | null)[];
+    kp: (number | null)[];
+    dst: (number | null)[];
+  };
+}
+
+export interface SpaceWeatherReportTecVariation {
+  lead?: string;
+  insights?: string[];
+  bullets?: string[];
+  sections?: {
+    whatHappening?: string;
+    whyHappening?: string;
+    trends?: string;
+    literature?: string;
+    zimbabweImpact?: string;
+    forecast?: string;
+    recommendations?: string;
+    confidence?: string;
+  };
+  hourly?: { hour_cat: number; mean: number; min: number; max: number; samples: number }[];
+  daily?: { day: string; mean: number; min: number; max: number; samples: number }[];
+  paragraphs?: string[];
+  sample_count?: number;
+  source?: string;
+  peak_tecu?: number | null;
+  trough_tecu?: number | null;
+  mean_tecu?: number | null;
 }
 
 export interface SpaceWeatherReport {
@@ -472,6 +553,9 @@ export interface SpaceWeatherReport {
   risk_score: number | null;
   risk_message: string;
   charts: SpaceWeatherReportCharts;
+  solar_events?: SpaceWeatherReportSolarEvents | null;
+  driver_cross?: SpaceWeatherReportDriverCross | null;
+  tec_variation?: SpaceWeatherReportTecVariation | null;
 }
 
 export interface SolarActivity {

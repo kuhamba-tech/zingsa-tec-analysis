@@ -7,6 +7,20 @@ from typing import Any
 import pandas as pd
 
 from zgiis.space_weather.report_narrative import scientific_assessment
+from zgiis.space_weather.report_driver_cross import (
+    build_report_driver_cross,
+    driver_cross_section,
+    unavailable_driver_cross,
+)
+from zgiis.space_weather.report_solar_events import (
+    build_report_solar_events,
+    solar_events_section,
+    unavailable_solar_events,
+)
+from zgiis.space_weather.report_tec_variation import (
+    build_report_tec_variation,
+    tec_variation_section,
+)
 
 REPORT_WINDOWS: dict[str, dict[str, Any]] = {
     "hourly": {"hours": 1.0, "label": "Hourly Report (Last 1 Hour)", "resample": None},
@@ -162,6 +176,133 @@ def _interpret_s4(v: float | None) -> str:
     return "Minimal scintillation"
 
 
+def _driver_cross_for_window(
+    window_start: datetime,
+    window_end: datetime,
+    period: str,
+    archive: Any = None,
+) -> dict[str, Any]:
+    try:
+        return build_report_driver_cross(window_start, window_end, period, archive)
+    except Exception:
+        return unavailable_driver_cross(window_start, window_end)
+
+
+def _attach_driver_cross(payload: dict[str, Any], driver: dict[str, Any]) -> dict[str, Any]:
+    sections = list(payload.get("sections") or [])
+    section = driver_cross_section(driver)
+    insert_at = next(
+        (index for index, item in enumerate(sections) if item.get("id") == "operations"),
+        len(sections),
+    )
+    sections.insert(insert_at, section)
+    payload["sections"] = sections
+    payload["driver_cross"] = {
+        "coverage": driver.get("coverage") or {},
+        "samples": driver.get("samples") or [],
+        "extremes": driver.get("extremes") or [],
+        "charts": driver.get("charts") or {},
+    }
+    return payload
+
+
+def _solar_events_for_window(window_start: datetime, window_end: datetime, period: str) -> dict[str, Any]:
+    try:
+        return build_report_solar_events(window_start, window_end, period)
+    except Exception:
+        return unavailable_solar_events(window_start, window_end)
+
+
+def _attach_solar_events(payload: dict[str, Any], solar: dict[str, Any]) -> dict[str, Any]:
+    sections = list(payload.get("sections") or [])
+    section = solar_events_section(solar)
+    insert_at = next(
+        (index for index, item in enumerate(sections) if item.get("id") == "operations"),
+        len(sections),
+    )
+    sections.insert(insert_at, section)
+    payload["sections"] = sections
+    payload["solar_events"] = {
+        "flare_source": solar.get("flare_source"),
+        "hole_source": solar.get("hole_source"),
+        "noticeable_flare_count": solar.get("noticeable_flare_count") or 0,
+        "flare_count": solar.get("flare_count") or 0,
+        "flares": solar.get("flares") or [],
+        "hole_samples": solar.get("hole_samples") or [],
+    }
+    return payload
+
+
+def _tec_variation_for_window(
+    df: Any,
+    period: str,
+    window_start: datetime,
+    window_end: datetime,
+    driver: dict[str, Any],
+    solar: dict[str, Any],
+) -> dict[str, Any]:
+    try:
+        return build_report_tec_variation(
+            df,
+            period=period,
+            start=window_start,
+            end=window_end,
+            driver=driver,
+            solar=solar,
+        )
+    except Exception:
+        return build_report_tec_variation(
+            None,
+            period=period,
+            start=window_start,
+            end=window_end,
+            allow_observations=False,
+        )
+
+
+def _fill_tec_chart(payload: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+    charts = dict(payload.get("charts") or {})
+    plotted = charts.get("tec") or []
+    if any(value is not None for value in plotted):
+        return payload
+    series = list(analysis.get("series") or [])
+    if not series or charts.get("labels"):
+        return payload
+    step = max(1, len(series) // 48)
+    picked = [item for index, item in enumerate(series) if index % step == 0 or index == len(series) - 1]
+    charts["labels"] = [item.get("label") or "" for item in picked]
+    charts["tec"] = [item.get("mean_vtec") for item in picked]
+    payload["charts"] = charts
+    return payload
+
+
+def _attach_tec_variation(payload: dict[str, Any], analysis: dict[str, Any]) -> dict[str, Any]:
+    payload = _fill_tec_chart(payload, analysis)
+    sections = list(payload.get("sections") or [])
+    section = tec_variation_section(analysis)
+    insert_at = next(
+        (index for index, item in enumerate(sections) if item.get("id") == "operations"),
+        len(sections),
+    )
+    sections.insert(insert_at, section)
+    payload["sections"] = sections
+    payload["tec_variation"] = {
+        "lead": analysis.get("lead") or "",
+        "insights": analysis.get("insights") or [],
+        "bullets": analysis.get("bullets") or [],
+        "sections": analysis.get("sections") or {},
+        "hourly": analysis.get("hourly") or [],
+        "daily": analysis.get("daily") or [],
+        "paragraphs": analysis.get("paragraphs") or [],
+        "sample_count": analysis.get("sample_count") or 0,
+        "source": analysis.get("source") or "unavailable",
+        "peak_tecu": analysis.get("peak_tecu"),
+        "trough_tecu": analysis.get("trough_tecu"),
+        "mean_tecu": analysis.get("mean_tecu"),
+    }
+    return payload
+
+
 def build_space_weather_report(
     period: str,
     *,
@@ -177,22 +318,43 @@ def build_space_weather_report(
 
     df = read_log_dataframe(hours=win_hours, resample=None)
     if df.empty:
-        return {
-            "period": period,
-            "period_label": meta["label"],
-            "window_start": window_start.isoformat(),
-            "window_end": now.isoformat(),
-            "generated_utc": _utc_iso(now),
-            "sample_count": 0,
-            "impact": _impact_level(None, None, None, None),
-            **scientific_assessment(df, period=period),
-            "parameters": [],
-            "gnss_stations": [],
-            "overall_availability_pct": None,
-            "risk_score": None,
-            "risk_message": "No logged samples in this window.",
-            "charts": {"kp": [], "dst": [], "tec": [], "labels": []},
-        }
+        solar = _solar_events_for_window(window_start, now, period)
+        driver = _driver_cross_for_window(window_start, now, period, df)
+        return _attach_tec_variation(
+            _attach_driver_cross(
+                _attach_solar_events(
+                    {
+                        "period": period,
+                        "period_label": meta["label"],
+                        "window_start": window_start.isoformat(),
+                        "window_end": now.isoformat(),
+                        "generated_utc": _utc_iso(now),
+                        "sample_count": 0,
+                        "impact": _impact_level(None, None, None, None),
+                        **scientific_assessment(df, period=period),
+                        "parameters": [],
+                        "gnss_stations": [],
+                        "overall_availability_pct": None,
+                        "risk_score": None,
+                        "risk_message": "No logged samples in this window.",
+                        "charts": {
+                            "kp": [],
+                            "dst": [],
+                            "tec": [],
+                            "wind": [],
+                            "f107": [],
+                            "s4": [],
+                            "gnss_risk": [],
+                            "stations_online": [],
+                            "labels": [],
+                        },
+                    },
+                    solar,
+                ),
+                driver,
+            ),
+            _tec_variation_for_window(df, period, window_start, now, driver, solar),
+        )
 
     df = _normalise_report_columns(df)
     latest = df.iloc[-1]
@@ -234,6 +396,8 @@ def build_space_weather_report(
 
     labels = []
     kp_chart, dst_chart, tec_chart = [], [], []
+    wind_chart, f107_chart, s4_chart = [], [], []
+    risk_chart, stations_chart = [], []
     step = max(1, len(df) // 24)
     for i, (_, r) in enumerate(df.iterrows()):
         if i % step != 0 and i != len(df) - 1:
@@ -243,23 +407,49 @@ def build_space_weather_report(
         kp_chart.append(_float(r.get("kp")))
         dst_chart.append(_float(r.get("dst")))
         tec_chart.append(_float(r.get("mean_vtec")))
+        wind_chart.append(_float(r.get("plasma_speed")))
+        f107_chart.append(_float(r.get("f107")))
+        s4_chart.append(_float(r.get("s4")))
+        risk_chart.append(_float(r.get("gnss_risk_score")))
+        stations_chart.append(_float(r.get("stations_online")))
 
-    return {
-        "period": period,
-        "period_label": meta["label"],
-        "window_start": window_start.isoformat(),
-        "window_end": now.isoformat(),
-        "generated_utc": _utc_iso(now),
-        "sample_count": int(len(df)),
-        "impact": impact,
-        **scientific_assessment(df, period=period),
-        "parameters": parameters,
-        "gnss_stations": gnss_stations,
-        "overall_availability_pct": overall_avail,
-        "risk_score": risk_score,
-        "risk_message": _risk_message(impact["risk"], s4_cur, kp_cur),
-        "charts": {"labels": labels, "kp": kp_chart, "dst": dst_chart, "tec": tec_chart},
-    }
+    solar = _solar_events_for_window(window_start, now, period)
+    driver = _driver_cross_for_window(window_start, now, period, df)
+    return _attach_tec_variation(
+        _attach_driver_cross(
+            _attach_solar_events(
+                {
+                    "period": period,
+                    "period_label": meta["label"],
+                    "window_start": window_start.isoformat(),
+                    "window_end": now.isoformat(),
+                    "generated_utc": _utc_iso(now),
+                    "sample_count": int(len(df)),
+                    "impact": impact,
+                    **scientific_assessment(df, period=period),
+                    "parameters": parameters,
+                    "gnss_stations": gnss_stations,
+                    "overall_availability_pct": overall_avail,
+                    "risk_score": risk_score,
+                    "risk_message": _risk_message(impact["risk"], s4_cur, kp_cur),
+                    "charts": {
+                        "labels": labels,
+                        "kp": kp_chart,
+                        "dst": dst_chart,
+                        "tec": tec_chart,
+                        "wind": wind_chart,
+                        "f107": f107_chart,
+                        "s4": s4_chart,
+                        "gnss_risk": risk_chart,
+                        "stations_online": stations_chart,
+                    },
+                },
+                solar,
+            ),
+            driver,
+        ),
+        _tec_variation_for_window(df, period, window_start, now, driver, solar),
+    )
 
 
 def _float(v: Any) -> float | None:

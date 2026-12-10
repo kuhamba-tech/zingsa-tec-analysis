@@ -485,6 +485,11 @@ class SpaceWeatherReportCharts(BaseModel):
     kp: list[float | None] = []
     dst: list[float | None] = []
     tec: list[float | None] = []
+    wind: list[float | None] = []
+    f107: list[float | None] = []
+    s4: list[float | None] = []
+    gnss_risk: list[float | None] = []
+    stations_online: list[float | None] = []
 
 
 class SpaceWeatherReportSection(BaseModel):
@@ -513,6 +518,91 @@ class SpaceWeatherReportDiurnalCard(BaseModel):
     note: str = ""
 
 
+class SpaceWeatherReportSolarFlare(BaseModel):
+    time: str
+    flare_class: str
+    region: int | None = None
+    noticeable: bool = False
+    detailed: bool = False
+    coronal_hole_count: int | None = None
+    coronal_hole_time: str | None = None
+    coronal_hole_gap_minutes: float | None = None
+    largest_place: str | None = None
+    source: str | None = None
+
+
+class SpaceWeatherReportHoleSample(BaseModel):
+    time: str
+    count: int | None = None
+    area_percent: float | None = None
+    largest_place: str | None = None
+
+
+class SpaceWeatherReportSolarEvents(BaseModel):
+    flare_source: str | None = None
+    hole_source: str | None = None
+    noticeable_flare_count: int = 0
+    flare_count: int = 0
+    flares: list[SpaceWeatherReportSolarFlare] = []
+    hole_samples: list[SpaceWeatherReportHoleSample] = []
+
+
+class SpaceWeatherReportDriverSample(BaseModel):
+    time: str
+    speed: float | None = None
+    density: float | None = None
+    bz: float | None = None
+    kp: float | None = None
+    dst: float | None = None
+
+
+class SpaceWeatherReportDriverCharts(BaseModel):
+    labels: list[str] = []
+    speed: list[float | None] = []
+    density: list[float | None] = []
+    bz: list[float | None] = []
+    kp: list[float | None] = []
+    dst: list[float | None] = []
+
+
+class SpaceWeatherReportDriverCross(BaseModel):
+    coverage: dict[str, int] = {}
+    samples: list[SpaceWeatherReportDriverSample] = []
+    extremes: list[dict[str, Any]] = []
+    charts: SpaceWeatherReportDriverCharts = SpaceWeatherReportDriverCharts()
+
+
+class SpaceWeatherReportTecHour(BaseModel):
+    hour_cat: int
+    mean: float
+    min: float
+    max: float
+    samples: int
+
+
+class SpaceWeatherReportTecDay(BaseModel):
+    day: str
+    mean: float
+    min: float
+    max: float
+    samples: int
+
+
+class SpaceWeatherReportTecVariation(BaseModel):
+    lead: str = ""
+    insights: list[str] = []
+    bullets: list[str] = []
+    sections: dict[str, str] = {}
+    hourly: list[SpaceWeatherReportTecHour] = []
+    daily: list[SpaceWeatherReportTecDay] = []
+    paragraphs: list[str] = []
+    sample_count: int = 0
+    source: str = "unavailable"
+    peak_tecu: float | None = None
+    trough_tecu: float | None = None
+    mean_tecu: float | None = None
+
+
 class SpaceWeatherReportResponse(BaseModel):
     period: str
     period_label: str
@@ -531,6 +621,9 @@ class SpaceWeatherReportResponse(BaseModel):
     risk_score: float | None = None
     risk_message: str = ""
     charts: SpaceWeatherReportCharts = SpaceWeatherReportCharts()
+    solar_events: SpaceWeatherReportSolarEvents | None = None
+    driver_cross: SpaceWeatherReportDriverCross | None = None
+    tec_variation: SpaceWeatherReportTecVariation | None = None
     literature_available: bool | None = None
     literature_evidence: list[dict] = []
 

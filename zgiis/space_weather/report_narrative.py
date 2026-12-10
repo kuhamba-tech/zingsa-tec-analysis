@@ -246,6 +246,221 @@ def _bulletin_snapshot(df: pd.DataFrame) -> str:
     return " ".join(bits)
 
 
+_CROSS_SERIES = (
+    ("kp", "Kp", "", 1),
+    ("dst", "Dst", " nT", 0),
+    ("plasma_speed", "solar-wind speed", " km/s", 0),
+    ("f107", "F10.7", " sfu", 1),
+    ("mean_vtec", "network-mean TEC", " TECU", 1),
+    ("s4", "S4", "", 3),
+    ("gnss_risk_score", "GNSS risk score", "", 1),
+    ("stations_online", "CORS stations online", "", 0),
+)
+
+
+def _numeric_at(df: pd.DataFrame, index: int, key: str) -> float | None:
+    if key not in df.columns or index < 0 or index >= len(df):
+        return None
+    value = pd.to_numeric(pd.Series([df.iloc[index].get(key)]), errors="coerce").iloc[0]
+    if pd.isna(value):
+        return None
+    return float(value)
+
+
+def _time_at(df: pd.DataFrame, index: int) -> str:
+    if "time" not in df.columns or index < 0 or index >= len(df):
+        return "time unavailable"
+    stamp = pd.to_datetime(df.iloc[index].get("time"), utc=True, errors="coerce")
+    if pd.isna(stamp):
+        return "time unavailable"
+    return stamp.strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _stamp_at(df: pd.DataFrame, index: int):
+    if "time" not in df.columns or index < 0 or index >= len(df):
+        return None
+    stamp = pd.to_datetime(df.iloc[index].get("time"), utc=True, errors="coerce")
+    return None if pd.isna(stamp) else stamp
+
+
+def _extreme_index(df: pd.DataFrame, key: str, *, lowest: bool = False) -> int | None:
+    if key not in df.columns or df.empty:
+        return None
+    values = pd.to_numeric(df[key], errors="coerce")
+    if values.dropna().empty:
+        return None
+    label = values.idxmin() if lowest else values.idxmax()
+    try:
+        return int(df.index.get_loc(label))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _companion_reading(df: pd.DataFrame, index: int, skip: str) -> str:
+    bits: list[str] = []
+    for key, label, unit, digits in _CROSS_SERIES:
+        if key == skip:
+            continue
+        value = _numeric_at(df, index, key)
+        if value is None:
+            bits.append(f"{label} unavailable")
+        else:
+            bits.append(f"{label} {value:.{digits}f}{unit}")
+    return "; ".join(bits)
+
+
+def _hours_between(df: pd.DataFrame, left: int | None, right: int | None) -> float | None:
+    if left is None or right is None:
+        return None
+    start = _stamp_at(df, left)
+    end = _stamp_at(df, right)
+    if start is None or end is None:
+        return None
+    return abs((end - start).total_seconds()) / 3600.0
+
+
+def _cross_reference_paragraphs(df: pd.DataFrame, period: str | None) -> list[str]:
+    """Detailed graph-to-graph reading for every archived series in this report window."""
+    period_name = {
+        "hourly": "last 1 hour",
+        "daily": "last 24 hours",
+        "weekly": "last 7 days",
+        "monthly": "last 30 days",
+        "yearly": "last 365 days",
+    }.get(period or "", period or "selected period")
+
+    if df.empty:
+        return [
+            f"Cross-reference reporting for the {period_name} cannot be completed because this archive window has no records. "
+            "Kp, Dst, solar-wind speed, F10.7, network-mean TEC, S4, GNSS risk and CORS stations online are therefore not compared.",
+            "IMF Bz is not stored in this archive, so magnetic coupling cannot be confirmed from the report graphs.",
+        ]
+
+    paragraphs = [
+        f"This cross-reference reads every archived graph in the {period_name} together, in the same order used by Analysis and Space Weather News: "
+        "solar-wind speed and F10.7 as upstream context, Kp and Dst as the planetary geomagnetic response, then Zimbabwe network-mean TEC, "
+        "S4, GNSS risk and CORS station availability. Each comparison uses the archived record at the same timestamp. "
+        "A shared time is a coincidence check, not proof that one graph caused another. "
+        "IMF Bz history is not stored with these report graphs, so southward coupling is not inferred from speed, Kp or Dst alone.",
+    ]
+
+    events = (
+        ("plasma_speed", "Solar-wind speed", "fastest", False, " km/s", 0),
+        ("f107", "F10.7", "highest", False, " sfu", 1),
+        ("kp", "Kp", "highest", False, "", 1),
+        ("dst", "Dst", "most negative", True, " nT", 0),
+        ("mean_vtec", "Network-mean TEC", "highest", False, " TECU", 1),
+        ("mean_vtec", "Network-mean TEC", "lowest", True, " TECU", 1),
+        ("s4", "S4", "highest", False, "", 3),
+        ("gnss_risk_score", "GNSS risk score", "highest", False, "", 1),
+        ("stations_online", "CORS stations online", "lowest", True, "", 0),
+    )
+
+    found = 0
+    for key, label, extreme_name, lowest, unit, digits in events:
+        index = _extreme_index(df, key, lowest=lowest)
+        if index is None:
+            paragraphs.append(
+                f"{label} has no valid samples in this {period_name} window, so its graph cannot be cross-referenced against the other series."
+            )
+            continue
+        value = _numeric_at(df, index, key)
+        if value is None:
+            continue
+        found += 1
+        paragraphs.append(
+            f"{label} {extreme_name} value in this {period_name} is {value:.{digits}f}{unit} at {_time_at(df, index)}. "
+            f"At that same archived record the other graphs read: {_companion_reading(df, index, key)}. "
+            "Those companion values describe the same timestamp; they do not by themselves establish a local GNSS or power effect."
+        )
+
+    kp_index = _extreme_index(df, "kp", lowest=False)
+    dst_index = _extreme_index(df, "dst", lowest=True)
+    wind_index = _extreme_index(df, "plasma_speed", lowest=False)
+    tec_index = _extreme_index(df, "mean_vtec", lowest=False)
+    s4_index = _extreme_index(df, "s4", lowest=False)
+
+    kp_dst_gap = _hours_between(df, kp_index, dst_index)
+    if kp_index is not None and dst_index is not None and kp_dst_gap is not None:
+        kp_value = _numeric_at(df, kp_index, "kp")
+        dst_value = _numeric_at(df, dst_index, "dst")
+        paragraphs.append(
+            f"Kp peak and Dst minimum are {kp_dst_gap:.1f} hours apart "
+            f"(Kp {kp_value:.1f} at {_time_at(df, kp_index)}; Dst {dst_value:.0f} nT at {_time_at(df, dst_index)}). "
+            + (
+                "They fall in the same part of the window, which is the expected pairing when the planetary field and the ring current respond together. "
+                if kp_dst_gap <= 6
+                else "They are separated in time, so the Kp peak and the Dst minimum should not be written as one simultaneous storm crest without checking the intervening samples. "
+            )
+            + (
+                "Kp reached the G1 threshold of 5 or the Dst minimum reached −50 nT, so the geomagnetic graphs support a disturbed interval. Confirm Zimbabwe TEC and S4 before a local impact statement."
+                if (kp_value is not None and kp_value >= 5) or (dst_value is not None and dst_value <= -50)
+                else "Neither the Kp peak nor the Dst minimum meets the usual storm markers of Kp 5 or Dst −50 nT, so the planetary graphs remain below classic storm level in this comparison."
+            )
+        )
+
+    wind_kp_gap = _hours_between(df, wind_index, kp_index)
+    if wind_index is not None and kp_index is not None and wind_kp_gap is not None:
+        wind_value = _numeric_at(df, wind_index, "plasma_speed")
+        kp_at_wind = _numeric_at(df, wind_index, "kp")
+        paragraphs.append(
+            f"The fastest solar wind, {wind_value:.0f} km/s at {_time_at(df, wind_index)}, is {wind_kp_gap:.1f} hours from the Kp peak. "
+            f"Kp at the wind peak was {kp_at_wind:.1f}." if kp_at_wind is not None else
+            f"The fastest solar wind, {wind_value:.0f} km/s at {_time_at(df, wind_index)}, is {wind_kp_gap:.1f} hours from the Kp peak. Kp at that wind sample is unavailable."
+        )
+        paragraphs[-1] += (
+            " Fast wind is an arrival-energy indicator. Without archived Bz, the report cannot say whether that stream coupled into the magnetosphere. "
+            "Read the later or coincident Kp and Dst graphs before treating the speed peak as a storm driver."
+        )
+
+    tec_kp_gap = _hours_between(df, tec_index, kp_index)
+    if tec_index is not None and kp_index is not None and tec_kp_gap is not None:
+        tec_value = _numeric_at(df, tec_index, "mean_vtec")
+        kp_at_tec = _numeric_at(df, tec_index, "kp")
+        dst_at_tec = _numeric_at(df, tec_index, "dst")
+        s4_at_tec = _numeric_at(df, tec_index, "s4")
+        paragraphs.append(
+            f"Network-mean TEC peaked at {tec_value:.1f} TECU at {_time_at(df, tec_index)}, {tec_kp_gap:.1f} hours from the Kp peak. "
+            f"At the TEC peak, Kp was {kp_at_tec:.1f}" if kp_at_tec is not None else
+            f"Network-mean TEC peaked at {tec_value:.1f} TECU at {_time_at(df, tec_index)}, {tec_kp_gap:.1f} hours from the Kp peak. At the TEC peak, Kp was unavailable"
+        )
+        paragraphs[-1] += (
+            f", Dst was {dst_at_tec:.0f} nT" if dst_at_tec is not None else ", Dst was unavailable"
+        )
+        paragraphs[-1] += (
+            f", and S4 was {s4_at_tec:.3f}." if s4_at_tec is not None else ", and S4 was unavailable."
+        )
+        paragraphs[-1] += (
+            " A TEC peak during quiet Kp and Dst is more consistent with the ordinary daytime ionosphere than with a storm-driven departure, "
+            "unless station-level CORS TEC or S4 shows a separate disturbance. A TEC peak close to elevated Kp or depressed Dst is a cue to inspect local gradients, not an automatic outage."
+        )
+
+    s4_tec_gap = _hours_between(df, s4_index, tec_index)
+    if s4_index is not None and s4_tec_gap is not None:
+        s4_value = _numeric_at(df, s4_index, "s4")
+        paragraphs.append(
+            f"S4 peaked at {s4_value:.3f} at {_time_at(df, s4_index)}, {s4_tec_gap:.1f} hours from the TEC peak. "
+            + (
+                "S4 at or above 0.5 is strong scintillation and should be read with the TEC graph and station tracking quality. "
+                if s4_value is not None and s4_value >= 0.5
+                else "S4 at or above 0.3 can indicate moderate scintillation and should still be read with TEC and receiver quality. "
+                if s4_value is not None and s4_value >= 0.3
+                else "This S4 peak stays below the moderate scintillation line of 0.3, so the scintillation graph does not by itself indicate strong fading. "
+            )
+            + "Scintillation without a matching TEC or geomagnetic change can still be quiet-time irregularity over Zimbabwe and is not declared a positioning outage from S4 alone."
+        )
+
+    if found:
+        paragraphs.append(
+            "Chain for this report window: F10.7 sets the slower solar-flux background; solar-wind speed sets arrival energy; "
+            "Kp and Dst record the planetary response; network-mean TEC and S4 are the Zimbabwe ionospheric graphs; "
+            "GNSS risk and CORS stations online describe operational context. "
+            "Issue a Zimbabwe GNSS statement only when the local TEC or S4 graphs change with the geomagnetic graphs. "
+            "Missing samples stay unavailable and are not filled with quiet values."
+        )
+    return paragraphs
+
+
 def scientific_assessment(df: pd.DataFrame, *, period: str | None = None) -> dict:
     def values(key: str) -> pd.Series:
         return pd.to_numeric(df.get(key, pd.Series(dtype=float)), errors="coerce").dropna()
@@ -386,6 +601,7 @@ def scientific_assessment(df: pd.DataFrame, *, period: str | None = None) -> dic
         ("geomagnetic", "Geomagnetic response", geomagnetic),
         ("drivers", "Solar and solar-wind context", drivers),
         ("ionosphere", "Ionospheric conditions and diurnal TEC trends", ionosphere),
+        ("cross_reference", "Cross-reference of graphs in this period", _cross_reference_paragraphs(df, period)),
         ("operations", "Implications for Zimbabwe", operations),
         ("outlook", "Monitoring priorities and outlook", outlook),
         ("methods", "Data basis and assessment limits", methods),

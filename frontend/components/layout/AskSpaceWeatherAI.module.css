@@ -1,15 +1,12 @@
-.root {
-  position: fixed;
-  left: max(1.1rem, env(safe-area-inset-left));
-  bottom: max(1.1rem, env(safe-area-inset-bottom));
-  z-index: 121;
-  pointer-events: none;
+.sidebarRoot {
+  display: grid;
+  place-items: center;
+  padding: 0.4rem 0.55rem 0.55rem;
 }
 
-@media (min-width: 769px) {
-  .root {
-    left: calc(var(--sidebar-w, 220px) + 1.1rem);
-  }
+.embeddedRoot {
+  width: fit-content;
+  max-width: 100%;
 }
 
 .pill {
@@ -33,6 +30,12 @@
     0 12px 28px rgba(0, 0, 0, 0.5),
     0 0 18px rgba(22, 139, 210, 0.28);
   transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.embeddedRoot .pill {
+  min-height: 42px;
+  max-width: 100%;
+  font-size: 0.86rem;
 }
 
 .pill:hover,
@@ -77,6 +80,33 @@
   font-weight: 900;
   letter-spacing: 0.04em;
   flex-shrink: 0;
+}
+
+.sidebarRoot .pill {
+  max-width: 100%;
+  gap: 0.35rem;
+  min-height: 44px;
+  font-size: 0.82rem;
+}
+
+.sidebarRoot :is(.pillLogo, .pillBadge) {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+@media (min-width: 769px) {
+  :global(.app-sidebar.is-collapsed) .sidebarRoot {
+    padding-inline: 0;
+  }
+
+  :global(.app-sidebar.is-collapsed) .sidebarRoot .pill {
+    justify-content: center;
+    width: 44px;
+  }
+
+  :global(.app-sidebar.is-collapsed) .sidebarRoot :is(.pillLabel, .pillBadge) {
+    display: none;
+  }
 }
 
 .backdrop {
@@ -514,12 +544,6 @@
 
 /* Mobile */
 @media (max-width: 768px) {
-  .root {
-    left: max(0.75rem, env(safe-area-inset-left));
-    /* Share bottom row with translator (right) — avoid stacked FAB chrome. */
-    bottom: max(0.85rem, env(safe-area-inset-bottom, 0px));
-  }
-
   .pill {
     min-height: 44px;
     font-size: 0.82rem;

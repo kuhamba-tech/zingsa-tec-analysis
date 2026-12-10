@@ -185,6 +185,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const sidebar = sidebarRef.current;
     sidebar?.querySelector<HTMLElement>(".app-mobile-close")?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"][aria-modal="true"]')) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setMobileOpen(false);
@@ -341,6 +342,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div>ZINGSA Space Science Department</div>
           </div>
 
+          {pathname !== "/" && <AskSpaceWeatherAI />}
           <div className="app-sidebar-footer">© 2026 ZINGSA</div>
         </div>
       </aside>}
@@ -356,7 +358,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         <PageErrorBoundary key={pathname}>{children}</PageErrorBoundary>
       </main>
       <div inert={mobileOpen ? true : undefined} suppressHydrationWarning>
-        {!captureShot && <AskSpaceWeatherAI />}
         <SiteTranslator />
       </div>
     </div>

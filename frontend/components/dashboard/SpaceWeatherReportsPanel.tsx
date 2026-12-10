@@ -6,6 +6,7 @@ import styles from "./SpaceWeatherReportsPanel.module.css";
 import LineChart from "@/components/charts/LineChart";
 import ScientificKnowledgeAssistant from "@/components/dashboard/ScientificKnowledgeAssistant";
 import AnalysisExplainPanel from "@/components/spaceWeather/AnalysisExplainPanel";
+import ChartAnalysisBox from "@/components/dashboard/ChartAnalysisBox";
 import { getSpaceWeatherReport } from "@/lib/api";
 import { downloadSpaceWeatherReportPdf } from "@/lib/reportPdf";
 import { conditionsForSeries } from "@/lib/spaceWeatherMetrics";
@@ -15,6 +16,8 @@ import {
   analyzeReportIndicators,
   analyzeReportOverview,
   analyzeReportSection,
+  buildReportCrossReference,
+  type ReportGraphKind,
 } from "@/lib/spaceWeatherReportAnalysis";
 import type {
   EkfStatus,
@@ -160,78 +163,75 @@ export default function SpaceWeatherReportsPanel({
 
   const chartsBlock = useMemo(() => {
     if (!report?.charts.labels.length) return null;
-    const { labels, kp, dst, tec } = report.charts;
-    const kpConditions = conditionsForSeries(kp, "kp");
-    const dstConditions = conditionsForSeries(dst, "dst");
-    const tecConditions = conditionsForSeries(tec, "tec");
+    const { labels } = report.charts;
     const revision = `${report.period}:${report.window_start}:${report.window_end}:${report.generated_utc}`;
     const chartPeriod = periodLabel.replace(/ Report.*/, "") || report.period_label || report.period;
+    const graphs: {
+      kind: ReportGraphKind;
+      title: string;
+      unit: string;
+      color: string;
+      data: (number | null)[];
+      condition?: "kp" | "dst" | "tec" | "s4";
+    }[] = [
+      { kind: "wind", title: "Solar wind speed (km/s)", unit: "km/s", color: "#38bdf8", data: report.charts.wind ?? [] },
+      { kind: "f107", title: "Solar flux F10.7 (sfu)", unit: "sfu", color: "#fbbf24", data: report.charts.f107 ?? [] },
+      { kind: "kp", title: "Kp Index", unit: "Kp", color: "#a78bfa", data: report.charts.kp, condition: "kp" },
+      { kind: "dst", title: "Dst Index (nT)", unit: "nT", color: "#168bd2", data: report.charts.dst, condition: "dst" },
+      { kind: "tec", title: "TEC (TECU)", unit: "TECU", color: "#00ff88", data: report.charts.tec, condition: "tec" },
+      { kind: "s4", title: "Scintillation S4", unit: "S4", color: "#fb7185", data: report.charts.s4 ?? [], condition: "s4" },
+      { kind: "gnss_risk", title: "GNSS risk score", unit: "Risk", color: "#f97316", data: report.charts.gnss_risk ?? [] },
+      { kind: "stations_online", title: "CORS stations online", unit: "Stations", color: "#22c55e", data: report.charts.stations_online ?? [] },
+    ];
 
     return (
       <div className="sw-report-charts">
-        <AnalysisExplainPanel
-          analysis={analyzeReportChart("kp", labels, kp, chartPeriod)}
-          label="Kp Index report chart"
-          revision={`${revision}:kp`}
-        >
-          <div className="sw-report-mini-chart">
-            <div className="sw-report-mini-title">Kp Index</div>
-            <LineChart
-              labels={labels}
-              datasets={[
-                { label: "Kp (Observed)", data: kp, color: "#a78bfa" },
-              ]}
-              yLabel="Kp"
-              height={120}
-              tooltipDetails={kpConditions}
-              tooltipDetailLabel="Geomagnetic condition"
-              compact
-            />
-          </div>
-        </AnalysisExplainPanel>
-        <AnalysisExplainPanel
-          analysis={analyzeReportChart("dst", labels, dst, chartPeriod)}
-          label="Dst Index report chart"
-          revision={`${revision}:dst`}
-        >
-          <div className="sw-report-mini-chart">
-            <div className="sw-report-mini-title">Dst Index (nT)</div>
-            <LineChart
-              labels={labels}
-              datasets={[
-                { label: "Dst (Observed)", data: dst, color: "#168bd2" },
-              ]}
-              yLabel="nT"
-              height={120}
-              tooltipDetails={dstConditions}
-              tooltipDetailLabel="Geomagnetic condition"
-              compact
-            />
-          </div>
-        </AnalysisExplainPanel>
-        <AnalysisExplainPanel
-          analysis={analyzeReportChart("tec", labels, tec, chartPeriod)}
-          label="TEC report chart"
-          revision={`${revision}:tec`}
-        >
-          <div className="sw-report-mini-chart">
-            <div className="sw-report-mini-title">TEC (TECU)</div>
-            <LineChart
-              labels={labels}
-              datasets={[
-                { label: "TEC (Observed)", data: tec, color: "#00ff88" },
-              ]}
-              yLabel="TECU"
-              height={120}
-              tooltipDetails={tecConditions}
-              tooltipDetailLabel="Ionospheric condition"
-              compact
-            />
-          </div>
-        </AnalysisExplainPanel>
+        {graphs.filter((graph) => graph.data.length > 0).map((graph) => {
+          const analysis = analyzeReportChart(graph.kind, labels, graph.data, chartPeriod, report);
+          return (
+            <AnalysisExplainPanel
+              key={graph.kind}
+              analysis={analysis}
+              label={`${graph.title} report chart`}
+              revision={`${revision}:${graph.kind}`}
+            >
+              <div className="sw-report-mini-chart">
+                <div className="sw-report-mini-title">{graph.title}</div>
+                <LineChart
+                  labels={labels}
+                  datasets={[
+                    { label: `${graph.title} (Observed)`, data: graph.data, color: graph.color },
+                  ]}
+                  yLabel={graph.unit}
+                  height={140}
+                  tooltipDetails={graph.condition ? conditionsForSeries(graph.data, graph.condition) : undefined}
+                  tooltipDetailLabel={graph.condition ? "Condition" : undefined}
+                  compact
+                />
+                <div className={styles.graphReading}>
+                  <strong>Cross-reference for this period</strong>
+                  <p>{analysis.lead}</p>
+                  <ul>
+                    {(analysis.insights ?? []).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                    {analysis.bullets.slice(0, 6).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </AnalysisExplainPanel>
+          );
+        })}
       </div>
     );
   }, [periodLabel, report]);
+
+  const crossReference = useMemo(
+    () => (report ? buildReportCrossReference(report) : null),
+    [report],
+  );
 
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -370,7 +370,7 @@ export default function SpaceWeatherReportsPanel({
 
             {(report.diurnal_cards?.length ?? 0) > 0 && (
               <AnalysisExplainPanel
-                analysis={analyzeReportDiurnal(report.diurnal_cards!)}
+                analysis={analyzeReportDiurnal(report.diurnal_cards!, report)}
                 label="Diurnal TEC report cards"
                 revision={`${report.period}:${report.generated_utc}:diurnal`}
               >
@@ -394,7 +394,7 @@ export default function SpaceWeatherReportsPanel({
 
             {report.parameters.length > 0 && (
               <AnalysisExplainPanel
-                analysis={analyzeReportIndicators(report.parameters)}
+                analysis={analyzeReportIndicators(report.parameters, report)}
                 label="Report indicators"
                 revision={`${report.period}:${report.generated_utc}:indicators`}
               >
@@ -455,6 +455,278 @@ export default function SpaceWeatherReportsPanel({
                 ))}
               </div>
             ) : null}
+
+            {report.tec_variation && (
+              <section className={styles.crossReference} aria-labelledby="report-tec-variation-heading">
+                <span className={styles.kicker}>TEC variation</span>
+                <h4 id="report-tec-variation-heading">How TEC varied over this period</h4>
+                <p>
+                  This reading uses the measured network-mean TEC in the selected period. It follows the Analysis
+                  explanation: what is happening, why it varies, how it trends, the Zimbabwe impact, and the confidence
+                  of the record.
+                  {report.tec_variation.source ? ` Source: ${report.tec_variation.source}.` : ""}
+                  {report.tec_variation.sample_count != null
+                    ? ` ${report.tec_variation.sample_count} valid TEC sample${report.tec_variation.sample_count === 1 ? "" : "s"}.`
+                    : ""}
+                </p>
+                <ChartAnalysisBox
+                  title="TEC variation analysis"
+                  block={{
+                    lead: report.tec_variation.lead ?? "",
+                    insights: report.tec_variation.insights ?? [],
+                    bullets: report.tec_variation.bullets ?? [],
+                    sections: report.tec_variation.sections,
+                    confidence: report.tec_variation.sections?.confidence,
+                    references: [
+                      {
+                        label: "NOAA: total electron content",
+                        url: "https://www.spaceweather.gov/phenomena/total-electron-content",
+                      },
+                    ],
+                  }}
+                />
+                {report.tec_variation.sections && (
+                  <div style={{ display: "grid", gap: "0.7rem", marginTop: "0.75rem" }}>
+                    {(
+                      [
+                        ["whatHappening", "What is happening?"],
+                        ["whyHappening", "Why is it happening?"],
+                        ["trends", "Trend analysis"],
+                        ["literature", "Scientific literature"],
+                        ["zimbabweImpact", "Zimbabwe impact assessment"],
+                        ["forecast", "Forecast and outlook"],
+                        ["recommendations", "Recommended actions"],
+                        ["confidence", "Data quality and confidence"],
+                      ] as const
+                    ).map(([key, label]) => {
+                      const body = report.tec_variation?.sections?.[key];
+                      if (!body) return null;
+                      return (
+                        <div key={key}>
+                          <h4 style={{ margin: "0 0 0.25rem", fontSize: "0.86rem" }}>{label}</h4>
+                          <p>{body}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {(report.tec_variation.hourly ?? []).length > 0 && (
+                  <>
+                    <h4>TEC by CAT hour</h4>
+                    <div className={styles.solarTableWrap}>
+                      <table className={styles.solarTable}>
+                        <thead>
+                          <tr>
+                            <th>CAT hour</th>
+                            <th>Mean (TECU)</th>
+                            <th>Minimum (TECU)</th>
+                            <th>Maximum (TECU)</th>
+                            <th>Samples</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(report.tec_variation.hourly ?? []).map((row) => (
+                            <tr key={row.hour_cat}>
+                              <td>{String(row.hour_cat).padStart(2, "0")}:00 CAT</td>
+                              <td>{row.mean.toFixed(1)}</td>
+                              <td>{row.min.toFixed(1)}</td>
+                              <td>{row.max.toFixed(1)}</td>
+                              <td>{row.samples}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+                {(report.tec_variation.daily ?? []).length > 0 && (
+                  <>
+                    <h4>TEC by CAT day</h4>
+                    <div className={styles.solarTableWrap}>
+                      <table className={styles.solarTable}>
+                        <thead>
+                          <tr>
+                            <th>CAT day</th>
+                            <th>Mean (TECU)</th>
+                            <th>Minimum (TECU)</th>
+                            <th>Maximum (TECU)</th>
+                            <th>Samples</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(report.tec_variation.daily ?? []).map((row) => (
+                            <tr key={row.day}>
+                              <td>{row.day}</td>
+                              <td>{row.mean.toFixed(1)}</td>
+                              <td>{row.min.toFixed(1)}</td>
+                              <td>{row.max.toFixed(1)}</td>
+                              <td>{row.samples}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
+
+            {report.driver_cross && (
+              <section className={styles.crossReference} aria-labelledby="report-driver-cross-heading">
+                <span className={styles.kicker}>Driver cross-reference</span>
+                <h4 id="report-driver-cross-heading">Speed, Dst, Kp, IMF Bz and proton density</h4>
+                <p>
+                  These readings compare solar-wind speed, proton density, IMF Bz, Kp and Dst across the selected
+                  period. Each row uses the nearest measured values at that time.
+                </p>
+                {report.driver_cross.charts?.labels?.length ? (
+                  <div className="sw-report-charts">
+                    {[
+                      { title: "Solar wind speed (km/s)", unit: "km/s", color: "#38bdf8", data: report.driver_cross.charts.speed },
+                      { title: "Proton density (cm⁻³)", unit: "cm⁻³", color: "#fbbf24", data: report.driver_cross.charts.density },
+                      { title: "IMF Bz (nT)", unit: "nT", color: "#a78bfa", data: report.driver_cross.charts.bz },
+                      { title: "Kp Index", unit: "Kp", color: "#c4b5fd", data: report.driver_cross.charts.kp },
+                      { title: "Dst Index (nT)", unit: "nT", color: "#168bd2", data: report.driver_cross.charts.dst },
+                    ].filter((graph) => graph.data?.some((value) => value != null)).map((graph) => (
+                      <div className="sw-report-mini-chart" key={graph.title}>
+                        <div className="sw-report-mini-title">{graph.title}</div>
+                        <LineChart
+                          labels={report.driver_cross!.charts!.labels}
+                          datasets={[{ label: graph.title, data: graph.data, color: graph.color }]}
+                          yLabel={graph.unit}
+                          height={140}
+                          compact
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {(report.driver_cross.samples ?? []).length > 0 && (
+                  <div className={styles.solarTableWrap}>
+                    <table className={styles.solarTable}>
+                      <thead>
+                        <tr>
+                          <th>Time</th>
+                          <th>Speed (km/s)</th>
+                          <th>Proton density (cm⁻³)</th>
+                          <th>IMF Bz (nT)</th>
+                          <th>Kp</th>
+                          <th>Dst (nT)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(report.driver_cross.samples ?? []).map((sample) => (
+                          <tr key={sample.time}>
+                            <td>{sample.time.slice(0, 16).replace("T", " ")} UTC</td>
+                            <td>{sample.speed == null ? "Unavailable" : sample.speed.toFixed(0)}</td>
+                            <td>{sample.density == null ? "Unavailable" : sample.density.toFixed(2)}</td>
+                            <td>{sample.bz == null ? "Unavailable" : sample.bz.toFixed(2)}</td>
+                            <td>{sample.kp == null ? "Unavailable" : sample.kp.toFixed(2)}</td>
+                            <td>{sample.dst == null ? "Unavailable" : sample.dst.toFixed(0)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {crossReference && (
+              <section className={styles.crossReference} aria-labelledby="report-cross-heading">
+                <span className={styles.kicker}>Cross-reference</span>
+                <h4 id="report-cross-heading">Graphs in this period, read together</h4>
+                <p>{crossReference.lead}</p>
+                {crossReference.paragraphs.map((paragraph) => (
+                  <p key={paragraph}>{paragraph}</p>
+                ))}
+              </section>
+            )}
+
+            {report.solar_events && (
+              <section className={styles.crossReference} aria-labelledby="report-solar-events-heading">
+                <span className={styles.kicker}>Flares and coronal holes</span>
+                <h4 id="report-solar-events-heading">Candidate coronal holes when each flare erupted</h4>
+                <p>
+                  {report.solar_events.flare_count ?? 0} catalogued flare
+                  {(report.solar_events.flare_count ?? 0) === 1 ? "" : "s"} in this period, of which{" "}
+                  {report.solar_events.noticeable_flare_count ?? 0}{" "}
+                  {(report.solar_events.noticeable_flare_count ?? 0) === 1 ? "is" : "are"} noticeable
+                  (M-class, X-class, or C5.0 and stronger). The hole count is the number of candidate
+                  coronal holes on the nearest AIA 193 Å image to the flare peak.
+                </p>
+                {(report.solar_events.flares ?? []).some((flare) => flare.detailed || flare.noticeable) ? (
+                  <div className={styles.solarTableWrap}>
+                    <table className={styles.solarTable}>
+                      <thead>
+                        <tr>
+                          <th>Flare peak</th>
+                          <th>Class</th>
+                          <th>Region</th>
+                          <th>Candidate coronal holes</th>
+                          <th>AIA 193 Å observation</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(report.solar_events.flares ?? [])
+                          .filter((flare) => flare.detailed || flare.noticeable)
+                          .map((flare) => (
+                            <tr key={`${flare.time}-${flare.flare_class}`}>
+                              <td>{flare.time.slice(0, 16).replace("T", " ")} UTC</td>
+                              <td>{flare.flare_class}</td>
+                              <td>{flare.region ?? "Not assigned"}</td>
+                              <td>
+                                {flare.coronal_hole_count == null
+                                  ? flare.detailed
+                                    ? "Unavailable"
+                                    : "Not measured for this flare"
+                                  : `${flare.coronal_hole_count}`}
+                              </td>
+                              <td>
+                                {flare.coronal_hole_time
+                                  ? `${flare.coronal_hole_time.slice(0, 16).replace("T", " ")} UTC`
+                                  : "Unavailable"}
+                                {flare.coronal_hole_gap_minutes != null
+                                  ? ` · ${Math.round(flare.coronal_hole_gap_minutes)} min from peak`
+                                  : ""}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p>No noticeable flare eruption is listed for this period, so there is no flare-time hole count to show.</p>
+                )}
+                {(report.solar_events.hole_samples ?? []).length > 0 && (
+                  <>
+                    <h4>How the candidate coronal-hole count changed</h4>
+                    <div className={styles.solarTableWrap}>
+                      <table className={styles.solarTable}>
+                        <thead>
+                          <tr>
+                            <th>AIA 193 Å time</th>
+                            <th>Candidate coronal holes</th>
+                            <th>Dark-patch share of the disk</th>
+                            <th>Largest patch</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {(report.solar_events.hole_samples ?? []).map((sample) => (
+                            <tr key={sample.time}>
+                              <td>{sample.time.slice(0, 16).replace("T", " ")} UTC</td>
+                              <td>{sample.count == null ? "Unavailable" : sample.count}</td>
+                              <td>{sample.area_percent == null ? "Unavailable" : `${sample.area_percent.toFixed(1)}%`}</td>
+                              <td>{sample.largest_place ?? "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                )}
+              </section>
+            )}
 
             {!!report.references?.length && (
               <footer className={styles.references}>
