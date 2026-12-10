@@ -537,114 +537,6 @@ function EarthSphere({ detail, illustration, orientation }: {
   );
 }
 
-function SolarWindParticles({
-  speed,
-  density,
-  playing,
-  reducedMotion,
-  budget,
-  standoffRe,
-  enterPlasma,
-}: {
-  speed: number | null;
-  density: number | null;
-  playing: boolean;
-  reducedMotion: boolean;
-  budget: number;
-  standoffRe: number | null;
-  /** IMF Bz southward / open: plasma can enter. Northward: deflect only (video 1). */
-  enterPlasma: boolean;
-}) {
-  const count = Math.max(60, Math.min(budget, Math.round(90 + (density ?? 3) * 18)));
-  const nose = EARTH_X - Math.max(1.6, Math.min(4.2, (standoffRe ?? 10) * 0.22));
-  const positions = useMemo(() => {
-    const arr = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      arr[i * 3] = SUN_X + 1.8 + Math.random() * (EARTH_X + 4 - (SUN_X + 1.8));
-      arr[i * 3 + 1] = (Math.random() - 0.5) * 3.4;
-      arr[i * 3 + 2] = (Math.random() - 0.5) * 3.4;
-    }
-    return arr;
-  }, [count]);
-  const mode = useMemo(() => {
-    const flags = new Uint8Array(count);
-    for (let i = 0; i < count; i++) {
-      // ~35% of particles are cusp-entry candidates when Bz is southward.
-      flags[i] = i % 3 === 0 ? 1 : 0;
-    }
-    return flags;
-  }, [count]);
-  const ref = useRef<THREE.Points>(null);
-  const speedFactor = Math.max(0.2, Math.min(2.8, (speed ?? 400) / 400));
-
-  useFrame((_, delta) => {
-    if (!playing || reducedMotion || !ref.current) return;
-    const attr = ref.current.geometry.attributes.position as THREE.BufferAttribute;
-    const step = delta * speedFactor * 2.15;
-    const clear = Math.max(0.55, (standoffRe ?? 10) * 0.09);
-    for (let i = 0; i < attr.count; i++) {
-      let x = attr.getX(i) + step;
-      let y = attr.getY(i);
-      let z = attr.getZ(i);
-      const radial = Math.hypot(y, z);
-      const nearNose = x > nose - 1.2 && x < nose + 3.2;
-      const entryLane = enterPlasma && mode[i] === 1;
-
-      if (nearNose) {
-        if (entryLane) {
-          // Southward Bz: funnel selected plasma into polar cusps, then nightside.
-          const pole = Math.sign(y || (i % 2 === 0 ? 1 : -1));
-          const cuspY = pole * Math.max(clear * 0.72, EARTH_R * 0.78);
-          y += (cuspY - y) * 0.055;
-          z *= 0.94;
-          if (x > nose - 0.15) {
-            // Cross the dayside boundary and wrap into the magnetotail sheet.
-            x += step * 0.35;
-            y += (pole * EARTH_R * 0.55 - y) * 0.04;
-            if (x > EARTH_X - 0.15) {
-              y *= 0.92;
-              z *= 0.92;
-            }
-          }
-        } else if (radial < clear * (enterPlasma ? 0.92 : 1.18)) {
-          // Northward Bz (and bulk southward flow): deflect around the shield like video 1.
-          const push = (clear * (enterPlasma ? 0.95 : 1.2) - radial + 0.1) * (enterPlasma ? 0.07 : 0.11);
-          const ang = Math.atan2(z, y || 0.0001);
-          y += Math.cos(ang) * push;
-          z += Math.sin(ang) * push;
-          if (!enterPlasma && radial < clear * 0.45) {
-            // Keep plasma outside the closed dayside bubble.
-            x = Math.min(x, nose - 0.05);
-          }
-        }
-      }
-      if (x > EARTH_X + 5.5) {
-        x = SUN_X + 1.9 + Math.random() * 0.8;
-        y = (Math.random() - 0.5) * 3.2;
-        z = (Math.random() - 0.5) * 3.2;
-      }
-      attr.setXYZ(i, x, y, z);
-    }
-    attr.needsUpdate = true;
-  });
-
-  return (
-    <points ref={ref}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[positions, 3]} />
-      </bufferGeometry>
-      <pointsMaterial
-        size={0.055}
-        color="#ffc367"
-        transparent
-        opacity={0.85}
-        sizeAttenuation
-        depthWrite={false}
-      />
-    </points>
-  );
-}
-
 /** Scene units per Earth radius for the magnetosphere drawing. */
 const RE = 0.2;
 
@@ -667,62 +559,106 @@ function GlowingLine({
   );
 }
 
-function SolarWindStreams({
+function SolarWindFlow({
+  speed,
+  density,
+  playing,
+  reducedMotion,
+  budget,
   standoffRe,
   enterPlasma,
 }: {
+  speed: number | null;
+  density: number | null;
+  playing: boolean;
+  reducedMotion: boolean;
+  budget: number;
   standoffRe: number | null;
   enterPlasma: boolean;
 }) {
   const streams = useMemo(() => {
     const nose = EARTH_X - THREE.MathUtils.clamp((standoffRe ?? 10) * RE, 1.65, 2.6);
-    // Northward Bz: all lanes deflect around the closed magnetosphere (video 1).
-    // Southward Bz: outer lanes still deflect; inner lanes enter through the polar cusps.
-    const lanes = enterPlasma
-      ? [-1.05, -0.62, -0.28, 0.28, 0.62, 1.05]
-      : [-1, -0.55, -0.19, 0.19, 0.55, 1];
-    return lanes.map((lane, index) => {
-      const side = Math.sign(lane) || 1;
-      const cuspEntry = enterPlasma && Math.abs(lane) < 0.45;
-      const end = cuspEntry
-        ? new THREE.Vector3(
-            EARTH_X + 1.85,
-            side * 0.18,
-            0.05,
-          )
-        : new THREE.Vector3(
-            nose + Math.abs(lane) * 0.9 - 0.3,
-            side * (0.35 + Math.abs(lane) * 1.8),
-            0.08,
-          );
-      const mid2 = cuspEntry
-        ? new THREE.Vector3(nose + 0.15, side * (EARTH_R * 0.95), 0.06)
-        : new THREE.Vector3(nose - 0.65, lane * 1.05, 0.08);
-      const curve = new THREE.CubicBezierCurve3(
-        new THREE.Vector3(SUN_X + SUN_R * 0.85, lane * 0.68, 0.08),
-        new THREE.Vector3(-2.4, lane * 0.72, 0.08),
-        mid2,
-        end,
-      );
-      const tip = curve.getPoint(cuspEntry ? 0.86 : 0.72);
-      const tangent = curve.getTangent(cuspEntry ? 0.86 : 0.72);
-      const wing = new THREE.Vector3(-tangent.y, tangent.x, 0);
-      const base = tip.clone().addScaledVector(tangent, -0.29);
-      return {
-        points: curve.getPoints(32),
-        arrow: [base.clone().addScaledVector(wing, 0.105), tip, base.addScaledVector(wing, -0.105)],
-        entering: cuspEntry,
-        key: `${index}-${enterPlasma ? "in" : "out"}`,
-      };
+    const lanes = [-1, -0.55, -0.19, 0.19, 0.55, 1];
+    return lanes.map((lane) => {
+      const side = Math.sign(lane);
+      const entering = enterPlasma && Math.abs(lane) < 0.45;
+      const point = (x: number, y: number) => new THREE.Vector3(x, y, 0.08);
+      const start = point(SUN_X + SUN_R * 0.85, lane * 0.68);
+      const curve = new THREE.CurvePath<THREE.Vector3>();
+
+      if (entering) {
+        curve.add(new THREE.CubicBezierCurve3(
+          start, point(-2.4, lane * 0.72), point(nose + 0.15, side * EARTH_R * 0.95),
+          point(EARTH_X + 1.85, side * 0.18),
+        ));
+      } else {
+        // Bend before the dayside boundary, then carry the flow past the tail.
+        const flank = side * (3.3 + Math.abs(lane) * 0.65);
+        const bend = point(nose - 0.25, flank);
+        curve.add(new THREE.CubicBezierCurve3(
+          start, point(nose - 4.8, lane * 0.72), point(nose - 1.8, flank), bend,
+        ));
+        curve.add(new THREE.CubicBezierCurve3(
+          bend, point(nose + 1.3, flank), point(EARTH_X + 3.7, flank),
+          point(EARTH_X + 5.5, flank - side * 0.35),
+        ));
+      }
+
+      const arrows = (entering ? [0.82] : [0.33, 0.74]).map((progress) => {
+        const tip = curve.getPoint(progress);
+        const tangent = curve.getTangent(progress);
+        const wing = new THREE.Vector3(-tangent.y, tangent.x, 0);
+        const base = tip.clone().addScaledVector(tangent, -0.29);
+        return [base.clone().addScaledVector(wing, 0.105), tip, base.addScaledVector(wing, -0.105)];
+      });
+      return { lane, entering, curve, points: curve.getSpacedPoints(96), arrows };
     });
   }, [enterPlasma, standoffRe]);
 
-  return streams.map(({ points, arrow, entering, key }) => (
-    <group key={key}>
-      <GlowingLine points={points} color={entering ? "#ff7a45" : "#ff9c2f"} opacity={entering ? 0.78 : 0.62} />
-      <GlowingLine points={arrow} color={entering ? "#ffd9a0" : "#ffd26d"} />
-    </group>
-  ));
+  const count = Math.max(60, Math.min(budget, Math.round(90 + (density ?? 3) * 18)));
+  const particles = useMemo(() => {
+    const progress = Float32Array.from({ length: count }, () => Math.random());
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      streams[i % streams.length].curve.getPoint(progress[i]).toArray(positions, i * 3);
+    }
+    return { progress, positions };
+  }, [count, streams]);
+  const pointsRef = useRef<THREE.Points>(null);
+  const speedFactor = THREE.MathUtils.clamp((speed ?? 400) / 400, 0.2, 2.8);
+
+  useFrame((_, delta) => {
+    if (!playing || reducedMotion || !pointsRef.current) return;
+    const attr = pointsRef.current.geometry.getAttribute("position");
+    const travel = delta * speedFactor * 2.15;
+    for (let i = 0; i < count; i++) {
+      const { curve } = streams[i % streams.length];
+      const progress = (particles.progress[i] + travel / curve.getLength()) % 1;
+      particles.progress[i] = progress;
+      const point = curve.getPoint(progress);
+      attr.setXYZ(i, point.x, point.y, point.z);
+    }
+    attr.needsUpdate = true;
+  });
+
+  return (
+    <>
+      {streams.map(({ lane, entering, points, arrows }) => (
+        <group key={lane}>
+          <GlowingLine points={points} color={entering ? "#ff7a45" : "#ff9c2f"} opacity={entering ? 0.78 : 0.62} />
+          {arrows.map((arrow, index) => (
+            <GlowingLine key={index} points={arrow} color={entering ? "#ffd9a0" : "#ffd26d"} />
+          ))}
+        </group>
+      ))}
+      <points ref={pointsRef} frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[particles.positions, 3]} />
+        </bufferGeometry>
+        <pointsMaterial size={0.055} color="#ffc367" transparent opacity={0.85} sizeAttenuation depthWrite={false} />
+      </points>
+    </>
+  );
 }
 
 function MagnetopauseArc({ standoffRe, alpha, southward }: {
@@ -1034,18 +970,15 @@ function SceneBody(props: SceneProps) {
       </Billboard>
       <EarthSphere detail={detail} illustration={illustration} orientation={orientation} />
       {props.showSolarWind && (
-        <>
-          <SolarWindStreams standoffRe={standoff} enterPlasma={enterPlasma} />
-          <SolarWindParticles
-            speed={speed}
-            density={density}
-            playing={props.playing}
-            reducedMotion={props.reducedMotion}
-            budget={props.particleBudget}
-            standoffRe={standoff}
-            enterPlasma={enterPlasma}
-          />
-        </>
+        <SolarWindFlow
+          speed={speed}
+          density={density}
+          playing={props.playing}
+          reducedMotion={props.reducedMotion}
+          budget={props.particleBudget}
+          standoffRe={standoff}
+          enterPlasma={enterPlasma}
+        />
       )}
       {props.showMagnetosphere && (
         <Magnetosphere

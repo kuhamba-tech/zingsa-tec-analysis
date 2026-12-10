@@ -58,27 +58,27 @@ const NEWS_PATH = "/space-weather/?tab=news";
 const NEWS_URL = `${PUBLIC_SITE_ORIGIN}${NEWS_PATH}`;
 
 const IMPACT_ARTWORK_BY_TITLE = [
-  [/^mobile phones\b/i, "navigation"],
-  [/^surveyors\b/i, "surveying"],
-  [/^farmers\b/i, "agriculture"],
-  [/^mining\b/i, "construction"],
-  [/^electricity\b/i, "electricity"],
-  [/^telecommunications\b/i, "telecom"],
-  [/^aviation\b/i, "flight"],
+  [/^mobile phones\b/i, "mobile"],
+  [/^surveyors\b/i, "satellite"],
+  [/^farmers\b/i, "farm"],
+  [/^mining\b/i, "mobile"],
+  [/^electricity\b/i, "grid"],
+  [/^telecommunications\b/i, "radio"],
+  [/^aviation\b/i, "radio"],
 ] as const satisfies readonly (readonly [RegExp, ScienceArtworkKind])[];
 
 const IMPACT_ARTWORK_BY_ICON = {
-  survey: "surveying",
-  agriculture: "agriculture",
-  power: "electricity",
-  aviation: "flight",
-  mobile: "navigation",
-  construction: "construction",
-  telecom: "telecom",
-  navigation: "navigation",
-  surveying: "surveying",
-  electricity: "electricity",
-  flight: "flight",
+  survey: "satellite",
+  agriculture: "farm",
+  power: "grid",
+  aviation: "radio",
+  mobile: "mobile",
+  construction: "mobile",
+  telecom: "radio",
+  navigation: "mobile",
+  surveying: "satellite",
+  electricity: "grid",
+  flight: "radio",
 } as const satisfies Record<string, ScienceArtworkKind>;
 
 const SERIES_META: Record<string, { label: string; unit: string; color: string; low?: boolean; eduKey?: SolarWindEduKey }> = {
