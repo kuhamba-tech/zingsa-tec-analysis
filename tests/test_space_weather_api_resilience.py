@@ -1,3 +1,4 @@
+import time
 import unittest
 import threading
 from unittest.mock import Mock, patch
@@ -5,6 +6,8 @@ from unittest.mock import Mock, patch
 from zgiis.api.cors_client import _api_bases
 from zgiis.space_weather.fetch_indices import (
     _CACHE,
+    _CACHE_LOCK,
+    _CACHE_REFRESHING,
     _cached,
     _fetch_noaa_solar_wind_history,
     _latest_solar_wind_from_history,
@@ -14,7 +17,18 @@ from zgiis.space_weather.fetch_indices import (
 
 
 class SpaceWeatherApiResilienceTests(unittest.TestCase):
+    def _wait_refresh(self, key="space_weather_fast", timeout=1.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with _CACHE_LOCK:
+                idle = key not in _CACHE_REFRESHING
+            if idle:
+                return
+            time.sleep(0.01)
+        self.fail(f"{key} refresh did not finish")
+
     def tearDown(self):
+        self._wait_refresh()
         _CACHE.clear()
 
     def test_duplicate_cors_api_bases_are_removed(self):
@@ -71,6 +85,7 @@ class SpaceWeatherApiResilienceTests(unittest.TestCase):
 
         self.assertEqual(result, persisted)
         self.assertTrue(refreshed.wait(timeout=1.0))
+        self._wait_refresh()
 
     def test_cache_can_be_cleared_for_immediate_refresh(self):
         _CACHE["space_weather"] = {"ts": 100.0, "data": {"mode": "live"}}
@@ -95,6 +110,7 @@ class SpaceWeatherApiResilienceTests(unittest.TestCase):
 
         self.assertEqual(result["kp"], 2.0)
         self.assertTrue(refreshed.wait(timeout=1.0))
+        self._wait_refresh()
 
     def test_failed_background_refresh_keeps_last_good_data(self):
         _CACHE["space_weather_fast"] = {
@@ -112,6 +128,7 @@ class SpaceWeatherApiResilienceTests(unittest.TestCase):
 
         self.assertEqual(result["kp"], 2.0)
         self.assertTrue(refreshed.wait(timeout=1.0))
+        self._wait_refresh()
         self.assertEqual(_CACHE["space_weather_fast"]["data"]["kp"], 2.0)
 
     def test_noaa_rtsw_solar_wind_feed_is_parsed(self):
