@@ -36,7 +36,10 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r backend/requirements.txt -r requirements.txt pytest httpx plotly
       - name: Run pytest
-        run: python -m pytest tests -q --tb=line
+        run: |
+          psql "$SUPABASE_DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS zgiis_test'
+          PGOPTIONS='-c search_path=zgiis_test' psql "$SUPABASE_DATABASE_URL" -v ON_ERROR_STOP=1 -f zgiis/db/schema.sql
+          python -m pytest tests -q --tb=line
         env:
           PYTHONPATH: .
           SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
