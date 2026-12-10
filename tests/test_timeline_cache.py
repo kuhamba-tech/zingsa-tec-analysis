@@ -24,7 +24,13 @@ class TimelineCacheTests(unittest.TestCase):
             TimelinePoint(t="2026-07-06T12:00:00", v=2.0),
             TimelinePoint(t="2026-07-06T12:01:00", v=3.0),
         ]
-        with patch.object(tc, "_db_path", return_value=db):
+        with (
+            patch.object(tc, "_db_path", return_value=db),
+            patch(
+                "zgiis.space_weather.graph_archive.remember_timeline",
+                side_effect=RuntimeError("archive unavailable"),
+            ),
+        ):
             merged = tc.merge_timeline("kp", live)
 
         self.assertEqual(merged, live)

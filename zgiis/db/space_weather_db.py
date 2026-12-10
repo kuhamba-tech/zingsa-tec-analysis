@@ -394,6 +394,101 @@ class SpaceWeatherDB:
 
         return _finalize_log_frame(df, resample)
 
+    def correlation_matrix(
+        self,
+        hours: float = 168.0,
+        *,
+        resample: str = "1h",
+        min_samples: int = 8,
+    ) -> dict[str, Any]:
+        df = self.query_dataframe(hours=hours, resample=resample)
+        cols = [c for c in _NUMERIC_COLUMNS if c in df.columns]
+        if df.empty or len(df) < min_samples:
+            return {
+                "hours": hours,
+                "resample": resample,
+                "sample_count": int(len(df)),
+                "matrix": {},
+                "pairs": [],
+            }
+
+        numeric = df[cols].apply(pd.to_numeric, errors="coerce")
+        corr = numeric.corr(min_periods=min_samples)
+        matrix = {
+            row: {col: (None if pd.isna(val) else round(float(val), 4)) for col, val in corr.loc[row].items()}
+            for row in corr.index
+        }
+
+        pairs: list[dict[str, Any]] = []
+        seen: set[tuple[str, str]] = set()
+        for a in corr.columns:
+            for b in corr.columns:
+                if a >= b:
+                    continue
+                key = (a, b)
+                if key in seen:
+                    continue
+                seen.add(key)
+                val = corr.loc[a, b]
+                if pd.isna(val):
+                    continue
+                pairs.append({"a": a, "b": b, "r": round(float(val), 4)})
+        pairs.sort(key=lambda p: abs(p["r"]), reverse=True)
+
+        return {
+            "hours": hours,
+            "resample": resample,
+            "sample_count": int(len(df)),
+            "from": df["time"].iloc[0].isoformat() if "time" in df.columns else None,
+            "to": df["time"].iloc[-1].isoformat() if "time" in df.columns else None,
+            "matrix": matrix,
+            "pairs": pairs,
+        }
+
+    def record_count(self) -> int:
+        def read() -> int:
+            with self._conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) FROM space_weather_log")
+                return int(cur.fetchone()[0])
+
+        return int(self._retry(read))
+
+    def latest_snapshot(self) -> dict[str, Any] | None:
+        sql = "SELECT * FROM space_weather_log ORDER BY time DESC LIMIT 1"
+        if self._is_pg:
+            df = pd.read_sql(sql, self._conn)
+        else:
+            df = pd.read_sql_query(sql, self._conn)
+        if df.empty:
+            return None
+        return df.iloc[0].to_dict()
+
+    def latest_snapshot_with_vtec(self) -> dict[str, Any] | None:
+        """Most recent row that actually carries mean_vtec (skip empty dashboard polls)."""
+        sql = """
+        SELECT * FROM space_weather_log
+        WHERE mean_vtec IS NOT NULL AND mean_vtec > 1
+        ORDER BY time DESC LIMIT 1
+        """
+        if self._is_pg:
+            df = pd.read_sql(sql, self._conn)
+        else:
+            df = pd.read_sql_query(sql, self._conn)
+        if df.empty:
+            return None
+        return df.iloc[0].to_dict()
+
+    def close(self) -> None:
+        conn = self._conn
+        self._conn = None
+        release(conn)
+
+    def __del__(self) -> None:
+        try:
+            self.close()
+        except Exception:
+            pass
+
 
 def _finalize_log_frame(df: pd.DataFrame, resample: str | None) -> pd.DataFrame:
     """Sort the archive and, when asked, average it onto the report grid."""
@@ -482,95 +577,3 @@ def read_log_dataframe(
         type(last_error).__name__ if last_error else "unavailable",
     )
     return pd.DataFrame()
-
-    def correlation_matrix(
-        self,
-        hours: float = 168.0,
-        *,
-        resample: str = "1h",
-        min_samples: int = 8,
-    ) -> dict[str, Any]:
-        df = self.query_dataframe(hours=hours, resample=resample)
-        cols = [c for c in _NUMERIC_COLUMNS if c in df.columns]
-        if df.empty or len(df) < min_samples:
-            return {
-                "hours": hours,
-                "resample": resample,
-                "sample_count": int(len(df)),
-                "matrix": {},
-                "pairs": [],
-            }
-
-        numeric = df[cols].apply(pd.to_numeric, errors="coerce")
-        corr = numeric.corr(min_periods=min_samples)
-        matrix = {
-            row: {col: (None if pd.isna(val) else round(float(val), 4)) for col, val in corr.loc[row].items()}
-            for row in corr.index
-        }
-
-        pairs: list[dict[str, Any]] = []
-        seen: set[tuple[str, str]] = set()
-        for a in corr.columns:
-            for b in corr.columns:
-                if a >= b:
-                    continue
-                key = (a, b)
-                if key in seen:
-                    continue
-                seen.add(key)
-                val = corr.loc[a, b]
-                if pd.isna(val):
-                    continue
-                pairs.append({"a": a, "b": b, "r": round(float(val), 4)})
-        pairs.sort(key=lambda p: abs(p["r"]), reverse=True)
-
-        return {
-            "hours": hours,
-            "resample": resample,
-            "sample_count": int(len(df)),
-            "from": df["time"].iloc[0].isoformat() if "time" in df.columns else None,
-            "to": df["time"].iloc[-1].isoformat() if "time" in df.columns else None,
-            "matrix": matrix,
-            "pairs": pairs,
-        }
-
-    def record_count(self) -> int:
-        cur = self._conn.cursor()
-        cur.execute("SELECT COUNT(*) FROM space_weather_log")
-        return int(cur.fetchone()[0])
-
-    def latest_snapshot(self) -> dict[str, Any] | None:
-        sql = "SELECT * FROM space_weather_log ORDER BY time DESC LIMIT 1"
-        if self._is_pg:
-            df = pd.read_sql(sql, self._conn)
-        else:
-            df = pd.read_sql_query(sql, self._conn)
-        if df.empty:
-            return None
-        return df.iloc[0].to_dict()
-
-    def latest_snapshot_with_vtec(self) -> dict[str, Any] | None:
-        """Most recent row that actually carries mean_vtec (skip empty dashboard polls)."""
-        sql = """
-        SELECT * FROM space_weather_log
-        WHERE mean_vtec IS NOT NULL AND mean_vtec > 1
-        ORDER BY time DESC LIMIT 1
-        """
-        if self._is_pg:
-            df = pd.read_sql(sql, self._conn)
-        else:
-            df = pd.read_sql_query(sql, self._conn)
-        if df.empty:
-            return None
-        return df.iloc[0].to_dict()
-
-    def close(self) -> None:
-        conn = self._conn
-        self._conn = None
-        release(conn)
-
-    def __del__(self) -> None:
-        try:
-            self.close()
-        except Exception:
-            pass

@@ -682,9 +682,10 @@ def _stations_impl(*, refresh_ntrip: bool = False) -> list:
     # collector snapshots are the only honest online/offline signal. Merge them on
     # normal page loads too — otherwise every card paints unknown / 0/25.
     # Archive reads can stall on a busy pooler; keep them off the path
-    # when Spider is already authoritative.
+    # when Spider is already authoritative. Serverless has no in-process NTRIP,
+    # so normal page loads there still need the collector archive.
     if (
-        refresh_ntrip
+        (refresh_ntrip or _is_serverless_runtime())
         and not pipeline_configured
         and not spider_ready
         and not _stations_have_live_status(stations)
