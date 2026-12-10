@@ -5,7 +5,7 @@
 }
 
 .embeddedRoot {
-  width: fit-content;
+  width: 100%;
   max-width: 100%;
 }
 
@@ -34,8 +34,11 @@
 
 .embeddedRoot .pill {
   min-height: 42px;
+  width: 100%;
   max-width: 100%;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
+  justify-content: center;
+  backdrop-filter: blur(8px);
 }
 
 .pill:hover,
@@ -92,6 +95,43 @@
 .sidebarRoot :is(.pillLogo, .pillBadge) {
   width: 1.6rem;
   height: 1.6rem;
+}
+
+.embeddedRoot :is(.pillLogo, .pillBadge) {
+  width: 1.85rem;
+  height: 1.85rem;
+}
+
+@media (max-width: 768px) {
+  .embeddedRoot .pill {
+    min-height: 40px;
+    gap: 0.32rem;
+    padding: 0.18rem 0.28rem;
+    font-size: 0.72rem;
+    max-width: 100%;
+  }
+
+  .embeddedRoot :is(.pillLogo, .pillBadge) {
+    width: 1.55rem;
+    height: 1.55rem;
+  }
+
+  .embeddedRoot .pillLabel {
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 390px) {
+  .embeddedRoot .pillLabel {
+    display: none;
+  }
+
+  .embeddedRoot .pill {
+    width: fit-content;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0.18rem;
+  }
 }
 
 @media (min-width: 769px) {
