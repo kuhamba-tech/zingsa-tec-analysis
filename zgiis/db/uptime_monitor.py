@@ -67,7 +67,10 @@ class UptimeMonitorDB:
                 "CREATE TABLE IF NOT EXISTS uptime_incidents (id TEXT PRIMARY KEY, station_code TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT)",
                 "CREATE UNIQUE INDEX IF NOT EXISTS uptime_one_open_incident ON uptime_incidents(station_code) WHERE ended_at IS NULL",
                 "CREATE TABLE IF NOT EXISTS uptime_monitor_events (id TEXT PRIMARY KEY, incident_id TEXT NOT NULL, station_code TEXT NOT NULL, event_type TEXT NOT NULL, time TEXT NOT NULL, UNIQUE(incident_id, event_type))",
-                "CREATE TABLE IF NOT EXISTS uptime_monitor_health (id INTEGER PRIMARY KEY, owner TEXT, lease_until REAL NOT NULL, checked_at TEXT, successful_at TEXT, error TEXT)",
+                "CREATE TABLE IF NOT EXISTS uptime_monitor_health (id INTEGER PRIMARY KEY, owner TEXT, lease_until DOUBLE PRECISION NOT NULL, checked_at TEXT, successful_at TEXT, error TEXT)",
+                # REAL cannot store current Unix timestamps exactly (ulp is 128s),
+                # so a 90s lease can look expired and let a second worker write.
+                "ALTER TABLE uptime_monitor_health ALTER COLUMN lease_until TYPE DOUBLE PRECISION",
             ):
                 self.execute(ddl)
         # The lease row is data, not DDL. Truncation and a fresh database both
