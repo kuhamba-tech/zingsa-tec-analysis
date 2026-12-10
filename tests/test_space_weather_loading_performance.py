@@ -3,7 +3,7 @@ import asyncio
 import threading
 import time
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import httpx
 import pandas as pd
@@ -71,18 +71,17 @@ class DashboardDatabaseTests(unittest.TestCase):
                     routes._mean_vtec_future.result(timeout=2)
 
     def test_timelines_read_archive_once_and_keep_each_series(self):
-        db = Mock()
-        db.query_dataframe.return_value = pd.DataFrame([{
+        frame = pd.DataFrame([{
             "time": "2026-09-20T10:00:00Z", "gnss_risk_score": 1,
             "stations_online": 11, "mean_vtec": 18.5,
         }])
         with (
-            patch("backend.space_weather_logger.get_db", return_value=db),
+            patch("backend.timeline_builder._archive_frame", return_value=frame) as read_archive,
             patch("backend.timeline_builder.merge_timeline", side_effect=lambda _key, points: points),
             patch("zgiis.gic.timeline.load_gic_timeline", return_value=(None, [])),
         ):
             result = build_timelines({})
-        db.query_dataframe.assert_called_once_with(hours=168.0, resample="1h")
+        read_archive.assert_called_once_with()
         self.assertEqual(result.gnss_risk[0].v, 1)
         self.assertEqual(result.stations_online[0].v, 11)
         self.assertEqual(result.mean_vtec[0].v, 18.5)
