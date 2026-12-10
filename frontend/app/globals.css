@@ -2032,6 +2032,10 @@ select option {
 .home-storm-alert-foot a {
   color: var(--accent-blue);
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0.15rem 0;
 }
 .home-storm-alert-foot a:hover {
   text-decoration: underline;
@@ -8226,6 +8230,12 @@ a.home-map-layer-btn {
     overflow: hidden;
   }
 
+  body.mobile-nav-open .site-translator,
+  body.mobile-nav-open [class*="AskSpaceWeatherAI_root"] {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
   .app-topbar {
     padding-left: max(1rem, env(safe-area-inset-left));
     padding-right: max(1rem, env(safe-area-inset-right));
@@ -10291,5 +10301,259 @@ a.home-map-layer-btn {
 
   .operations-summary-item:last-child {
     grid-column: auto;
+  }
+}
+
+/* Mobile and desktop layout refinements for touch, maps, and wide screens. */
+.processing-pipeline-row {
+  display: flex;
+  gap: 0.6rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.processing-map-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+button,
+.btn,
+.tab,
+a.home-map-layer-btn {
+  touch-action: manipulation;
+}
+
+@media (min-width: 1101px) {
+  .app-main {
+    width: 100%;
+  }
+
+  .dashboard-metric-grid.home-metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .tec-map-header {
+    align-items: center;
+  }
+
+  .line-chart-canvas,
+  .sw-chart-shell {
+    width: 100%;
+  }
+}
+
+@media (min-width: 1440px) {
+  .app-main {
+    max-width: 1520px;
+  }
+
+  .card {
+    padding: 1.15rem 1.35rem;
+  }
+}
+
+@media (max-width: 768px) {
+  html {
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .app-main {
+    padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .tabs {
+    scroll-padding-inline: 0.5rem;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .processing-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+    gap: 0.35rem;
+    border-bottom: 0;
+  }
+
+  .processing-tabs .tab {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.45rem 0.55rem;
+  }
+
+  .processing-tabs .tab.active {
+    border-color: var(--accent);
+  }
+
+  .processing-pipeline-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  .processing-pipeline-row .processing-pipeline-card {
+    min-width: 0 !important;
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .processing-map-legend {
+    position: static !important;
+    width: 100%;
+    margin-top: 0.5rem;
+  }
+
+  .tec-map-frame {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    overflow: visible;
+  }
+
+  .tec-map-legend {
+    position: static;
+    left: auto;
+    bottom: auto;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    padding: 0.7rem 0.8rem;
+  }
+
+  .tec-map-legend-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    line-height: 1.4;
+  }
+
+  .tec-map-layer-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .tec-map-layer-buttons button,
+  .tec-map-layer-control button {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .tec-map-layer-control {
+    width: 100%;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cors-map-shell {
+    height: min(420px, 58vh) !important;
+    min-height: 300px;
+  }
+
+  .file-picker-button {
+    min-height: 44px;
+    padding: 0.55rem 0.9rem;
+  }
+
+  .processing-advanced-toggle,
+  .processing-action-row button,
+  .processing-action-row .btn {
+    min-height: 44px;
+  }
+
+  label:has(> input[type="radio"]),
+  label:has(> input[type="checkbox"]) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding-right: 0.35rem;
+  }
+
+  .analysis-explain-panel > button,
+  button[aria-label*="What does this graph mean"],
+  button[title="What does this graph mean?"] {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding-block: 0.35rem;
+  }
+
+  .live-tec-method-compare-link,
+  .home-step-alt {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .site-translator {
+    right: max(0.55rem, env(safe-area-inset-right));
+    bottom: max(0.55rem, env(safe-area-inset-bottom));
+  }
+
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="search"],
+  input[type="number"],
+  input[type="text"],
+  select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+
+  input[type="range"] {
+    min-height: 44px;
+  }
+
+  .app-main .tabs:not(.sw-space-tabs) {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 0.25rem;
+  }
+
+  .table-scroll,
+  .dark-table,
+  .uptime-events-table,
+  .on2-table,
+  .live-tec-method-compare-table {
+    max-width: 100%;
+  }
+
+  .table-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 560px) {
+  .processing-pipeline-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-header-aside {
+    width: 100%;
+  }
+
+  .page-title {
+    font-size: clamp(1.35rem, 6.4vw, 1.85rem);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 900px) and (max-height: 520px) {
+  .cors-map-shell {
+    height: min(260px, 72vh) !important;
+    min-height: 200px;
+  }
+
+  .app-main {
+    padding-bottom: calc(4.25rem + env(safe-area-inset-bottom, 0px));
   }
 }

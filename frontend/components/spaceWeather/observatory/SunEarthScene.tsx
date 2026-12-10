@@ -592,19 +592,30 @@ function SolarWindFlow({
           point(EARTH_X + 1.85, side * 0.18),
         ));
       } else {
-        // Bend before the dayside boundary, then carry the flow past the tail.
-        const flank = side * (3.3 + Math.abs(lane) * 0.65);
-        const bend = point(nose - 0.25, flank);
+        // Northward Bz: plasma keeps flowing past Earth, but stays outside the
+        // closed shield and is deflected around the dayside, flanks and tail.
+        // The magnetopause arc reaches about 3.8 scene units above and below
+        // Earth, so the diverted stream has to clear that boundary.
+        const flank = side * (4.35 + Math.abs(lane) * 0.28);
+        const approach = point(nose - 1.55, lane * 0.48);
         curve.add(new THREE.CubicBezierCurve3(
-          start, point(nose - 4.8, lane * 0.72), point(nose - 1.8, flank), bend,
+          start, point(-2.3, lane * 0.64), point(nose - 3.0, lane * 0.54), approach,
         ));
         curve.add(new THREE.CubicBezierCurve3(
-          bend, point(nose + 1.3, flank), point(EARTH_X + 3.7, flank),
-          point(EARTH_X + 5.5, flank - side * 0.35),
+          approach,
+          point(nose - 1.05, side * (1.15 + Math.abs(lane) * 0.4)),
+          point(nose - 0.7, flank * 0.86),
+          point(nose - 0.15, flank),
+        ));
+        curve.add(new THREE.CubicBezierCurve3(
+          point(nose - 0.15, flank),
+          point(EARTH_X - 0.2, flank * 1.04),
+          point(EARTH_X + 2.8, flank * 1.02),
+          point(EARTH_X + 5.8, flank * 0.94),
         ));
       }
 
-      const arrows = (entering ? [0.82] : [0.33, 0.74]).map((progress) => {
+      const arrows = (entering ? [0.82] : [0.28, 0.62, 0.86]).map((progress) => {
         const tip = curve.getPoint(progress);
         const tangent = curve.getTangent(progress);
         const wing = new THREE.Vector3(-tangent.y, tangent.x, 0);

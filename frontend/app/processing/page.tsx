@@ -1053,7 +1053,7 @@ export default function ProcessingPage() {
 
       {/* File selection */}
       <div className="card" style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
-        <div className="tabs" style={{ marginBottom: "0.2rem" }}>
+        <div className="tabs processing-tabs" style={{ marginBottom: "0.2rem" }}>
           <button className={`tab${tab === "cmn" ? " active" : ""}`} onClick={() => setTab("cmn")}>CMN File</button>
           <button className={`tab${tab === "rinex" ? " active" : ""}`} onClick={() => setTab("rinex")}>RINEX Files</button>
           <button className={`tab${tab === "download" ? " active" : ""}`} onClick={() => setTab("download")}>RINEX Data</button>
@@ -1410,9 +1410,9 @@ export default function ProcessingPage() {
         </div>
 
         {/* Map with station status legend overlay */}
-        <div style={{ position: "relative" }}>
+        <div className="processing-map-wrap" style={{ position: "relative" }}>
           <CorsMap stations={mapStations} height={420} layer={mapLayer} />
-          <div style={{
+          <div className="processing-map-legend" style={{
             position: "absolute", bottom: "12px", left: "12px",
             display: "inline-flex", flexDirection: "column", gap: "0.3rem",
             background: "rgba(0,0,0,0.82)", border: "1px solid var(--border)",
@@ -1444,7 +1444,7 @@ export default function ProcessingPage() {
             ? "Processing — the glowing card is the stage the backend is running right now."
             : "Click a stage card for an explanation of that pipeline step."}
         </div>
-        <div style={{ display: "flex", gap: "0.6rem", overflowX: "auto" }}>
+        <div className="processing-pipeline-row">
           {(() => {
             const activeIndex = pipelineActiveStage
               ? PIPELINE_STAGES.findIndex((s) => s.label === pipelineActiveStage)

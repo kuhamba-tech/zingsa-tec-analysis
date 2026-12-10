@@ -269,6 +269,11 @@
 }
 
 @media (max-width: 768px) {
+  .sectorTab {
+    min-height: 44px;
+    padding: 0.55rem 0.85rem;
+  }
+
   .card,
   .levelCard {
     padding: 0.9rem 0.85rem;

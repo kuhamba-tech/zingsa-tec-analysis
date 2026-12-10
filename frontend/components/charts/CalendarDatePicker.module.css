@@ -14,4 +14,12 @@
 .footer button { background: #8056ff; border: 0; color: #fff; padding: 8px 18px; border-radius: 5px; cursor: pointer; }
 .footer button:disabled { opacity: .4; cursor: default; }
 .root button:focus-visible { outline: 2px solid #8056ff; outline-offset: 2px; }
-@media (max-width: 600px) { .calendar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); } }
+@media (max-width: 768px) {
+  .trigger { min-height: 44px; font-size: 16px; padding: 0.55rem 0.7rem; }
+  .header button { width: 44px; height: 44px; }
+  .grid button { width: 36px; height: 36px; }
+  .footer button { min-height: 44px; }
+}
+@media (max-width: 600px) {
+  .calendar { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(320px, calc(100vw - 1.5rem)); max-width: calc(100vw - 1.5rem); }
+}

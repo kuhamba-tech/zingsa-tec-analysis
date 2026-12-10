@@ -6,6 +6,12 @@
   pointer-events: none;
 }
 
+@media (min-width: 769px) {
+  .root {
+    left: calc(var(--sidebar-w, 220px) + 1.1rem);
+  }
+}
+
 .pill {
   pointer-events: auto;
   display: inline-flex;
