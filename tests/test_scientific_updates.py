@@ -81,7 +81,7 @@ def test_failed_refresh_never_presents_retained_forecast_as_current(monkeypatch)
     import requests
     from zgiis.space_weather import scientific_updates as module
     monkeypatch.setattr(module,"_cached",parse_discussion(TEXT,now=NOW))
-    monkeypatch.setattr(module,"_checked",0)
+    monkeypatch.setattr(module, "_checked", float("-inf"))
     def fail(*args,**kwargs): raise requests.Timeout("test timeout")
     monkeypatch.setattr(requests,"get",fail)
     result=module.get_scientific_updates()
@@ -93,7 +93,7 @@ def test_unavailable_discussion_does_not_invent_a_forecast(monkeypatch):
     import requests
     from zgiis.space_weather import scientific_updates as module
     monkeypatch.setattr(module,"_cached",None)
-    monkeypatch.setattr(module,"_checked",0)
+    monkeypatch.setattr(module, "_checked", float("-inf"))
     def fail(*args,**kwargs): raise requests.Timeout("test timeout")
     monkeypatch.setattr(requests,"get",fail)
     result=module.get_scientific_updates()

@@ -39,6 +39,7 @@ jobs:
         run: python -m pytest tests -q --tb=line
         env:
           PYTHONPATH: .
+          ZGIIS_RUN_DB_SCHEMA_INIT: "1"
           SUPABASE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres
 
   frontend:
