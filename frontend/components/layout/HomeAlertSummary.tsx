@@ -64,7 +64,7 @@ export default function HomeAlertSummary() {
       <Link
         href="/storm-watch/"
         className={`banner ${unavailable ? "banner-warn" : tone(severity)} home-storm-alert`}
-        style={{ textDecoration: "none", display: "block" }}
+        style={{ textDecoration: "none", display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "0.45rem 0.65rem" }}
       >
         <span className="home-storm-alert-label">Alerts</span>
         <span className="home-storm-alert-msg" role="status">{label}</span>

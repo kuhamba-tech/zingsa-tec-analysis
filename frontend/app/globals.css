@@ -125,6 +125,11 @@ video {
   font-size: 1.1rem;
   line-height: 1;
   flex-shrink: 0;
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .app-mobile-close { display: none; }
 
@@ -3971,11 +3976,12 @@ a.home-map-layer-btn {
   margin-top: 0.08rem;
   font-size: 0.48rem;
   font-weight: 600;
-  line-height: 1.1;
+  line-height: 1.2;
   color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: break-word;
 }
 /* G / TEC legends already use the meaning as the primary label */
 .sw-metric-g-scale .sw-metric-flare-scale-desc {
@@ -10542,6 +10548,38 @@ a.home-map-layer-btn {
     font-size: clamp(1.35rem, 6.4vw, 1.85rem);
     line-height: 1.2;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 768px) {
+  .metric-label,
+  .metric-value {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: unset;
+    overflow-wrap: anywhere;
+  }
+
+  .home-storm-alert {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .home-storm-alert-msg {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .sw-metric-flare-scale-desc {
+    font-size: 0.62rem;
+    line-height: 1.25;
+  }
+
+  .app-main img,
+  .app-main canvas,
+  .app-main svg,
+  .app-main video {
+    max-width: 100%;
   }
 }
 

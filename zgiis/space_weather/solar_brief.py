@@ -629,9 +629,18 @@ def _load() -> dict[str, Any]:
             }
         )
     if srs:
-        from zgiis.space_weather.solar_disk import parse_solar_region_summary
+        from zgiis.space_weather.solar_disk import (
+            annotation_time,
+            fetch_region_observations,
+            parse_solar_region_summary,
+            update_region_positions,
+        )
 
-        disk = parse_solar_region_summary(srs)
+        disk = update_region_positions(
+            parse_solar_region_summary(srs),
+            fetch_region_observations(),
+            annotation_time(),
+        )
         payload["earth_facing_region_count"] = disk["active_region_count"]
         payload["sunspot_number"] = disk["sunspot_number"]
         payload["visible_spot_count"] = disk["visible_spot_count"]

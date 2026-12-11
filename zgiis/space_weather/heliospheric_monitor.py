@@ -211,6 +211,7 @@ def parse_imf_series(rows: list[Any], *, max_points: int | None = 288) -> dict[s
 
 def parse_solar_wind_speed_series(rows: list[Any], *, max_points: int | None = 288) -> dict[str, Any]:
     points: list[dict[str, Any]] = []
+    fallback_rows: list[dict[str, Any]] = []
     pressure_observations: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -248,21 +249,41 @@ def parse_solar_wind_speed_series(rows: list[Any], *, max_points: int | None = 2
                     "pressure": pressure,
                 }
             )
-        if not active:
+        point = {
+            "t": stamp.isoformat().replace("+00:00", "Z"),
+            "label": _label_hour(stamp),
+            "speed": speed,
+            "density": density,
+            "temperature": temperature,
+            "pressure": pressure,
+            "epoch_ms": int(stamp.timestamp() * 1000),
+            "_stamp": stamp,
+            "_source": source,
+            "_minute": minute,
+        }
+        if active:
+            points.append(point)
+        else:
+            fallback_rows.append(point)
+    active_minutes = {
+        point["_minute"]
+        for point in points
+        if point["speed"] is not None or point["density"] is not None or point["temperature"] is not None
+    }
+    fallback_by_minute: dict[datetime.datetime, list[dict[str, Any]]] = defaultdict(list)
+    for point in fallback_rows:
+        if point["_minute"] in active_minutes:
             continue
-        points.append(
-            {
-                "t": stamp.isoformat().replace("+00:00", "Z"),
-                "label": _label_hour(stamp),
-                "speed": speed,
-                "density": density,
-                "temperature": temperature,
-                "pressure": pressure,
-                "epoch_ms": int(stamp.timestamp() * 1000),
-                "_stamp": stamp,
-                "_source": source,
-            }
+        if point["speed"] is None and point["density"] is None and point["temperature"] is None:
+            continue
+        fallback_by_minute[point["_minute"]].append(point)
+    source_rank = {"ACE": 0, "IMAP": 1}
+    for candidates in fallback_by_minute.values():
+        chosen = min(
+            candidates,
+            key=lambda item: (source_rank.get(item["_source"], 2), item["epoch_ms"]),
         )
+        points.append(chosen)
     active_by_time = {
         (sample["minute"], sample["source"]): sample["pressure"]
         for sample in pressure_observations
@@ -308,6 +329,7 @@ def parse_solar_wind_speed_series(rows: list[Any], *, max_points: int | None = 2
                     point["pressure"] = None
         del point["_stamp"]
         del point["_source"]
+        point.pop("_minute", None)
     points.sort(key=lambda point: point["epoch_ms"])
     if max_points:
         points = downsample(points, max_points=max_points)

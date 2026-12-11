@@ -19,6 +19,17 @@ from functools import lru_cache
 from typing import Any
 
 SRS_URL = "https://services.swpc.noaa.gov/text/srs.txt"
+REGIONS_URL = "https://services.swpc.noaa.gov/json/solar_regions.json"
+# Synodic rotation used to carry a start-of-day region forward to the image time.
+SOLAR_ROTATION_DEG_PER_DAY = 13.2
+_MONTHS = {
+    name: index
+    for index, name in enumerate(
+        ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+        1,
+    )
+}
+_ISSUED_DAY = re.compile(r"(\d{4})\s+([A-Za-z]{3})\s+(\d{1,2})")
 BROWSE_ROOT = "https://sdo.gsfc.nasa.gov/assets/img/browse"
 # Fallback only. The stable "latest" name lags the browse frames and browsers cache it.
 DISK_IMAGE_URL = "https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_HMIIF.jpg"
@@ -55,6 +66,7 @@ _ISSUED = re.compile(r":Issued:\s*(.+)", re.IGNORECASE)
 _LOCK = threading.Lock()
 _CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
 _REGION_CACHE: dict[str, Any] = {"ts": 0.0, "payload": None}
+_OBS_CACHE: dict[str, Any] = {"ts": 0.0, "rows": None}
 _AIA_ARCHIVE_FRAME = re.compile(r"(\d{8})_(\d{6})_(512_0131|1024_0193)\.jpg")
 _NOAA_DAILY = "https://www.ngdc.noaa.gov/stp/space-weather/swpc-products/daily_reports"
 _NOAA_GOES_FLARES = "https://services.swpc.noaa.gov/json/goes/primary/xray-flares-7-day.json"
@@ -314,6 +326,187 @@ def parse_solar_region_summary(text: str) -> dict[str, Any]:
     }
 
 
+def summary_valid_at(issued: str | None, when: datetime) -> datetime:
+    """SRS locations are valid at 00:00 UTC on the issue date."""
+    match = _ISSUED_DAY.search(issued or "")
+    if match:
+        month = _MONTHS.get(match.group(2)[:3].title())
+        if month:
+            return datetime(int(match.group(1)), month, int(match.group(3)), tzinfo=timezone.utc)
+    current = when.astimezone(timezone.utc)
+    return current.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def fetch_region_observations() -> list[dict[str, Any]]:
+    """Later NOAA region positions for the current observing day."""
+    now = time.monotonic()
+    with _LOCK:
+        cached = _OBS_CACHE["rows"]
+        if cached is not None and now - float(_OBS_CACHE["ts"]) < _CACHE_S:
+            return list(cached)
+    rows: list[dict[str, Any]] = []
+    try:
+        import requests
+
+        response = requests.get(REGIONS_URL, timeout=(4.0, 12.0))
+        response.raise_for_status()
+        payload = response.json()
+        if isinstance(payload, list):
+            rows = [row for row in payload if isinstance(row, dict)]
+    except Exception:
+        rows = []
+    with _LOCK:
+        _OBS_CACHE["ts"] = time.monotonic()
+        _OBS_CACHE["rows"] = rows
+    return list(rows)
+
+
+def _observation_position(row: dict[str, Any]) -> tuple[float, float] | None:
+    location = str(row.get("location") or "")
+    if "*" in location:
+        return None
+    try:
+        lat = float(row["latitude"])
+        lon = float(row["longitude"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not math.isfinite(lat) or not math.isfinite(lon):
+        return None
+    # The JSON longitude is negative west of the central meridian.
+    return lat, -lon
+
+
+def _location_text(lat: float, cmd: float) -> str:
+    ns = "S" if lat < 0 else "N"
+    ew = "W" if cmd >= 0 else "E"
+    return f"{ns}{abs(lat):02.0f}{ew}{abs(cmd):02.0f}"
+
+
+def _reposition_region(row: dict[str, Any], lat: float, cmd: float) -> dict[str, Any]:
+    placed = _place(lat, cmd)
+    drawn = placed if placed is not None else _draw_near_limb(lat, cmd)
+    updated = dict(row)
+    updated["location"] = _location_text(lat, cmd)
+    updated["latitude_deg"] = lat
+    updated["central_meridian_deg"] = cmd
+    updated["on_disk"] = placed is not None
+    updated["x"] = None if placed is None else placed[0]
+    updated["y"] = None if placed is None else placed[1]
+    updated["label_x"] = None if placed is None else placed[2]
+    updated["label_y"] = None if placed is None else placed[3]
+    updated["draw_x"] = None if drawn is None else drawn[0]
+    updated["draw_y"] = None if drawn is None else drawn[1]
+    updated["draw_label_x"] = None if drawn is None else drawn[2]
+    updated["draw_label_y"] = None if drawn is None else drawn[3]
+    return updated
+
+
+def _observations_for_day(rows: list[dict[str, Any]], day: date) -> dict[int, dict[str, Any]]:
+    chosen: dict[int, dict[str, Any]] = {}
+    stamp = day.isoformat()
+    for row in rows:
+        if str(row.get("observed_date") or "") != stamp:
+            continue
+        try:
+            number = int(row["region"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        chosen[number] = row
+    return chosen
+
+
+def update_region_positions(
+    parsed: dict[str, Any],
+    observations: list[dict[str, Any]] | None,
+    when: datetime,
+) -> dict[str, Any]:
+    """Check the start-of-day regions and move them to the annotation time.
+
+    A later NOAA observation for the same UTC day replaces the 00:00 location,
+    including a region that was numbered after the morning summary. Positions
+    are then carried forward by solar rotation to ``when``.
+    """
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    when = when.astimezone(timezone.utc)
+    valid_at = summary_valid_at(parsed.get("issued"), when)
+    later = _observations_for_day(observations or [], when.date())
+    rate = SOLAR_ROTATION_DEG_PER_DAY / 24.0
+    seen: set[int] = set()
+
+    def advance(cmd: float, start: datetime) -> float:
+        hours = (when - start).total_seconds() / 3600.0
+        return cmd + hours * rate
+
+    def updated_row(row: dict[str, Any]) -> dict[str, Any] | None:
+        number = int(row["number"])
+        seen.add(number)
+        observed = later.get(number)
+        position = _observation_position(observed) if observed is not None else None
+        if observed is not None and (
+            observed.get("status") == "d" or "*" in str(observed.get("location") or "")
+        ):
+            return None
+        if position is not None:
+            lat, cmd = position
+            start_cmd = float(row.get("central_meridian_deg") or 0)
+            elapsed = (cmd - start_cmd) / rate if rate else 0.0
+            observed_at = valid_at + timedelta(hours=max(0.0, elapsed))
+            if observed_at > when:
+                observed_at = when
+            cmd = advance(cmd, observed_at)
+        else:
+            lat = float(row["latitude_deg"])
+            cmd = advance(float(row["central_meridian_deg"]), valid_at)
+        return _reposition_region(row, lat, cmd)
+
+    result = dict(parsed)
+    for key in ("regions", "plages"):
+        result[key] = [
+            moved
+            for row in (parsed.get(key) or [])
+            if (moved := updated_row(row)) is not None
+        ]
+
+    for number, observed in later.items():
+        if number in seen or observed.get("status") == "d":
+            continue
+        position = _observation_position(observed)
+        if position is None:
+            continue
+        lat, cmd = position
+        spots = observed.get("number_spots")
+        kind = "spot" if spots is not None else "plage"
+        row = {
+            "number": number,
+            "kind": kind,
+            "location": _location_text(lat, cmd),
+            "latitude_deg": lat,
+            "central_meridian_deg": cmd,
+            "area_millionths": observed.get("area") if kind == "spot" else None,
+            "spot_count": spots if kind == "spot" else None,
+            "magnetic_class": observed.get("mag_class") if kind == "spot" else None,
+        }
+        placed = _reposition_region(row, lat, cmd)
+        result["regions" if kind == "spot" else "plages"].append(placed)
+
+    visible = [row for row in result.get("regions") or [] if row.get("on_disk")]
+    spots = sum(int(row["spot_count"] or 0) for row in visible)
+    result["active_region_count"] = len(visible)
+    result["visible_spot_count"] = spots
+    result["sunspot_number"] = 10 * len(visible) + spots
+    return result
+
+
+def annotation_time(image_time: str | None = None) -> datetime:
+    if image_time:
+        try:
+            return datetime.strptime(image_time, "%Y-%m-%d %H:%M UTC").replace(tzinfo=timezone.utc)
+        except ValueError:
+            pass
+    return datetime.now(timezone.utc)
+
+
 def _region_row(match: re.Match[str], *, kind: str) -> dict[str, Any]:
     lat = float(match.group("lat"))
     if match.group("ns") == "S":
@@ -539,6 +732,21 @@ def _load(*, include_image: bool = True) -> dict[str, Any]:
             )
         except Exception:
             pass
+    parsed = update_region_positions(
+        parsed,
+        fetch_region_observations(),
+        annotation_time(empty["image_time"] if include_image else None),
+    )
+    regions = []
+    for row in parsed["regions"]:
+        if not row["on_disk"]:
+            continue
+        regions.append({
+            **row,
+            "area_millionths": int(row["area_millionths"] or 0),
+            "spot_count": int(row["spot_count"] or 0),
+            "magnetic_class": str(row["magnetic_class"] or ""),
+        })
     return {
         "mode": "live",
         "image_url": empty["image_url"],
@@ -546,7 +754,7 @@ def _load(*, include_image: bool = True) -> dict[str, Any]:
         "issued": parsed["issued"],
         "active_region_count": parsed["active_region_count"],
         "sunspot_number": parsed["sunspot_number"],
-        "regions": [row for row in parsed["regions"] if row["on_disk"]],
+        "regions": regions,
         "source": "NOAA SWPC Solar Region Summary and SDO/HMI continuum",
         "updated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "error": None,

@@ -4,6 +4,8 @@ import json
 import threading
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from zgiis.space_weather.solar_disk import _latest_image, newest_continuum_frame, parse_solar_region_summary
 from zgiis.space_weather import solar_disk
 
@@ -111,6 +113,12 @@ def test_regions_only_returns_noaa_numbers_without_searching_for_sdo_images(monk
     monkeypatch.setattr("requests.get", Mock(return_value=Mock(text=SRS)))
     image_lookup = Mock()
     monkeypatch.setattr(solar_disk, "_latest_image", image_lookup)
+    monkeypatch.setattr(solar_disk, "fetch_region_observations", lambda: [])
+    monkeypatch.setattr(
+        solar_disk,
+        "annotation_time",
+        lambda image_time=None: datetime(2026, 10, 31, 0, 0, tzinfo=timezone.utc),
+    )
 
     result = solar_disk._load(include_image=False)
 
@@ -118,6 +126,64 @@ def test_regions_only_returns_noaa_numbers_without_searching_for_sdo_images(monk
     assert [region["number"] for region in result["regions"]] == [4564, 4565]
     assert result["image_time"] is None
     image_lookup.assert_not_called()
+
+
+def test_start_of_day_regions_rotate_forward_and_follow_later_observations():
+    parsed = parse_solar_region_summary(SRS)
+    start = datetime(2026, 10, 31, 0, 0, tzinfo=timezone.utc)
+    later = datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc)
+    rotated = solar_disk.update_region_positions(parsed, [], later)
+    by_number = {row["number"]: row for row in rotated["regions"]}
+    # 12 hours of 13.2 deg/day is 6.6 degrees west of the 00:00 location.
+    assert by_number[4564]["central_meridian_deg"] == pytest.approx(-56 + 6.6)
+    assert by_number[4564]["location"] == "N04E49"
+
+    observed = solar_disk.update_region_positions(
+        parse_solar_region_summary(SRS),
+        [
+            {
+                "observed_date": "2026-10-31",
+                "region": 4564,
+                "latitude": 4,
+                "longitude": 40,
+                "location": "N04E40",
+                "status": "f",
+                "number_spots": 5,
+                "area": 30,
+                "mag_class": "B",
+            },
+            {
+                "observed_date": "2026-10-31",
+                "region": 4566,
+                "latitude": -8,
+                "longitude": 20,
+                "location": "S08E20",
+                "status": None,
+                "number_spots": 3,
+                "area": 40,
+                "mag_class": "B",
+            },
+            {
+                "observed_date": "2026-10-31",
+                "region": 4565,
+                "latitude": 12,
+                "longitude": -80,
+                "location": "N12W80",
+                "status": "d",
+                "number_spots": 2,
+                "area": 10,
+                "mag_class": "A",
+            },
+        ],
+        start,
+    )
+    numbers = {row["number"] for row in observed["regions"]}
+    assert 4566 in numbers
+    assert 4565 not in numbers
+    updated = {row["number"]: row for row in observed["regions"]}
+    assert updated[4564]["central_meridian_deg"] == pytest.approx(-40)
+    assert updated[4564]["latitude_deg"] == 4
+    assert updated[4566]["central_meridian_deg"] == pytest.approx(-20)
 
 
 def test_newest_browse_frame_is_the_latest_continuum():

@@ -164,6 +164,65 @@ class HeliosphericMonitorParseTests(unittest.TestCase):
         self.assertAlmostEqual(pressure_by_time["2026-11-19T07:16:00Z"], 1.6726e-6 * 4.54 * 449.93**2)
         self.assertEqual(parsed["_pressure_invalid_times"], [spike_time])
 
+    def test_empty_active_plasma_uses_measured_alternate_source(self):
+        rows = [
+            {
+                "time_tag": "2026-12-10T20:01:00",
+                "active": True,
+                "source": "SOLAR1",
+                "proton_speed": 354.3,
+                "proton_density": 1.22,
+                "proton_temperature": 50244,
+            },
+            {
+                "time_tag": "2026-12-10T20:04:00",
+                "active": True,
+                "source": "SOLAR1",
+                "proton_speed": None,
+                "proton_density": None,
+                "proton_temperature": None,
+            },
+            {
+                "time_tag": "2026-12-10T20:04:00",
+                "active": False,
+                "source": "ACE",
+                "proton_speed": 374.41,
+                "proton_density": 1.76,
+                "proton_temperature": 57991,
+            },
+            {
+                "time_tag": "2026-12-10T20:04:11",
+                "active": False,
+                "source": "IMAP",
+                "proton_speed": 358.63,
+                "proton_density": 4.4,
+                "proton_temperature": 31447,
+            },
+            {
+                "time_tag": "2026-12-10T20:52:00",
+                "active": True,
+                "source": "SOLAR1",
+                "proton_speed": 387.9,
+                "proton_density": 1.56,
+                "proton_temperature": 68312,
+            },
+            {
+                "time_tag": "2026-12-10T20:52:00",
+                "active": False,
+                "source": "ACE",
+                "proton_speed": 388.59,
+                "proton_density": 2.29,
+                "proton_temperature": 63031,
+            },
+        ]
+        parsed = parse_solar_wind_speed_series(rows)
+        by_time = dict(zip(parsed["times"], parsed["temperature"]))
+        self.assertEqual(by_time["2026-12-10T20:01:00Z"], 50244)
+        self.assertEqual(by_time["2026-12-10T20:04:00Z"], 57991)
+        self.assertEqual(by_time["2026-12-10T20:52:00Z"], 68312)
+        self.assertNotIn("2026-12-10T20:04:11Z", by_time)
+        self.assertEqual(parsed["speed"][1], 374.41)
+
     def test_pressure_spike_is_kept_when_another_source_confirms_it(self):
         rows = [
             {"time_tag": "2026-11-19T07:16:00", "active": True, "source": "ACE", "proton_speed": 400.0, "proton_density": 20.0},
