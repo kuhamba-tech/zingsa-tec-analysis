@@ -9620,6 +9620,16 @@ a.home-map-layer-btn {
   .dashboard-clock-date { font-size: 0.72rem; }
 }
 
+@media (max-width: 768px) and (max-height: 500px) {
+  .app-sidebar .sidebar-department {
+    display: none;
+  }
+
+  .app-sidebar .app-sidebar-footer {
+    padding-block: 0.4rem;
+  }
+}
+
 @media (pointer: coarse) {
   :is(.btn, .tab, .home-map-layer-btn, .tec-map-layer-buttons button,
       .rinex-pp-presets button, .rinex-pp-list-actions button, .rinex-pp-submit) {

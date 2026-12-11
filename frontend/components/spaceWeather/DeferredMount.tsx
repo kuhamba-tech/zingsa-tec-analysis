@@ -36,19 +36,9 @@ export default function DeferredMount({
   // Always start hidden. `eager && minDelayMs <= 0` used to set this true on the
   // first render, which mounted Chart.js / OpenLayers before the phone check ran.
   const [visible, setVisible] = useState(false);
-  const [margin, setMargin] = useState(rootMargin ?? "120px 0px");
 
   useEffect(() => {
-    if (rootMargin) {
-      setMargin(rootMargin);
-      return;
-    }
-    const profile = getLoadProfile();
-    // Tighter preload on phones and Android TV so OpenLayers / Chart.js stay off the critical path.
-    setMargin(profile.tv || profile.slowNetwork ? "0px 0px" : profile.lightPayload ? "24px 0px" : "120px 0px");
-  }, [rootMargin]);
-
-  useEffect(() => {
+    if (visible) return;
     const profile = getLoadProfile();
     // Never eager-mount heavy blocks on mobile / Save-Data — first paint stays metric cards.
     const allowEager = eager && minDelayMs <= 0 && !profile.lightPayload;
@@ -56,9 +46,9 @@ export default function DeferredMount({
       setVisible(true);
       return;
     }
-    if (visible) return;
     const node = ref.current;
     if (!node) return;
+    const margin = rootMargin ?? (profile.tv || profile.slowNetwork ? "0px" : profile.lightPayload ? "24px 0px" : "120px 0px");
 
     let cancelled = false;
     let delayHandle: number | null = null;
@@ -114,7 +104,7 @@ export default function DeferredMount({
       io?.disconnect();
       if (delayHandle != null) window.clearTimeout(delayHandle);
     };
-  }, [eager, visible, margin, minDelayMs]);
+  }, [eager, visible, rootMargin, minDelayMs]);
 
   return (
     <div

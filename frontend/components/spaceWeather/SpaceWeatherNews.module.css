@@ -80,6 +80,9 @@
 
 .archiveLabel {
   display: grid;
+  flex: 0 1 30rem;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.28rem;
   margin-left: 0;
   color: #fff;
@@ -90,7 +93,9 @@
 }
 
 .archiveLabel select {
-  min-width: min(100%, 18rem);
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--diagram-border);
   border-radius: 0.45rem;
@@ -965,12 +970,12 @@
   }
 
   .archiveLabel {
+    flex-basis: auto;
     width: 100%;
   }
 
   .archiveLabel select {
-    width: 100%;
-    min-width: 0;
+    font-size: 1rem;
   }
 }
 

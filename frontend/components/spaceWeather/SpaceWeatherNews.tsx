@@ -27,23 +27,30 @@ import type { ObservatorySnapshot } from "./observatory/useObservatorySnapshot";
 import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
 import { startVisiblePolling } from "@/lib/visiblePolling";
 import DeferredMount from "./DeferredMount";
-import HourlyScienceBulletin from "./HourlyScienceBulletin";
 import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
 import styles from "./SpaceWeatherNews.module.css";
 
 const HOUR = 3_600_000;
+const archiveClock = new Intl.DateTimeFormat("en-ZW", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Harare" });
 const LineChart = dynamic(() => loadLineChart().then(module => module.default), { ssr: false });
 const ChartAnalysisBox = dynamic(() => import("@/components/dashboard/ChartAnalysisBox"), { ssr: false });
+const HourlyScienceBulletin = dynamic(() => import("./HourlyScienceBulletin"), {
+  loading: () => <p role="status">Loading engineering bulletin…</p>,
+});
+function ObservatoryLoading() {
+  return (
+    <section className={`card ${styles.pastHour}`} aria-busy="true">
+      <p role="status">Loading Live Sun–Earth Observatory…</p>
+    </section>
+  );
+}
+
 const LiveSunEarthObservatory = dynamic(
   () => import("./observatory/LiveSunEarthObservatory"),
   {
     ssr: false,
-    loading: () => (
-      <section className={`card ${styles.pastHour}`} aria-busy="true">
-        <p role="status">Loading Live Sun–Earth Observatory…</p>
-      </section>
-    ),
+    loading: ObservatoryLoading,
   },
 );
 const FORECAST = "https://www.swpc.noaa.gov/products/3-day-forecast";
@@ -798,7 +805,6 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
   }, [archiveReference]);
 
   const bulletin = archiveReference ? archivedBulletin : liveBulletin;
-  const archiveClock = new Intl.DateTimeFormat("en-ZW", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Harare" });
   const archiveLabel = (time: string | null) => {
     const date = new Date(time || "");
     return Number.isFinite(date.getTime()) ? `${archiveClock.format(date)} CAT` : "Unavailable";
@@ -999,7 +1005,9 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
 
     {audience === "public" ? (
       <>
-        <LiveSunEarthObservatory snapshot={observatory} fallbackVtec={liveMeanVtec ?? current?.mean_vtec ?? null} />
+        <DeferredMount fallback={<ObservatoryLoading />}>
+          <LiveSunEarthObservatory snapshot={observatory} fallbackVtec={liveMeanVtec ?? current?.mean_vtec ?? null} />
+        </DeferredMount>
         {bulletin ? (
           <SpaceWeatherNewsArticle
             data={bulletin}
