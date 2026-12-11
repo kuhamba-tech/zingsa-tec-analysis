@@ -25,8 +25,11 @@
   z-index: 3;
   left: 41%;
   top: 38%;
-  width: min(13.2rem, 36%);
-  max-width: calc(100% - 1.25rem);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: max-content;
+  max-width: min(15.6rem, calc(100% - 1.25rem));
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -254,10 +257,10 @@
   .illustration { height:auto; }
   .imageLink { height:auto; }
   .scene { min-height:0; }
-  .assistantAction { left:42%; top:39%; width:min(12.6rem,38%); }
+  .assistantAction { left:41%; top:38%; }
 }
 @media (max-width:900px) {
-  .assistantAction { left:43%; top:40%; width:min(11.8rem,40%); }
+  .assistantAction { left:41%; top:38%; max-width: min(14.8rem, calc(100% - 1rem)); }
 }
 @media (max-width:560px) {
   .panel { gap:1rem; padding:1rem; border-radius:12px; }
@@ -287,8 +290,8 @@
   .heading { gap:.65rem; }
   .heading > svg { flex-basis:40px; width:40px; height:40px; }
   .eyebrow { font-size:.72rem; }
-  .assistantAction { left:44%; top:41%; width:min(10.4rem,46%); max-width:calc(100% - 1rem); }
+  .assistantAction { left:41%; top:38%; max-width: min(13.6rem, calc(100% - 1rem)); }
 }
 @media (max-width:390px) {
-  .assistantAction { left:43%; top:42%; width:auto; max-width:calc(100% - 0.75rem); }
+  .assistantAction { left:41%; top:38%; width: max-content; max-width: calc(100% - 0.75rem); }
 }

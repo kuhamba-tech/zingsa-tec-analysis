@@ -7,7 +7,7 @@ import unittest
 
 import pandas as pd
 
-from zgiis.processing.day_night_tec import build_from_frame
+from zgiis.processing.day_night_tec import DayNightReadError, build_day_night, build_from_frame, load_station_hours
 from zgiis.processing.measured_tec import is_measured_gopi, measured_gopi_clause
 from zgiis.processing.north_south_tec_research import zimbabwe_lat_band
 from zgiis.processing.tec_climatology import read_bins
@@ -123,3 +123,55 @@ class DayNightTests(unittest.TestCase):
         )
         self.assertEqual(today_south["day_mean"], 36)
         self.assertEqual(today_south["day_hours"], 1)
+
+    def test_failed_full_window_read_falls_back_to_days(self):
+        class _Db:
+            _is_pg = True
+
+            def __init__(self):
+                self.calls = 0
+
+            def _read_sql(self, sql, params):
+                self.calls += 1
+                self.sql = sql
+                if self.calls == 1:
+                    raise RuntimeError("canceling statement due to statement timeout")
+                return pd.DataFrame([{
+                    "station": "gokw",
+                    "time": _at(2026, 11, 9, 10),
+                    "vtec": 22.0,
+                    "observations": 4,
+                    "above_50": 0,
+                }])
+
+        db = _Db()
+        frame = load_station_hours(db, _at(2026, 11, 1, 22), _at(2026, 11, 3, 22))
+        self.assertGreater(db.calls, 1)
+        self.assertFalse(frame.empty)
+        self.assertIn("code_live", db.sql)
+        payload = build_from_frame(
+            pd.DataFrame([{
+                "time": frame.iloc[0]["time"],
+                "station": frame.iloc[0]["station"],
+                "vtec": frame.iloc[0]["vtec"],
+                "elevation_deg": 40,
+                "tec_method": GOPI,
+                "observations": frame.iloc[0]["observations"],
+            }]),
+            now=NOW,
+        )
+        self.assertTrue(payload["available"])
+
+    def test_unreadable_archive_is_not_reported_as_empty(self):
+        class _Db:
+            _is_pg = True
+
+            def _read_sql(self, sql, params):
+                raise RuntimeError("connection timed out")
+
+        with self.assertRaises(DayNightReadError):
+            load_station_hours(_Db(), _at(2026, 11, 1, 22), _at(2026, 11, 2, 4))
+        with self.assertRaises(DayNightReadError):
+            build_day_night(None, now=NOW)
+        with self.assertRaises(DayNightReadError):
+            load_station_hours(None, _at(2026, 11, 1, 22), _at(2026, 11, 2, 4))

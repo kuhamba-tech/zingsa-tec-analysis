@@ -34,11 +34,23 @@
 
 .embeddedRoot .pill {
   min-height: 42px;
-  width: 100%;
+  width: max-content;
   max-width: 100%;
   font-size: 0.82rem;
   justify-content: center;
   backdrop-filter: blur(8px);
+}
+
+.embeddedRoot .pill:hover,
+.embeddedRoot .pill:focus-visible,
+.embeddedRoot .pill:active {
+  transform: none;
+}
+
+.embeddedRoot .pillLabel {
+  overflow: visible;
+  text-overflow: unset;
+  flex-shrink: 0;
 }
 
 .pill:hover,
@@ -108,6 +120,7 @@
     gap: 0.32rem;
     padding: 0.18rem 0.28rem;
     font-size: 0.72rem;
+    width: max-content;
     max-width: 100%;
   }
 
@@ -131,6 +144,10 @@
     min-width: 40px;
     min-height: 40px;
     padding: 0.18rem;
+  }
+
+  .embeddedRoot .pillLabel {
+    flex-shrink: 1;
   }
 }
 
@@ -674,6 +691,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .embeddedRoot .pill {
+    max-width: 100%;
+  }
+
+  .embeddedRoot .pillLabel {
+    max-width: none;
+    overflow: visible;
+    text-overflow: unset;
   }
 }
 

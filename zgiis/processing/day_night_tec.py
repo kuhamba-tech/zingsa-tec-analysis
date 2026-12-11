@@ -8,8 +8,13 @@ values outside (0, 200).
 """
 from __future__ import annotations
 
+import json
 import logging
+import tempfile
+import threading
+import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Iterable
 
 import pandas as pd
@@ -29,6 +34,14 @@ DAY_HOURS = tuple(range(6, 18))
 NIGHT_AXIS = (18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5)
 CIVIL_NIGHT_HOURS = (0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23)
 REGIONS = ("network", "northern", "central", "southern")
+_CACHE_TTL_S = 120.0
+_CACHE_FALLBACK_S = 6 * 3600.0
+_BUILD_LOCK = threading.Lock()
+_MEMORY_CACHE: tuple[float, str, dict[str, Any]] | None = None
+
+
+class DayNightReadError(RuntimeError):
+    """The measured TEC archive could not be read."""
 
 
 def _utc(value: datetime) -> datetime:
@@ -114,13 +127,31 @@ def _index(hours: pd.DataFrame) -> dict[tuple[str, Any, int], Any]:
     }
 
 
-def load_station_hours(db, start: datetime, end: datetime) -> pd.DataFrame:
-    """Station-hour means of measured GOPI code TEC. Empty when the database is down."""
-    if db is None:
-        return pd.DataFrame()
+def _read_rows(db, sql: str, params: list) -> pd.DataFrame:
+    """Read on a short-lived connection so this scan does not wait behind the shared TecDB lock."""
+    if not getattr(db, "_is_pg", False) or not getattr(db, "_dsn", None):
+        return db._read_sql(sql, params)
+    import psycopg2
+
+    conn = psycopg2.connect(db._dsn, connect_timeout=8)
+    try:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SET statement_timeout = '40000'")
+            cur.execute(sql, list(params))
+            rows = cur.fetchall()
+            columns = [desc[0] for desc in cur.description] if cur.description else []
+        return pd.DataFrame(rows, columns=columns)
+    finally:
+        conn.close()
+
+
+def _query_station_hours(db, start: datetime, end: datetime) -> pd.DataFrame:
     marker = "%s" if getattr(db, "_is_pg", True) else "?"
     clause, params = measured_gopi_clause(marker, elevation=True)
     hour = "date_trunc('hour', time)" if getattr(db, "_is_pg", True) else "datetime((strftime('%s', time) / 3600) * 3600, 'unixepoch')"
+    # The extra code-live predicate lets Postgres use the partial covering index.
+    index_clause = "tec_method LIKE '%%code_live%%'" if getattr(db, "_is_pg", True) else "tec_method LIKE '%code_live%'"
     sql = f"""
         SELECT LOWER(RTRIM(station, '_')) AS station,
                {hour} AS time,
@@ -129,10 +160,76 @@ def load_station_hours(db, start: datetime, end: datetime) -> pd.DataFrame:
                SUM(CASE WHEN vtec_tecu > 50 THEN 1 ELSE 0 END) AS above_50
         FROM vtec_obs
         WHERE time >= {marker} AND time < {marker}
+          AND {index_clause}
           AND {clause}
         GROUP BY 1, 2
     """
-    return db._read_sql(sql, [start.isoformat(), end.isoformat(), *params])
+    frame = _read_rows(db, sql, [start.isoformat(), end.isoformat(), *params])
+    if frame is None:
+        return pd.DataFrame()
+    return frame
+
+
+def _windows(start: datetime, end: datetime, step: timedelta) -> list[tuple[datetime, datetime]]:
+    windows: list[tuple[datetime, datetime]] = []
+    cursor = start
+    while cursor < end:
+        nxt = min(cursor + step, end)
+        windows.append((cursor, nxt))
+        cursor = nxt
+    return windows
+
+
+def _read_window(db, start: datetime, end: datetime, attempts: int) -> pd.DataFrame:
+    last: Exception | None = None
+    for _ in range(max(1, attempts)):
+        try:
+            return _query_station_hours(db, start, end)
+        except Exception as exc:
+            last = exc
+            log.warning("day-night TEC read failed: %s", exc)
+    raise DayNightReadError("Measured TEC could not be read") from last
+
+
+def _read_span(db, start: datetime, end: datetime) -> pd.DataFrame:
+    frames: list[pd.DataFrame] = []
+    for left, right in _windows(start, end, timedelta(days=1)):
+        try:
+            frame = _read_window(db, left, right, attempts=2)
+        except DayNightReadError:
+            pieces = [
+                _read_window(db, slice_left, slice_right, attempts=2)
+                for slice_left, slice_right in _windows(left, right, timedelta(hours=6))
+            ]
+            kept = [piece for piece in pieces if piece is not None and not piece.empty]
+            frame = pd.concat(kept, ignore_index=True) if kept else pd.DataFrame()
+        if frame is not None and not frame.empty:
+            frames.append(frame)
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
+def _timed_out(exc: BaseException | None) -> bool:
+    text = str(exc or "").lower()
+    return any(token in text for token in ("statement timeout", "canceling statement", "query canceled", "query cancelled"))
+
+
+def load_station_hours(db, start: datetime, end: datetime) -> pd.DataFrame:
+    """Station-hour means of measured GOPI code TEC.
+
+    A timed-out read is retried in smaller windows. It is not reported as an
+    empty archive, because that would hide observations that are present.
+    """
+    if db is None:
+        raise DayNightReadError("TEC database is unavailable")
+    try:
+        return _read_window(db, start, end, attempts=1)
+    except DayNightReadError as exc:
+        if not _timed_out(exc.__cause__):
+            raise
+        log.warning("day-night TEC full-window read timed out; reading by day")
+    return _read_span(db, start, end)
 
 
 def build_from_frame(
@@ -263,13 +360,79 @@ def build_from_frame(
     return payload
 
 
+def _cache_path() -> Path:
+    return Path(tempfile.gettempdir()) / "zgiis-day-night-tec.json"
+
+
+def _cached_payload(today: str, max_age_s: float) -> dict[str, Any] | None:
+    global _MEMORY_CACHE
+    now_ts = time.time()
+    if _MEMORY_CACHE is not None:
+        stored_at, stored_day, payload = _MEMORY_CACHE
+        if stored_day == today and now_ts - stored_at <= max_age_s and payload.get("available"):
+            return payload
+    try:
+        raw = json.loads(_cache_path().read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    payload = raw.get("payload")
+    stored_day = str(raw.get("today") or "")
+    try:
+        stored_at = float(raw.get("stored_at"))
+    except (TypeError, ValueError):
+        return None
+    if (
+        isinstance(payload, dict)
+        and payload.get("available")
+        and stored_day == today
+        and now_ts - stored_at <= max_age_s
+    ):
+        _MEMORY_CACHE = (stored_at, stored_day, payload)
+        return payload
+    return None
+
+
+def _store_payload(today: str, payload: dict[str, Any]) -> None:
+    global _MEMORY_CACHE
+    if not payload.get("available"):
+        return
+    stored_at = time.time()
+    _MEMORY_CACHE = (stored_at, today, payload)
+    try:
+        _cache_path().write_text(
+            json.dumps({"stored_at": stored_at, "today": today, "payload": payload}),
+            encoding="utf-8",
+        )
+    except Exception:
+        log.debug("day-night TEC cache write skipped", exc_info=True)
+
+
 def build_day_night(db, *, now: datetime | None = None) -> dict[str, Any]:
+    explicit_now = now is not None
     now = _utc(now or datetime.now(timezone.utc))
+    today = now.astimezone(CAT).date().isoformat()
+    if not explicit_now:
+        cached = _cached_payload(today, _CACHE_TTL_S)
+        if cached is not None:
+            return cached
     # Eight civil days cover the seven-day overlay and the night before it.
     start = datetime.combine(now.astimezone(CAT).date() - timedelta(days=8), datetime.min.time(), CAT)
-    try:
-        frame = load_station_hours(db, start.astimezone(timezone.utc), now + timedelta(minutes=5))
-    except Exception as exc:
-        log.warning("day-night TEC read failed: %s", exc)
-        frame = pd.DataFrame()
-    return build_from_frame(frame, now=now)
+    with _BUILD_LOCK:
+        if not explicit_now:
+            cached = _cached_payload(today, _CACHE_TTL_S)
+            if cached is not None:
+                return cached
+        try:
+            frame = load_station_hours(db, start.astimezone(timezone.utc), now + timedelta(minutes=5))
+        except DayNightReadError:
+            if not explicit_now:
+                cached = _cached_payload(today, _CACHE_FALLBACK_S)
+                if cached is not None:
+                    return cached
+            raise
+        payload = build_from_frame(frame, now=now)
+        if not explicit_now:
+            _store_payload(today, payload)
+        return payload

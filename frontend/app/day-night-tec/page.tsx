@@ -32,12 +32,28 @@ export default function DayNightTecPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const cacheKey = "zgiis-day-night-tec";
+    try {
+      const raw = sessionStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw) as DayNightTec;
+        if (cached?.available) setData(cached);
+      }
+    } catch {
+      sessionStorage.removeItem(cacheKey);
+    }
     getDayNightTec()
       .then((payload) => {
-        if (!cancelled) setData(payload);
+        if (cancelled) return;
+        setData(payload);
+        setError(null);
+        if (payload.available) sessionStorage.setItem(cacheKey, JSON.stringify(payload));
       })
       .catch((exc: unknown) => {
-        if (!cancelled) setError(exc instanceof Error ? exc.message : "Could not load day–night TEC");
+        if (!cancelled) {
+          const message = exc instanceof Error ? exc.message : "Could not load day–night TEC";
+          setError(/→\s*503\b/.test(message) ? "Measured day–night TEC is temporarily unavailable." : message);
+        }
       });
     return () => {
       cancelled = true;

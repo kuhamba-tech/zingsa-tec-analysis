@@ -1841,8 +1841,20 @@ export const getKyotoVtecComparison = (params:Record<string,string|number>) =>
   get<{points:{time:string;vtec:number;stations:number;observations:number}[];catalog:{code:string;region:string}[]}>("/space-weather/geomagnetic-vtec",params,55_000);
 export const getTecClimatology = (params: Record<string,string|number>) =>
   getWithRetry<import("./tecClimatology").TecClimatology>("/live/tec-climatology", params, 120_000);
-export const getDayNightTec = () =>
-  getWithRetry<import("./dayNightTec").DayNightTec>("/live/day-night-tec", { _ts: Date.now() }, 120_000);
+export async function getDayNightTec(): Promise<import("./dayNightTec").DayNightTec> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await get<import("./dayNightTec").DayNightTec>("/live/day-night-tec", { _ts: Date.now() }, 120_000);
+    } catch (err) {
+      lastError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/→\s*(401|403|404|405|410)\b/.test(msg)) throw err;
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Could not load day–night TEC");
+}
 export const getLivePipelineStatus = () => get<LivePipelineStatus>("/live/pipeline-status");
 export const getLiveVtecHealth = () =>
   get<LiveVtecHealth>("/live/vtec-health", { _ts: Date.now() });

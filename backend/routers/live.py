@@ -34,9 +34,21 @@ router = APIRouter(prefix="/live", tags=["live"])
 @router.get("/day-night-tec")
 async def day_night_tec(_=Depends(require_api_key)):
     """Measured GOPI day and night profiles. Missing hours stay empty."""
-    from zgiis.processing.day_night_tec import build_day_night
+    from zgiis.processing.day_night_tec import DayNightReadError, build_day_night
 
-    return await asyncio.to_thread(build_day_night, _db())
+    def _build():
+        return build_day_night(_db())
+
+    try:
+        loop = asyncio.get_running_loop()
+        return await asyncio.wait_for(
+            loop.run_in_executor(_DAY_NIGHT_EXECUTOR, _build),
+            timeout=50,
+        )
+    except DayNightReadError as exc:
+        raise HTTPException(503, "Measured day–night TEC is temporarily unavailable.") from exc
+    except asyncio.TimeoutError as exc:
+        raise HTTPException(503, "Measured day–night TEC is temporarily unavailable.") from exc
 
 
 @router.get("/tec-climatology")
@@ -70,6 +82,8 @@ _FRESH_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="zgiis-fr
 # Station GOPI history must not wait behind a stuck session-pool checkout.
 _CHART_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="zgiis-vtec-chart")
 _HISTORY_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="zgiis-vtec-history")
+# Day-night aggregation must not wait behind the default pool.
+_DAY_NIGHT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="zgiis-day-night")
 
 # Heavy Gg re-calibration — short TTL so Zimbabwe tab does not stampede the worker.
 _TEC_METHOD_CMP_CACHE: dict[tuple[float, str | None, int], tuple[float, TecMethodComparisonResponse]] = {}
