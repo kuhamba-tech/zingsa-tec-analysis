@@ -342,7 +342,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div>ZINGSA Space Science Department</div>
           </div>
 
-          {pathname !== "/" && <AskSpaceWeatherAI />}
+          <AskSpaceWeatherAI />
           <div className="app-sidebar-footer">© 2026 ZINGSA</div>
         </div>
       </aside>}

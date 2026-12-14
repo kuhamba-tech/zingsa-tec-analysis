@@ -69,6 +69,9 @@ export default function AskSpaceWeatherAI({ embedded = false }: { embedded?: boo
   }, []);
 
   useEffect(() => {
+    // Only the sidebar instance owns global open intents; the home illustration
+    // copy must not also open a second dialog.
+    if (embedded) return;
     const onExplain = (event: Event) => {
       const detail = (event as CustomEvent<SpaceWeatherGraph>).detail;
       const metric = GRAPH_KEYS.has(detail) ? detail : null;
@@ -77,13 +80,14 @@ export default function AskSpaceWeatherAI({ embedded = false }: { embedded?: boo
     };
     window.addEventListener("space-weather:explain-graph", onExplain);
     return () => window.removeEventListener("space-weather:explain-graph", onExplain);
-  }, [openTo]);
+  }, [embedded, openTo]);
 
   useEffect(() => {
+    if (embedded) return;
     if (searchParams.get("ask") === "1") {
       openTo("hub");
     }
-  }, [searchParams, openTo]);
+  }, [embedded, searchParams, openTo]);
 
   useEffect(() => {
     if (!open) return;
