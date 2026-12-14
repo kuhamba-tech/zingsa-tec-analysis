@@ -1,6 +1,5 @@
 import Link from "next/link";
 import ScienceArtwork from "./ScienceArtwork";
-import AskSpaceWeatherAI from "../layout/AskSpaceWeatherAI";
 import styles from "./SpaceWeatherIntro.module.css";
 
 const impacts = [
@@ -79,9 +78,6 @@ export default function SpaceWeatherIntro() {
             className={styles.illustration}
           />
           </a>
-          <div className={styles.assistantAction}>
-            <AskSpaceWeatherAI embedded />
-          </div>
         </div>
       </figure>
       <div className={styles.impactsSection}>
