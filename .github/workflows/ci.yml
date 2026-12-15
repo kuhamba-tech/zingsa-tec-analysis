@@ -35,6 +35,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r backend/requirements.txt -r requirements.txt pytest httpx httpx2
+      - name: Initialize test schema
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "CREATE SCHEMA zgiis_test"
+          PGOPTIONS="-c search_path=zgiis_test" psql -v ON_ERROR_STOP=1 -f zgiis/db/schema.sql -f zgiis/db/gic_operations.sql
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: postgres
       - name: Run pytest
         run: python -m pytest tests -q --tb=line
         env:
