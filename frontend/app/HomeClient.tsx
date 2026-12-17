@@ -45,6 +45,7 @@ import {
 import HomeAlertSummary from "@/components/layout/HomeAlertSummary";
 import HomeStormAlertBanner from "@/components/layout/HomeStormAlertBanner";
 import DeferredMount from "@/components/spaceWeather/DeferredMount";
+import { monitoringFreshness } from "@/lib/monitoringStatus";
 import LocalIonosphereObservations from "@/components/spaceWeather/LocalIonosphereObservations";
 import SpaceWeatherCorsMap from "@/components/spaceWeather/SpaceWeatherCorsMap";
 import { loadCorsMapWithLayers } from "@/lib/loadCorsMapWithLayers";
@@ -263,14 +264,16 @@ function HomeMetricCard({
 type HomeClientProps = {
   /** SSR/bootstrap snapshot so Cursor previews paint metrics before client fetch. */
   initialSw?: SpaceWeatherCurrent | null;
+  /** Solar snapshot fetched alongside SSR metrics; avoids a duplicate cold request. */
+  initialSolar?: SolarActivityFull | null;
 };
 
-export default function HomeClient({ initialSw = null }: HomeClientProps) {
+export default function HomeClient({ initialSw = null, initialSolar = null }: HomeClientProps) {
   const [stations, setStations] = useState<Station[]>([]);
   const [liveSw, setLiveSw] = useState<SpaceWeatherCurrent | null>(initialSw);
   const [displaySw, setDisplaySw] = useState<SpaceWeatherCurrent | null>(initialSw);
-  const [solar, setSolar] = useState<SolarActivityFull | null>(null);
-  const [solarLoading, setSolarLoading] = useState(true);
+  const [solar, setSolar] = useState<SolarActivityFull | null>(initialSolar);
+  const [solarLoading, setSolarLoading] = useState(!initialSolar);
   const [ekfFilled, setEkfFilled] = useState<Set<string>>(new Set());
   const [swStatus, setSwStatus] = useState<FeedStatus>(initialSw ? "ok" : "pending");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -281,6 +284,7 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
   );
   const [ntripRefreshing, setNtripRefreshing] = useState(false);
   const [gettingStartedOpen, setGettingStartedOpen] = useState(true);
+  const [stationMean, setStationMean] = useState<number | null | undefined>(undefined);
   const [ionosphereNow, setIonosphereNow] = useState(0);
   const [loadProfile, setLoadProfile] = useState(() => getLoadProfile());
   useEffect(() => {
@@ -308,12 +312,16 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
         if (!cancelled) setSolarLoading(false);
       }
     };
-    void refresh();
+    if (initialSolar) {
+      setSolarLoading(false);
+    } else {
+      void refresh();
+    }
     const timer = window.setInterval(refresh, 60_000);
     const onVisible = () => { if (!document.hidden) void refresh(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { cancelled = true; unsubscribe(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
-  }, []);
+  }, [initialSolar]);
 
   useEffect(() => {
     if (!initialSw) return;
@@ -552,7 +560,9 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
   const liveCounts = countLiveStationStatuses(stations);
   const spiderLive = stationsAreSpiderAuthoritative(stations);
 
-  const homeCards = buildMetricCards(displaySw, {
+  const recentSnapshot = monitoringFreshness(displaySw?.updated_utc, ionosphereNow, true) === "LIVE";
+  const homeCards = buildMetricCards(displaySw && !recentSnapshot ? { ...displaySw, mean_vtec: null } : displaySw, {
+    liveMeanVtec: stationMean,
     // Catalog-only snapshots (cold Vercel) must not override Spider/SW counts.
     liveStationCounts: spiderLive ? liveCounts : undefined,
     ekfFilled,
@@ -648,7 +658,9 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
                 activeBzCode={card.activeBzCode}
                 showFlareScale={card.showFlareScale}
                 loading={
-                  card.key === "stations"
+                  card.key === "zimbabwe_iono"
+                    ? stationMean === undefined && !(recentSnapshot && displaySw?.mean_vtec != null)
+                    : card.key === "stations"
                     ? stationsLoading && !hasSwStationCounts
                     : card.key === "solar_flare" || card.key === "imf_bz"
                       ? solarLoading && !solar
@@ -664,6 +676,7 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
 
       <SpaceWeatherIntro />
 
+      <LocalIonosphereObservations now={ionosphereNow} onMeanChange={setStationMean} />
       <DeferredMount
         className="sw-deferred-block"
         minHeight={520}
@@ -676,7 +689,6 @@ export default function HomeClient({ initialSw = null }: HomeClientProps) {
           </div>
         }
       >
-        <LocalIonosphereObservations now={ionosphereNow || Date.now()} />
         <SpaceWeatherCorsMap showStationPlots={false} />
       </DeferredMount>
 

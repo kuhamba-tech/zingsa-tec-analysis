@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { withTrailingSlash } from "@/lib/withTrailingSlash";
 import SiteTranslator from "./SiteTranslator";
 import PageErrorBoundary from "./PageErrorBoundary";
+import aiStyles from "./AskSpaceWeatherAI.module.css";
 
 const AskSpaceWeatherAI = dynamic(() => import("./AskSpaceWeatherAI"), { ssr: false });
 
@@ -158,6 +159,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const sidebarRef = useRef<HTMLElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const [locationHash, setLocationHash] = useState("");
+  const [aiRequest, setAiRequest] = useState<{
+    metric: "wind" | "bz" | "pressure" | "dst" | "xray" | null;
+  } | null>(null);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -218,6 +222,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, [pathname]);
+
+  useEffect(() => {
+    if (searchParams.get("ask") === "1") setAiRequest({ metric: null });
+  }, [searchParams]);
+
+  useEffect(() => {
+    const explain = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      const metric = ["wind", "bz", "pressure", "dst", "xray"].includes(detail)
+        ? detail as "wind" | "bz" | "pressure" | "dst" | "xray"
+        : null;
+      setAiRequest({ metric });
+    };
+    window.addEventListener("space-weather:explain-graph", explain);
+    return () => window.removeEventListener("space-weather:explain-graph", explain);
+  }, []);
 
   // Warm the live space-weather cache without waiting on the heavy api.ts chunk.
   useEffect(() => {
@@ -342,7 +362,28 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div>ZINGSA Space Science Department</div>
           </div>
 
-          <AskSpaceWeatherAI />
+          {aiRequest ? (
+            <AskSpaceWeatherAI initiallyOpen initialMetric={aiRequest.metric} />
+          ) : (
+            <button
+              type="button"
+              className={aiStyles.pill}
+              aria-label="AskSpaceWeather"
+              aria-haspopup="dialog"
+              onClick={() => setAiRequest({ metric: null })}
+            >
+              <Image
+                src="/zingsa_logo.webp"
+                alt=""
+                width={34}
+                height={34}
+                className={aiStyles.pillLogo}
+                aria-hidden="true"
+              />
+              <span className={aiStyles.pillLabel}>AskSpaceWeather</span>
+              <span className={aiStyles.pillBadge} aria-hidden="true">AI</span>
+            </button>
+          )}
           <div className="app-sidebar-footer">© 2026 ZINGSA</div>
         </div>
       </aside>}

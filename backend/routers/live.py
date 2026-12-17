@@ -805,19 +805,20 @@ def _build_live_vtec_latest() -> list[LiveStationVtecSeries]:
 
     from zgiis.cors.stations import ZIMBABWE_CORS_STATIONS
 
-    from backend.routers.cors_network import _fresh_code_live_connections
+    from backend.routers.cors_network import _fresh_code_live_readings
 
-    observed = datetime.now(tz=timezone.utc).isoformat().replace("+00:00", "Z")
-    fresh = _fresh_code_live_connections()
+    cutoff = datetime.now(tz=timezone.utc).timestamp() - 15 * 60
+    fresh = _fresh_code_live_readings()
     series: list[LiveStationVtecSeries] = []
     for station in sorted(ZIMBABWE_CORS_STATIONS, key=lambda item: item.code):
         code = station.code.lower().rstrip("_")
-        value = fresh.get(code)
+        reading = fresh.get(code)
         points: list[LiveStationVtecPoint] = []
         latest: float | None = None
-        if value is not None and value > 0:
+        if reading and datetime.fromisoformat(reading[1]).timestamp() >= cutoff:
+            value, observed, count = reading
             latest = round(float(value), 2)
-            points = [LiveStationVtecPoint(time=observed, vtec_tecu=latest, obs_count=1)]
+            points = [LiveStationVtecPoint(time=observed, vtec_tecu=latest, obs_count=count)]
         series.append(
             LiveStationVtecSeries(
                 station=code,

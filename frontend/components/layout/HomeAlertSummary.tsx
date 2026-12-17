@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { getEarlyWarningSnapshot } from "@/lib/api";
 import type { EarlyWarningSnapshot } from "@/lib/earlyWarningTypes";
+import { scheduleSecondary } from "@/lib/loadBudget";
 
 function tone(severity: string): string {
   if (severity === "severe") return "banner-alert";
@@ -34,12 +35,13 @@ export default function HomeAlertSummary() {
         pending = false;
       }
     };
-    void refresh();
+    const cancelInitial = scheduleSecondary(() => { void refresh(); });
     const timer = window.setInterval(refresh, 60_000);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       cancelled = true;
+      cancelInitial();
       window.clearInterval(timer);
       window.removeEventListener("online", refresh);
       document.removeEventListener("visibilitychange", refresh);

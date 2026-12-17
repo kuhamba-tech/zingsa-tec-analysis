@@ -1,0 +1,85 @@
+﻿.paper {display:grid;gap:1rem;color:#ecf6ff;line-height:1.55;min-width:0}
+.paper header,.paper article,.paper section {border:1px solid #21496a;border-radius:9px;padding:clamp(14px,2vw,28px);min-width:0;background:#030b16}
+.paper header {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;background:linear-gradient(108deg,#093354,#041320)}
+.paper header strong {font-size:clamp(1rem,2vw,1.45rem);letter-spacing:.045em}
+.paper header span,.paper small,.stats {color:#b3cde1}
+.paper small,.paper a {display:block;margin-top:1rem}
+.paper a,.label,.paper summary {color:#50cfff;font-weight:700}
+.label {font-size:.82rem;letter-spacing:.06em;text-transform:uppercase}
+.paper h2,.paper h3 {margin:.55rem 0;line-height:1.18;text-transform:none}
+.paper h2 {font-size:clamp(1.5rem,2.4vw,2.3rem);text-wrap:balance}
+.paper h3 {font-size:1.35rem}
+.paper p {margin:.85rem 0;max-width:80ch}
+.grid,.stats {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,375px),1fr))}
+.stats {grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin:1rem 0;font-size:.86rem}
+.stats div {border-left:3px solid #198bc5;padding-left:1rem}
+.stats b {display:block;color:#fff;font-size:1.1rem}
+.row {display:grid;grid-template-columns:7em 1fr 6em;align-items:center;gap:.4em;margin:1rem 0;font-size:clamp(.75rem,1.2vw,.95rem)}
+.row meter {width:100%;min-width:0}
+.row meter::-webkit-meter-optimum-value {background:#25bdf8}
+.row b {text-align:right}
+.paper details {padding:.8rem 0;border-top:1px solid #204264}
+.paper summary {cursor:pointer}
+.week {display:grid;grid-template-columns:6em repeat(7,minmax(4em,1fr));overflow:auto;font-size:.85rem;gap:.6em;margin-bottom:1rem}
+.week div {display:contents}
+
+/* Zimbabwe Space Weather Today */
+.paper .today {background:linear-gradient(135deg,#06243d,#030b16 70%);border-color:#2a73a8;box-shadow:0 0 0 1px #0f3a5c inset}
+.answers {display:grid;gap:.75rem;margin:.9rem 0 1.1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.answers div {display:grid;gap:.25rem;align-content:start;border-left:3px solid #50cfff;padding-left:.9rem}
+.answers b {color:#fff}
+.answers span {color:#cfe3f2}
+.todayGrid {display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+.todayItem {display:grid;gap:.2rem;align-content:start;padding:.7rem .85rem;border:1px solid #1d4467;border-left-width:4px;border-radius:7px;background:#04101d;min-width:0}
+.todayItem small {margin:0;font-size:.75rem;letter-spacing:.04em;text-transform:uppercase}
+.todayItem b {color:#fff;font-size:.98rem;line-height:1.3;overflow-wrap:anywhere}
+.todayItem span {color:#9fbdd3;font-size:.82rem}
+.tone_ok {border-left-color:#3fd68f}
+.tone_watch {border-left-color:#ffbd64}
+.tone_alert {border-left-color:#ff6b6b}
+.tone_off {border-left-color:#6d869b}
+
+/* Three-day outlook */
+.classes {display:grid;gap:.8rem;margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.classCard {border:1px solid #1d4467;border-radius:8px;padding:.85rem 1rem;background:#04101d;min-width:0}
+.classCard p {margin:.55rem 0;font-size:.9rem}
+.classCard small {margin-top:.2rem}
+.tag {display:inline-block;padding:.15rem .55rem;border-radius:999px;background:#0b3a5e;color:#8fdcff;font-size:.74rem;font-weight:700;letter-spacing:.03em}
+
+/* Category navigation */
+.chips {display:flex;flex-wrap:wrap;gap:.5rem}
+.chips button {display:inline-flex;align-items:center;gap:.5rem;min-height:40px;padding:.4rem .85rem;border:1px solid #21496a;border-radius:999px;background:#030b16;color:#cfe3f2;font:inherit;font-size:.86rem;font-weight:600;cursor:pointer}
+.chips button span {min-width:1.4em;padding:0 .35em;border-radius:999px;background:#0b2a44;color:#8fdcff;font-size:.75rem;text-align:center}
+.chips button:hover {border-color:#50cfff}
+.chips .chipActive {background:#0c4a77;border-color:#50cfff;color:#fff}
+.paper .chips {border:0;padding:0;background:none}
+
+/* News cards */
+.feed {display:grid;gap:1rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));align-items:start}
+.paper .card {display:grid;grid-template-rows:auto 1fr;padding:0;overflow:hidden;border-color:#21496a}
+.paper .card.breaking {border-color:#ff6b6b}
+.cardBody {padding:clamp(14px,1.6vw,20px);min-width:0}
+.cardBody h3 {font-size:1.18rem}
+.cardBody p {font-size:.93rem;margin:.6rem 0}
+.visual {margin:0;background:#06182a;border-bottom:1px solid #1d4467}
+.visual img {display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#000}
+.visual figcaption {padding:.45rem .8rem;font-size:.72rem;color:#9fbdd3;line-height:1.35}
+.map {display:block;width:100%;height:auto;max-height:260px}
+.tile {display:grid;place-items:center;min-height:84px;padding:.8rem 1rem;background:linear-gradient(120deg,#093354,#041320);border-bottom:1px solid #1d4467;color:#8fdcff;font-size:.78rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;text-align:center}
+.badge {display:inline-block;margin-left:.55rem;padding:.08rem .5rem;border-radius:999px;background:#0b3a5e;color:#8fdcff;font-size:.7rem;letter-spacing:.04em;vertical-align:middle}
+.badgeAlert {background:#5a1d1d;color:#ffb3b3}
+.meta {display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.7rem;color:#9fbdd3;font-size:.78rem}
+.updates {margin:.7rem 0 0;padding-left:1.1rem;color:#9fbdd3;font-size:.8rem}
+.actions {display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1.1rem;margin-top:.9rem}
+.actions button {min-height:40px;padding:.4rem .9rem;border:1px solid #50cfff;border-radius:6px;background:transparent;color:#50cfff;font:inherit;font-size:.86rem;font-weight:700;cursor:pointer}
+.actions button:hover {background:#0b3a5e}
+.paper .actions a {display:inline;margin-top:0;font-size:.86rem}
+.empty {grid-column:1 / -1;padding:1rem;border:1px dashed #21496a;border-radius:8px;color:#b3cde1}
+.note {margin-top:0}
+
+@media (max-width:640px) {
+  .row {grid-template-columns:5.5em 1fr 5em}
+  .feed {grid-template-columns:minmax(0,1fr)}
+  .chips {flex-wrap:nowrap;overflow-x:auto;padding-bottom:.35rem;scroll-snap-type:x proximity}
+  .chips button {flex:0 0 auto;scroll-snap-align:start}
+}

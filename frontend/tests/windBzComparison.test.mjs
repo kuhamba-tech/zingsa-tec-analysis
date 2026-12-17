@@ -28,3 +28,22 @@ test("source timestamps cannot be stretched into a different UTC day", () => {
   assert.deepEqual(result.speed,[null,null]);
   assert.deepEqual(result.bz,[-1,null]);
 });
+
+test("multi-day windows aggregate live samples onto a five-minute UTC grid", () => {
+  const end = start + 48 * 60 * 60_000;
+  const result = windBzComparison(
+    {
+      times: [stamp(0), stamp(2), stamp(4), stamp(10)],
+      values: [400, 420, 440, 460],
+    },
+    {
+      times: [stamp(1), stamp(3), stamp(10)],
+      values: [-5, -1, 2],
+    },
+    start,
+    end,
+  );
+  assert.equal(result.times.length, 48 * 12 + 1);
+  assert.deepEqual(result.speed.slice(0, 4), [420, null, 460, null]);
+  assert.deepEqual(result.bz.slice(0, 4), [-3, null, 2, null]);
+});

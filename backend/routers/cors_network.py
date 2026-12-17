@@ -277,13 +277,14 @@ def _schedule_station_status_poll(*, source: str) -> None:
     ).start()
 
 
-_FRESH_CACHE: tuple[float, dict[str, float]] | None = None
+_StationReadings = dict[str, tuple[float, str, int]]
+_FRESH_CACHE: tuple[float, _StationReadings] | None = None
 _FRESH_CACHE_TTL_S = 20.0
 _FRESH_CACHE_KEEP_S = 600.0
 _FRESH_LOCK = threading.Lock()
 
 
-def _query_fresh_code_live(minutes: float) -> dict[str, float]:
+def _query_fresh_code_live(minutes: float) -> _StationReadings:
     """One short read of stations that delivered code TEC.
 
     Uses the transaction pooler. The session database is capped at 20 clients
@@ -309,9 +310,9 @@ def _query_fresh_code_live(minutes: float) -> dict[str, float]:
             cur.execute(
                 f"""
                 SELECT LOWER(RTRIM(station, '_')) AS station,
-                       AVG(vtec_tecu) AS mean_vtec
+                       AVG(vtec_tecu) AS mean_vtec, MAX(time), COUNT(*)
                 FROM vtec_obs
-                WHERE time >= %s
+                WHERE time >= %s AND time <= NOW()
                   AND vtec_tecu > 0
                   AND vtec_tecu < 200
                   AND elevation_deg >= {ELEVATION_MIN_DEG:g}
@@ -321,8 +322,8 @@ def _query_fresh_code_live(minutes: float) -> dict[str, float]:
                 (since, "%code_live%"),
             )
             rows = cur.fetchall()
-        found: dict[str, float] = {}
-        for code, mean in rows:
+        found: _StationReadings = {}
+        for code, mean, observed, count in rows:
             key = str(code or "").lower().rstrip("_")
             if not key or is_surveyor_general(key):
                 continue
@@ -331,7 +332,9 @@ def _query_fresh_code_live(minutes: float) -> dict[str, float]:
             except (TypeError, ValueError):
                 continue
             if value > 0:
-                found[key] = value
+                if observed.tzinfo is None:
+                    observed = observed.replace(tzinfo=timezone.utc)
+                found[key] = (value, observed.isoformat(), int(count))
         return found
     except Exception as exc:
         message = str(exc).splitlines()[0]
@@ -351,10 +354,14 @@ def _cached_fresh_connections() -> dict[str, float] | None:
             return None
         if time.monotonic() - _FRESH_CACHE[0] > _FRESH_CACHE_KEEP_S:
             return None
-        return dict(_FRESH_CACHE[1])
+        return {key: row[0] for key, row in _FRESH_CACHE[1].items()}
 
 
 def _fresh_code_live_connections(minutes: float = 15.0) -> dict[str, float]:
+    return {key: row[0] for key, row in _fresh_code_live_readings(minutes).items()}
+
+
+def _fresh_code_live_readings(minutes: float = 15.0) -> _StationReadings:
     """ZINGSA stations that delivered code TEC in the window.
 
     A station is connected when it has a fresh measurement, even if the single

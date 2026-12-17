@@ -110,3 +110,64 @@ def test_dynamic_pressure_npa():
     assert sa._dynamic_pressure_npa(5.0, 400.0) == round(1.6726e-6 * 5.0 * 400.0 ** 2, 2)
     assert sa._dynamic_pressure_npa(None, 400.0) is None
 
+
+def test_late_xray_keeps_independent_wind_and_event_feeds(monkeypatch):
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(sa, "_CACHE", {})
+    monkeypatch.setattr(sa, "_LAST_GOOD", None)
+    monkeypatch.setattr(sa, "_nasa_api_key", lambda: ("test", False))
+
+    def fetch(url, **kwargs):
+        if url == sa.NOAA_MAG_1D_URL:
+            return [{"time_tag": now, "bt": 5, "bz_gsm": -3}]
+        if url == sa.NOAA_PLASMA_1D_URL:
+            return [{"time_tag": now, "proton_speed": 420, "proton_density": 3}]
+        if url in (sa.NOAA_XRAY_1D_URL, sa.NOAA_XRAY_7D_URL):
+            return None
+        return []
+
+    monkeypatch.setattr(sa, "_soft_fetch_json", fetch)
+    data = sa.get_solar_activity()
+    assert data["mode"] == "partial"
+    assert data["flux"] is None
+    assert data["solarWind"]["bz"] == -3
+    assert data["solarWind"]["speed"] == 420
+    assert data["donki_status"] == "live"
+
+
+def test_seven_day_goes_can_supply_current_flux(monkeypatch):
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(sa, "_CACHE", {})
+    monkeypatch.setattr(sa, "_LAST_GOOD", None)
+    monkeypatch.setattr(sa, "_LAST_GOOD_TS", 0)
+    monkeypatch.setattr(sa, "_soft_fetch_json", lambda url, **kw: [
+        {"time_tag": now, "energy": "0.1-0.8nm", "flux": 2e-6}
+    ] if url == sa.NOAA_XRAY_7D_URL else None)
+    data = sa.get_solar_activity()
+    assert data["feed_status"]["goes_xray"]["fresh"]
+    assert data["flux"] == 2e-6
+
+
+def test_background_refresh_keeps_previous_values_and_shares_work(monkeypatch):
+    from threading import Event
+    import time
+    previous = {"mode": "partial", "flux": None}
+    monkeypatch.setattr(sa, "_CACHE", {"test": {"ts": time.time() - 40, "data": previous}})
+    monkeypatch.setattr(sa, "_REFRESHES", {})
+    gate = Event()
+    calls = []
+
+    def load():
+        calls.append(1)
+        gate.wait(2)
+        return {"mode": "partial", "flux": 1e-6}
+
+    try:
+        assert sa._cached("test", load) == previous
+        assert sa._cached("test", load) == previous
+    finally:
+        gate.set()
+    assert sa._REFRESHES["test"].result(timeout=3)["flux"] == 1e-6
+    assert len(calls) == 1

@@ -259,12 +259,16 @@ def station_tec_summary(stations, now):
         # 50 TECU cut wrongly blanks Zimbabwe midday EIA values on the news card.
         by_station.setdefault(code, {}).update((time, value) for time, value in readings if 0 < value < 200)
 
+    station_values = {}
     for code, bins in by_station.items():
         readings = sorted(bins.items())
         current = window(readings, now - HOUR, now)
         if not current:
             continue
         prior = window(readings, now - 25 * HOUR, now - 24 * HOUR)
+        if current[-1][0] >= now - 20 * MINUTE:
+            station_values[code] = {"value": statistics.mean(v for _, v in current),
+                                    "time": current[-1][0].isoformat(), "samples": len(current)}
         lat = latitudes[code]
         region = "Northern" if lat > -18.2 else "Central" if lat > -20.2 else "Southern"
         regions[region].append((statistics.mean(value for _, value in current),
@@ -288,6 +292,7 @@ def station_tec_summary(stations, now):
         }
 
     national = summarise([row for rows in regions.values() for row in rows])
+    national["observations"] = station_values
     national["regions_reporting"] = [name for name, rows in regions.items() if rows]
     return national, [{"region": region, **summarise(rows)} for region, rows in regions.items()]
 

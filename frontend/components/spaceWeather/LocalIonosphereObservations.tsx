@@ -11,7 +11,8 @@ import { monitoringFreshness, observationEpoch, observationTime } from "@/lib/mo
 import { formatVtecDisplay, vtecColor } from "@/lib/spaceWeatherMetrics";
 
 function seriesFromHeatmap(heatmap: TecHeatmapResponse | null): LiveStationVtecSeries[] {
-  const observedAt = new Date().toISOString();
+  const observedAt = heatmap?.updated_at;
+  if (!observedAt || monitoringFreshness(observedAt, Date.now(), true) !== "LIVE") return [];
   return (heatmap?.stations ?? [])
     .filter((station) => !isSurveyorGeneral(station.code) && measuredLiveTec(station) != null)
     .map((station) => ({
@@ -33,7 +34,7 @@ function hasFreshGopi(rows: LiveStationVtecSeries[]): boolean {
   );
 }
 
-export default function LocalIonosphereObservations({ now }: { now: number }) {
+export default function LocalIonosphereObservations({ now, onMeanChange }: { now: number; onMeanChange?: (value: number | null) => void }) {
   const [stations, setStations] = useState<LiveStationVtecSeries[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -49,7 +50,9 @@ export default function LocalIonosphereObservations({ now }: { now: number }) {
     };
     const cachedHeat = peekTecHeatmap();
     if (cachedHeat) apply(seriesFromHeatmap(cachedHeat));
+    let stationTime = 0;
     const unsubscribe = subscribeTecHeatmap((heatmap) => {
+      if (Date.now() - stationTime < 90_000) return;
       apply(seriesFromHeatmap(heatmap));
     });
     const loadReadings = () => {
@@ -58,6 +61,7 @@ export default function LocalIonosphereObservations({ now }: { now: number }) {
           if (cancelled) return;
           if (!Array.isArray(rows)) return;
           setRefreshFailed(false);
+          if (hasFreshGopi(rows)) stationTime = Date.now();
           apply(rows);
         })
         .catch(() => {
@@ -93,12 +97,15 @@ export default function LocalIonosphereObservations({ now }: { now: number }) {
       ? "UNAVAILABLE" as const
       : latest
         ? monitoringFreshness(latest.time, now, true, false)
-        : "LIVE" as const;
+        : "UNAVAILABLE" as const;
     return { station, latest, gopi, status };
   });
   const fresh = rows.filter((row) => row.status === "LIVE" && row.gopi != null);
   const values = fresh.map((row) => row.gopi!);
   const mean = values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+  useEffect(() => {
+    if (!loading && now) onMeanChange?.(mean);
+  }, [loading, mean, onMeanChange, now]);
   const rangeMin = values.length ? Math.min(...values) : null;
   const rangeMax = values.length ? Math.max(...values) : null;
   const anyLive = fresh.length > 0;

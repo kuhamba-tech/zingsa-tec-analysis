@@ -35,11 +35,19 @@ function fmtVtec(value: number | null | undefined): string {
   return `${value.toFixed(1)} TECU`;
 }
 
-export default function AskSpaceWeatherAI({ embedded = false }: { embedded?: boolean }) {
+export default function AskSpaceWeatherAI({
+  embedded = false,
+  initiallyOpen = false,
+  initialMetric = null,
+}: {
+  embedded?: boolean;
+  initiallyOpen?: boolean;
+  initialMetric?: SpaceWeatherGraph | null;
+}) {
   const searchParams = useSearchParams();
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>("hub");
-  const [preferredMetric, setPreferredMetric] = useState<SpaceWeatherGraph | null>(null);
+  const [open, setOpen] = useState(initiallyOpen);
+  const [view, setView] = useState<View>(initialMetric ? "ask" : "hub");
+  const [preferredMetric, setPreferredMetric] = useState<SpaceWeatherGraph | null>(initialMetric);
   const [sw, setSw] = useState<SpaceWeatherCurrent | null>(null);
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);

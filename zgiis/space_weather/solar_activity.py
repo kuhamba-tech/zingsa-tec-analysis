@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import datetime
 import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 import os
 from typing import Any, Dict, List, Optional
 
@@ -70,22 +73,42 @@ def _feed_state(*, reachable: bool, timestamp: Any = None, max_age_minutes: floa
     }
 
 
-def _cached(key: str, fetch_fn) -> Dict[str, Any]:
-    import time
+_REFRESH_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="solar-refresh")
+_REFRESH_LOCK = threading.Lock()
+_REFRESHES = {}
 
-    entry = _CACHE.get(key)
-    if entry:
-        cached_data = entry["data"]
-        ttl = (
-            _UNAVAILABLE_CACHE_TTL_SECONDS
-            if isinstance(cached_data, dict) and cached_data.get("mode") == "unavailable"
-            else _CACHE_TTL_SECONDS
+
+def _cached(key: str, fetch_fn, force_refresh=False) -> Dict[str, Any]:
+    """Share a single fetch across boot, dashboard and background callers."""
+    def refresh():
+        try:
+            data = fetch_fn()
+        except Exception as exc:
+            data = _stale_good_or_unavailable(str(exc))
+        if data.get("mode") == "live":
+            _remember_good(data)
+        with _REFRESH_LOCK:
+            _CACHE[key] = {"ts": time.time(), "data": data}
+        return data
+
+    with _REFRESH_LOCK:
+        entry = _CACHE.get(key)
+        age = time.time() - entry["ts"] if entry else float("inf")
+        cached = entry["data"] if entry else {}
+        complete = cached.get("mode") == "live" and all(
+            feed.get("fresh") for feed in cached.get("feed_status", {}).values()
         )
-        if time.time() - entry["ts"] < ttl:
-            return cached_data
-    data = fetch_fn()
-    _CACHE[key] = {"ts": time.time(), "data": data}
-    return data
+        # Refresh early while the previous observations are still usable.
+        interval = 120 if complete else _UNAVAILABLE_CACHE_TTL_SECONDS
+        if not force_refresh and age < interval:
+            return cached
+        pending = _REFRESHES.get(key)
+        if pending is None or pending.done():
+            pending = _REFRESH_POOL.submit(refresh)
+            _REFRESHES[key] = pending
+        if not force_refresh and age < _CACHE_TTL_SECONDS and cached.get("mode") in ("live", "partial"):
+            return cached
+    return pending.result()
 
 
 def _fetch_json(url: str, *, timeout: int | None = None) -> Any:
@@ -222,9 +245,9 @@ def _resolve_event_feeds(
     noaa_kp_raw = results.get("noaa_kp")
 
     if need_noaa:
-        if noaa_flares_raw is None and (using_demo or flares is None):
+        if "noaa_flares" not in results and (using_demo or flares is None):
             noaa_flares_raw = _soft_fetch_json(NOAA_FLARES_7D_URL)
-        if noaa_kp_raw is None and (using_demo or storms is None):
+        if "noaa_kp" not in results and (using_demo or storms is None):
             noaa_kp_raw = _soft_fetch_json(NOAA_KP_FORECAST_URL)
 
     if flares is None:
@@ -247,7 +270,7 @@ def _resolve_event_feeds(
     has_events = bool(flares or cmes or storms)
     noaa_used = any(s.startswith("noaa_") for s in sources)
 
-    if has_events and not using_demo and not noaa_used:
+    if not need_noaa:  # Three successful empty arrays mean zero recorded events.
         donki_status = "live"
         donki_note = "NASA DONKI live feed."
     elif has_events:
@@ -284,8 +307,6 @@ def _event_feed_source(sources: list[str], donki_status: str) -> str:
 
 def _remember_good(payload: Dict[str, Any]) -> Dict[str, Any]:
     global _LAST_GOOD, _LAST_GOOD_TS
-    import time
-
     if payload.get("mode") == "live":
         _LAST_GOOD = dict(payload)
         _LAST_GOOD_TS = time.time()
@@ -293,8 +314,6 @@ def _remember_good(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _stale_good_or_unavailable(error: str) -> Dict[str, Any]:
-    import time
-
     if _LAST_GOOD and (time.time() - _LAST_GOOD_TS) <= _LAST_GOOD_MAX_AGE_SECONDS:
         stale = dict(_LAST_GOOD)
         stale["mode"] = "stale"
@@ -593,11 +612,11 @@ def get_unavailable_solar_activity(error: str) -> Dict[str, Any]:
     }
 
 
-def fetch_solar_activity() -> Dict[str, Any]:
+def fetch_solar_activity(force_refresh: bool = False) -> Dict[str, Any]:
     """Live NOAA + NASA DONKI fetch — parallel soft fetches so one feed can't block all."""
 
     def _load() -> Dict[str, Any]:
-        from concurrent.futures import ThreadPoolExecutor, as_completed
+        from concurrent.futures import as_completed
 
         _, using_demo = _nasa_api_key()
         jobs: dict[str, tuple[str, int]] = {
@@ -645,8 +664,9 @@ def fetch_solar_activity() -> Dict[str, Any]:
         # is defined from the 0.1–0.8 nm (long) band only.
         xray_rows = xrays_7d if isinstance(xrays_7d, list) and xrays_7d else xrays
         long_band_rows = [
-            row for row in (xray_rows or [])
+            row for product in (xrays, xrays_7d) for row in (product or [])
             if isinstance(row, dict) and row.get("energy") == "0.1-0.8nm" and row.get("time_tag")
+            and _float_or_zero(row.get("flux")) > 0
         ]
         xray_latest = max(long_band_rows, key=lambda row: str(row["time_tag"])) if long_band_rows else {}
         flux = float(xray_latest.get("flux") or 0) if xray_latest else 0.0
@@ -676,11 +696,11 @@ def fetch_solar_activity() -> Dict[str, Any]:
         alert_list = _recent_swpc_alerts(alerts)
 
         xray_time = xray_latest.get("time_tag") if xray_latest else None
-        plasma_time = plasma_latest.get("time_tag") if isinstance(plasma_latest, dict) else None
-        mag_time = mag_latest.get("time_tag") if isinstance(mag_latest, dict) else None
+        plasma_time = _product_value(plasma_rows, plasma_latest, "time_tag")
+        mag_time = _product_value(mag_rows, mag_latest, "time_tag")
         feed_status = {
             "goes_xray": _feed_state(
-                reachable=results["xrays"] is not None,
+                reachable=bool(xray_latest),
                 timestamp=xray_time,
                 max_age_minutes=_NOAA_MAX_AGE_MINUTES,
             ),
@@ -742,7 +762,7 @@ def fetch_solar_activity() -> Dict[str, Any]:
             or xray_latest.get("time_tag")
             or datetime.datetime.utcnow().isoformat() + "Z",
             "flareClass": flare_class,
-            "flux": flux if xray_latest else None,
+            "flux": flux if xray_fresh else None,
             "xraySeries": xray_series,
             "xrayTimeline": xray_timeline,
             "solarWind": {
@@ -769,17 +789,8 @@ def fetch_solar_activity() -> Dict[str, Any]:
             "feed_status": feed_status,
         }
 
-    try:
-        payload = _cached("solar_activity", _load)
-        if payload.get("mode") == "live":
-            return _remember_good(payload)
-        # Don't cache hard-unavailable over a recent good snapshot.
-        return _stale_good_or_unavailable(str(payload.get("error") or "solar feeds unavailable"))
-    except Exception as exc:
-        return _stale_good_or_unavailable(str(exc))
+    return _cached("solar_activity", _load, force_refresh)
 
 
 def get_solar_activity(force_refresh: bool = False) -> Dict[str, Any]:
-    if force_refresh:
-        _CACHE.pop("solar_activity", None)
-    return fetch_solar_activity()
+    return fetch_solar_activity(force_refresh=force_refresh)

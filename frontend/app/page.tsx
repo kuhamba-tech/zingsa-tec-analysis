@@ -7,6 +7,6 @@ import { fetchSpaceWeatherBootstrap } from "@/lib/serverSpaceWeather";
  * delays or blocks the browser /backend fetch.
  */
 export default async function HomePage() {
-  const { sw } = await fetchSpaceWeatherBootstrap();
-  return <HomeClient initialSw={sw} />;
+  const { sw, sa } = await fetchSpaceWeatherBootstrap();
+  return <HomeClient initialSw={sw} initialSolar={sa} />;
 }

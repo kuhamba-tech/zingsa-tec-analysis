@@ -658,6 +658,15 @@ export default function SpaceWeatherClient({
     setSaError(next?.error ?? null);
   }), []);
 
+  // A successful indices request says nothing about the independent solar feeds.
+  useEffect(() => {
+    if (saLoading || (sa?.mode === "live" && !saError)) return;
+    const retry = window.setInterval(() => {
+      if (isDocumentVisible()) void getSolarActivity(false, true).catch(() => null);
+    }, 20_000);
+    return () => window.clearInterval(retry);
+  }, [saLoading, sa?.mode, saError]);
+
   useEffect(() => {
     const tick = () => setNow(Date.now());
     tick();
@@ -789,7 +798,7 @@ export default function SpaceWeatherClient({
         if (prev !== "pending") return prev;
         return peekSpaceWeather() ? "stale" : "down";
       });
-      setSaLoading(false);
+      // Solar requests have their own timeout and settle independently.
     }, watchdogMs);
     const bootStillRunning = () => Boolean(window.__ZGIIS_SW_BOOT_PROMISE);
     const retry1 = window.setTimeout(() => {

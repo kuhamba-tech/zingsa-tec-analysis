@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import PublicNews from "./PublicNews";
 import dynamic from "next/dynamic";
 import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
@@ -981,7 +982,7 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
           Engineers
         </button>
       </div>
-      {!!archiveItems.length && (
+      {audience === "engineers" && !!archiveItems.length && (
         <label className={styles.archiveLabel}>
           Published archive
           <select
@@ -1003,7 +1004,8 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
       )}
     </div>
 
-    {audience === "public" ? (
+    {audience === "public" && <PublicNews solarFeed={solar} current={current} days={outlook} data={liveBulletin} status={bulletinStatus} now={now} />}
+    {audience === "engineers" && (
       <>
         <DeferredMount fallback={<ObservatoryLoading />}>
           <LiveSunEarthObservatory snapshot={observatory} fallbackVtec={liveMeanVtec ?? current?.mean_vtec ?? null} />
@@ -1023,17 +1025,11 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
             <p role="status">{bulletinStatus || "Loading space weather news…"}</p>
           </section>
         )}
-      </>
-    ) : (
-      <>
         <HourlyScienceBulletin
           bulletin={bulletin}
           status={bulletinStatus}
           hideArchivePicker
         />
-        <p className={styles.lead} role="note">
-          The Live Sun–Earth Observatory (SDO textures, Shue magnetopause, solar-wind response) is on the Public News view.
-        </p>
     <section className={`card ${styles.pastHour}`}>
       <SwSectionBanner
         title="Past hour"

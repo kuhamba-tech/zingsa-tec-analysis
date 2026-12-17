@@ -118,7 +118,61 @@ export type EngineerArticle = {
   gps_l1_delay_m: number | null;
 };
 
+type NewsArea = {
+  count: number; mean: number | null; matched: number; median: number | null;
+  low: number | null; high: number | null; direction: number; reference?: number;
+  percent?: number | null; delta?: number; hour_change?: number | null;
+};
+
+export type NewsVisual =
+  | { type: "image"; url: string; alt: string; time?: string | null; caption: string; credit: string }
+  | {
+      type: "station_tec" | "cors_network";
+      points: { code: string; name: string; lat: number; lon: number; value: number | null; percent: number | null }[];
+      unit?: string; time?: string | null; caption: string; credit: string;
+    };
+
+export type NewsStory = {
+  id: string; key: string; template: string; category: string; categories: string[];
+  severity: number; status: "open" | "resolved" | "superseded" | "closed" | "live";
+  headline: string; preview: string; body: string[]; sources: string[]; visual: NewsVisual | null;
+  reading_minutes: number; analysis_url: string; links: { label: string; url: string }[];
+  published_at: string; updated_at: string; version: number; parent_id: string | null;
+  updates: { at: string; note: string }[];
+};
+
+export type NewsTodayItem = {
+  key: string; label: string; status: string; detail: string | null; tone: "ok" | "watch" | "alert" | "off";
+};
+
+export type NewsToday = {
+  assessed: string | null; updated: string; items: NewsTodayItem[];
+  answers: { international: string; zimbabwe: string; meaning: string };
+};
+
+export type NewsOutlook = {
+  updated: string;
+  verified_international: {
+    source: string; status: string;
+    days: { date: string; max_kp: number; level: string; issued_utc: string; confidence: string;
+      probabilities: Record<string, number> }[];
+  };
+  current_zimbabwe: { status: string; assessed: string | null; deviation: number | null; matched: number; total: number };
+  conditional_local: { statements: string[]; status: string; basis: string };
+  zimbabwe_forecast: { available: boolean; status: string; note: string };
+};
+
 export type HourlyScience = {
+  news_today?: NewsToday;
+  news_outlook?: NewsOutlook;
+  news_candidates?: NewsStory[];
+  public_news?: {
+    national: NewsArea; regions: Record<string, NewsArea>; total: number;
+    kp: number | null; kp_time: string | null; assessed: string; latest: string | null;
+    recent_storm: string | null; lesson: string; window: number;
+    event: { key: string; kind: string; storm: number; direction: number; area: string | null; first: string };
+    weekly: Array<{ date: string } & Record<string, number | string | null>>;
+  };
   headline: string;
   summary: string[];
   sections: { title: string; observations: string[]; interpretation: string; coverage: string }[];

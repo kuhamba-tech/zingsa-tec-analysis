@@ -542,9 +542,12 @@ export const getSolarActivity = (forceRefresh = false, requireNetwork = false) =
   const profile = getLoadProfile();
   const coldSolarTimeout =
     profile.tv || profile.lightPayload ? 8_000 : SOLAR_TIMEOUT_MS;
+  const fetchSolar = profile.tv || profile.lightPayload
+    ? get<SolarActivityFull>
+    : getWithRetry<SolarActivityFull>;
 
   return dedupeGet(`space-weather/solar-activity${forceRefresh ? ":refresh" : ""}${requireNetwork ? ":verified" : ""}`, () =>
-    getWithRetry<SolarActivityFull>(
+    fetchSolar(
       "/space-weather/solar-activity",
       { _ts: Date.now(), ...(forceRefresh ? { force_refresh: "true" } : {}) },
       forceRefresh ? SOLAR_TIMEOUT_MS : cached ? SW_FAST_TIMEOUT_MS : coldSolarTimeout,

@@ -162,6 +162,27 @@ class AdvisoryCentreDB:
         finally:
             conn.close()
 
+    def public_news_history(self, end):
+        """Read compact observations only from published hourly bulletins."""
+        conn, factory = self._conn()
+        try:
+            with conn.cursor(cursor_factory=factory) as cur:
+                cur.execute("SET LOCAL statement_timeout = '3000ms'")
+                cur.execute("""
+                    SELECT payload #>> '{hourly_bulletin,period_end}' AS observed,
+                           payload #> '{hourly_bulletin,public_news,stations}' AS stations,
+                           payload #> '{hourly_bulletin,public_news,regions}' AS regions,
+                           payload #> '{hourly_bulletin,public_news,event}' AS event,
+                           payload #> '{hourly_bulletin,metrics,kp,latest}' AS kp
+                    FROM space_weather_advisory_log
+                    WHERE state = 'published' AND payload ? 'hourly_bulletin'
+                      AND issued_utc >= %s - interval '29 days' AND issued_utc <= %s
+                    ORDER BY issued_utc DESC LIMIT 700
+                """, (end, end))
+                return [dict(row) for row in cur.fetchall()]
+        finally:
+            conn.close()
+
     def hourly_news(self, *, reference: str | None = None, limit: int = 24):
         """Return public hourly records. Drafts and withdrawn records stay private."""
         conn, cursor_factory = self._conn()

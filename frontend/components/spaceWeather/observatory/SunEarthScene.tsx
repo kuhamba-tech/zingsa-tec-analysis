@@ -477,6 +477,7 @@ function EarthSphere({ detail, illustration, orientation }: {
           <meshBasicMaterial color="#fbbf24" />
         </mesh>
       </group>
+      {/* Cyan ionosphere rim — matches the classic FROM THE SUN TO EARTH diagram. */}
       <mesh>
         <sphereGeometry args={[EARTH_R * 1.115, detail, detail]} />
         <shaderMaterial
@@ -504,35 +505,34 @@ function EarthSphere({ detail, illustration, orientation }: {
           `}
         />
       </mesh>
-      {illustration && (
-        <mesh>
-          <sphereGeometry args={[EARTH_R * 1.22, detail, detail]} />
-          <shaderMaterial
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            vertexShader={`
-              varying vec3 viewNormal;
-              varying vec3 viewDirection;
-              void main() {
-                vec4 eye = modelViewMatrix * vec4(position, 1.0);
-                viewNormal = normalize(normalMatrix * normal);
-                viewDirection = normalize(-eye.xyz);
-                gl_Position = projectionMatrix * eye;
-              }
-            `}
-            fragmentShader={`
-              varying vec3 viewNormal;
-              varying vec3 viewDirection;
-              void main() {
-                float facing = max(0.0, dot(normalize(viewNormal), normalize(viewDirection)));
-                float rim = pow(1.0 - facing, 1.6) * smoothstep(0.0, 0.4, facing);
-                gl_FragColor = vec4(0.78, 0.28, 0.95, rim * 0.85);
-              }
-            `}
-          />
-        </mesh>
-      )}
+      {/* Thin violet shell outside the cyan rim, as on the classic diagram. */}
+      <mesh>
+        <sphereGeometry args={[EARTH_R * 1.22, detail, detail]} />
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          vertexShader={`
+            varying vec3 viewNormal;
+            varying vec3 viewDirection;
+            void main() {
+              vec4 eye = modelViewMatrix * vec4(position, 1.0);
+              viewNormal = normalize(normalMatrix * normal);
+              viewDirection = normalize(-eye.xyz);
+              gl_Position = projectionMatrix * eye;
+            }
+          `}
+          fragmentShader={`
+            varying vec3 viewNormal;
+            varying vec3 viewDirection;
+            void main() {
+              float facing = max(0.0, dot(normalize(viewNormal), normalize(viewDirection)));
+              float rim = pow(1.0 - facing, 1.6) * smoothstep(0.0, 0.4, facing);
+              gl_FragColor = vec4(0.78, 0.28, 0.95, rim * 0.85);
+            }
+          `}
+        />
+      </mesh>
     </group>
   );
 }
@@ -730,7 +730,18 @@ function MagnetopauseArc({ standoffRe, alpha, southward }: {
     return new THREE.Vector3(EARTH_X - r * Math.cos(theta), r * Math.sin(theta), 0);
   }), [standoffRe, alpha]);
 
-  return <GlowingLine points={points} color={southward ? "#f080ff" : "#c05cff"} />;
+  // Magenta/purple dayside shield arc, matching the classic diagram bow boundary.
+  return <GlowingLine points={points} color={southward ? "#f080ff" : "#d060ff"} opacity={0.95} />;
+}
+
+function BowShockArc({ standoffRe, alpha }: { standoffRe: number; alpha: number }) {
+  const points = useMemo(() => Array.from({ length: 49 }, (_, index) => {
+    const theta = (index / 48 - 0.5) * Math.PI * 0.88;
+    const r = shueRadiusRe(theta, THREE.MathUtils.clamp(standoffRe, 8, 13), alpha) * RE + 0.42;
+    return new THREE.Vector3(EARTH_X - r * Math.cos(theta), r * Math.sin(theta), 0);
+  }), [standoffRe, alpha]);
+
+  return <GlowingLine points={points} color="#e8b04a" opacity={0.72} />;
 }
 
 function MagneticFieldLines({
@@ -745,25 +756,33 @@ function MagneticFieldLines({
   tailStretch: number;
 }) {
   const lines = useMemo(() => {
-    const dayside = THREE.MathUtils.clamp(standoffRe * RE, 1.6, 2.6);
-    const tail = 4.95 + Math.min(1.35, (tailStretch - 1) * 1.15);
+    // Classic diagram style: nested near-circular rings with only mild nightside stretch.
+    const outer = THREE.MathUtils.clamp(standoffRe * RE * 0.92, 1.55, 2.35);
+    const stretch = 1 + Math.min(0.28, (tailStretch - 1) * 0.22);
     return Array.from({ length: lineCount }, (_, index) => {
-      const fraction = index / (lineCount - 1);
-      const width = 0.84 + fraction * (dayside - 0.89);
-      const height = 0.72 + fraction * 1.82;
-      const extension = (1.24 + fraction * (tail - 1.24)) - width;
-      return Array.from({ length: 81 }, (_, point) => {
-        const angle = point / 80 * Math.PI * 2;
+      const fraction = index / Math.max(1, lineCount - 1);
+      const radius = 1.08 + fraction * (outer - 1.08);
+      const height = radius * (0.98 + fraction * 0.04);
+      const dayRadius = radius * 0.9;
+      const nightRadius = radius * (1.06 + fraction * 0.12 * stretch);
+      return Array.from({ length: 97 }, (_, point) => {
+        const angle = (point / 96) * Math.PI * 2;
         const c = Math.cos(angle);
-        const x = width * c + extension * ((1 + c) / 2) ** 2;
-        return new THREE.Vector3(EARTH_X + x, height * Math.sin(angle), -0.08);
+        const s = Math.sin(angle);
+        // Blend from dayside (sunward, −x) to nightside (+x) without a long magnetotail.
+        const radial = dayRadius + (nightRadius - dayRadius) * ((1 + c) / 2);
+        return new THREE.Vector3(EARTH_X + radial * c, height * s, -0.08);
       });
     });
   }, [lineCount, standoffRe, tailStretch]);
 
   return lines.map((points, index) => (
-    <GlowingLine key={index} points={points}
-      color={southward ? "#668cff" : "#309dff"} opacity={0.58 + index / lines.length * 0.26} />
+    <GlowingLine
+      key={index}
+      points={points}
+      color={southward ? "#5a8cff" : "#2f9dff"}
+      opacity={0.68 + index / lines.length * 0.28}
+    />
   ));
 }
 
@@ -869,11 +888,12 @@ function Magnetosphere({
   const stretch = illustrated?.tailStretch ?? 1;
   return (
     <group>
+      <BowShockArc standoffRe={r0} alpha={flaring} />
       <MagnetopauseArc standoffRe={r0} alpha={flaring} southward={southward} />
       <MagneticFieldLines
         standoffRe={r0}
         southward={southward}
-        lineCount={isMobile ? 5 : 8}
+        lineCount={isMobile ? 6 : 9}
         tailStretch={stretch}
       />
       <AuroralOvals

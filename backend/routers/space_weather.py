@@ -1523,7 +1523,14 @@ async def _science_bulletin(now: datetime):
             log.warning("Hourly science bulletin source unavailable: %s", name, exc_info=True)
             return fallback
 
-    monitor, brief, history, forecast, regional, roti, gradients, asysym = await asyncio.gather(
+    from zgiis.db.advisory_centre_db import AdvisoryCentreDB
+    from zgiis.space_weather.public_news import build_news
+
+    def published_history():
+        db = AdvisoryCentreDB()
+        return db.public_news_history(now) if db.ready else []
+
+    monitor, brief, history, forecast, regional, roti, gradients, asysym, archive = await asyncio.gather(
         source("heliospheric", asyncio.to_thread(build_heliospheric_monitor), {}),
         source("solar brief", asyncio.to_thread(build_solar_brief), {}),
         source("recorded timelines", timelines(max_points=2000), SpaceWeatherTimelines()),
@@ -1534,6 +1541,7 @@ async def _science_bulletin(now: datetime):
         source("CORS ROTI", asyncio.to_thread(zimbabwe_roti, Response()), {}),
         source("TEC gradients", tec_gradients(), {}),
         source("Kyoto SYM-H", asyncio.to_thread(fetch_asysym, 6), {}),
+        source("public news history", asyncio.to_thread(published_history), []),
     )
     local_roti = [row for row in roti.get("stations", []) if (when := stamp(row.get("observed_at"))) and now - HOUR < when <= now and numeric(row.get("roti"))]
     gradient_time = stamp(gradients.get("window_end"))
@@ -1545,15 +1553,75 @@ async def _science_bulletin(now: datetime):
         "station_tec_feed_available": bool(regional),
     }
     rows = [row.model_dump() if isinstance(row, BaseModel) else row for row in regional]
-    return build_hourly_bulletin(
+    bulletin = build_hourly_bulletin(
         monitor=monitor, brief=brief, timelines=history.model_dump(), outlook=forecast,
         now=now, stations=rows, local=local, asysym=asysym.get("rows") or [],
     )
 
 
+    try:
+        bulletin["public_news"] = build_news(bulletin, archive, now)
+    except Exception:
+        log.exception("Public news analysis unavailable")
+    try:
+        from zgiis.space_weather.news_engine import assess, live_view
+
+        layer = assess(bulletin, now)
+        bulletin["news_today"] = layer["today"]
+        bulletin["news_outlook"] = layer["outlook"]
+        bulletin["news_candidates"] = live_view(layer["candidates"], now)
+    except Exception:
+        log.exception("Public news summary unavailable")
+    return bulletin
+
+
 @router.get("/hourly-science")
 async def hourly_science(_=Depends(require_api_key)):
     return await _science_bulletin(datetime.now(timezone.utc))
+
+
+@router.get("/news/stories")
+def news_stories(
+    category: str | None = Query(None, pattern=r"^[a-z]{3,20}$"),
+    limit: int = Query(60, ge=1, le=100),
+    _=Depends(require_api_key),
+):
+    """Published public stories, newest first. A story may belong to more than one category."""
+    from zgiis.db.news_story_db import PostgresNewsStore
+    from zgiis.space_weather.news_engine import CATEGORIES, public_view
+
+    now = datetime.now(timezone.utc).isoformat()
+    store = PostgresNewsStore()
+    if not store.ready:
+        return {"items": [], "available": False, "generated_at": now}
+    try:
+        rows = store.list(300)
+    except Exception:
+        log.exception("News story archive unavailable")
+        return {"items": [], "available": False, "generated_at": now}
+    if category and category != "latest" and category in dict(CATEGORIES):
+        rows = [row for row in rows if category in (row.get("categories") or [row.get("category")])]
+    return {"items": [public_view(row) for row in rows[:limit]], "available": True, "generated_at": now}
+
+
+@router.post("/news/publish")
+async def publish_news(
+    x_cron_secret: str = Header(default=""),
+    _=Depends(require_api_key),
+):
+    """Scheduled cycle: assess measured conditions, then publish, update or close stories per the policy."""
+    from zgiis.db.news_story_db import PostgresNewsStore
+    from zgiis.space_weather.news_engine import run_publication
+
+    secret = os.getenv("CRON_SECRET")
+    if not secret or not hmac.compare_digest(secret.encode(), x_cron_secret.encode()):
+        raise HTTPException(status_code=403, detail="Cron authorization required")
+    store = await asyncio.to_thread(PostgresNewsStore)
+    if not store.ready:
+        return {"ok": False, "reason": "store_unavailable"}
+    now = datetime.now(timezone.utc)
+    bulletin = await _science_bulletin(now)
+    return await asyncio.to_thread(run_publication, bulletin, store, now)
 
 
 @router.get("/hourly-science/archive")
@@ -1629,6 +1697,8 @@ async def evaluate_forecast_centre(
             }
         else:
             bulletin = await _science_bulletin(end)
+            from zgiis.space_weather.public_news import edit_scheduled
+            await asyncio.to_thread(edit_scheduled, bulletin.get("public_news"))
             result = await asyncio.to_thread(publish_hourly_bulletin, bulletin)
     else:
         result = {}
