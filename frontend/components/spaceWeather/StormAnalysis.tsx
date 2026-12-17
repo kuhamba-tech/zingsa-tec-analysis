@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { getDstComparison, getEquatorialElectricField, getGfzKpAnalysis, getGoesProtonArchive, getGuviOn2Map, getHeliosphericMonitor, getLiveVtecByStation, getPlanetaryAp, getSolarBrief, getTimeSeries, type SolarArchiveDay, type SolarBriefResponse } from "@/lib/api";
+import { getDstComparison, getEquatorialElectricField, getGfzKpAnalysis, getGoesProtonArchive, getGuviOn2Map, getHeliosphericMonitor, getLiveVtecByStation, getPlanetaryAp, getSolarBrief, type SolarArchiveDay, type SolarBriefResponse } from "@/lib/api";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
 import type { GoesXrayRange } from "@/components/spaceWeather/GoesSolarXrayCard";
 import { loadLineChart } from "@/lib/loadLineChart";
@@ -14,12 +14,12 @@ import { startVisiblePolling } from "@/lib/visiblePolling";
 import { runMeanVtecEkf } from "@/lib/meanVtecEkf";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
-import { latBandDiurnalTimeline, utcDaysInStationSeries, ZIMBABWE_LAT_BANDS, type ZimbabweLatBandId } from "@/lib/zimbabweLatBands";
+import { latBandDiurnalTimeline, normalizeStationCode, utcDaysInStationSeries, ZIMBABWE_LAT_BANDS, ZIMBABWE_STATION_LATS, type ZimbabweLatBandId } from "@/lib/zimbabweLatBands";
 import AnalysisSolarDisk from "./AnalysisSolarDisk";
 import SolarActivityLevels from "./SolarActivityLevels";
 import flareTable from "./FlareActivityTable.module.css";
 import styles from "./StormAnalysis.module.css";
-import { buildNetworkMeanVtecSeries, mergeStationVtecHistory, nearestReading, OBSERVATION_READOUT_TOLERANCE_MS, referenceTec, type AnalysisPoint } from "@/lib/stormAnalysis";
+import { buildNetworkMeanVtecSeries, mergeStationVtecHistory, nearestReading, OBSERVATION_READOUT_TOLERANCE_MS, referenceTec, vtecDifferenceHistogram, type AnalysisPoint } from "@/lib/stormAnalysis";
 import {
   analyzeGoesXrayExplanation,
   analyzeImfPanel,
@@ -112,6 +112,7 @@ const HeliosphericKpBars = dynamic(() => import("@/components/spaceWeather/Helio
 const DstKpOverview = dynamic(() => import("@/components/spaceWeather/ZimbabweIonoResponseFigures"), { ssr: false });
 const DstPressureComparison = dynamic(() => import("@/components/spaceWeather/DstPressureComparison"), { ssr: false });
 const ZimbabweMeanDiurnalTec = dynamic(() => import("@/components/charts/ZimbabweMeanDiurnalTec"), { ssr: false });
+const BarChart = dynamic(() => import("@/components/charts/BarChart"), { ssr: false });
 const PROTON_COLORS: Record<string, string> = {
   ">=10 MeV": "#38bdf8",
   ">=50 MeV": "#a78bfa",
@@ -375,73 +376,30 @@ function pollTecArchive(
   let active = true;
   const history = new Map<string, LiveStationVtecSeries[]>();
   const checked = new Set<string>();
-  let bulkStarted = false;
+  const failed = new Set<string>();
   const stop = startVisiblePolling(async () => {
-    if (days.length > 90 && !bulkStarted) {
-      bulkStarted = true;
-      const start = [...days].sort()[0];
-      const end = [...days].sort().at(-1);
-      if (start && end) {
-        const observations = await getTimeSeries({
-          station: stations?.[0],
-          start,
-          end,
-          limit: 200000,
-        }).catch(() => []);
-        if (!active) return;
-        const grouped = new Map<string, LiveStationVtecSeries>();
-        for (const observation of observations) {
-          if (observation.vtec == null) continue;
-          const stationCode = observation.station || stations?.[0] || "network";
-          const series = grouped.get(stationCode) ?? {
-            station: stationCode,
-            name: stationCode,
-            points: [],
-            latest_vtec: null,
-            mean_vtec: null,
-          };
-          series.points.push({
-            time: observation.timestamp,
-            vtec_tecu: observation.vtec,
-            obs_count: 1,
-          });
-          grouped.set(stationCode, series);
-        }
-        const series = [...grouped.values()].map((row) => {
-          row.points.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-          const values = row.points.map((point) => point.vtec_tecu).filter(Number.isFinite);
-          row.latest_vtec = row.points.at(-1)?.vtec_tecu ?? null;
-          row.mean_vtec = values.length
-            ? values.reduce((sum, value) => sum + value, 0) / values.length
-            : null;
-          return row;
-        });
-        publish(series);
-        days.forEach((day) => checked.add(day));
-        progress?.(checked.size, []);
-        return;
-      }
-    }
-    // Keep completed UTC days while retrying missing days and refreshing today's data.
+    // Keep completed UTC days while retrying failed days and refreshing today's data.
     const pending = days.filter(day => day === today || !history.has(day));
     let next = 0;
     const worker = async () => {
       while (active && next < pending.length) {
         const day = pending[next++];
-        const daily = await getLiveVtecByStation(24, 15, 90_000, day, stations).catch(() => []);
+        const daily = await getLiveVtecByStation(24, 15, 90_000, day, stations).catch(() => null);
         if (!active) return;
-        if (daily.some(row => row.points.length)) {
+        if (!daily?.length) failed.add(day);
+        else failed.delete(day);
+        if (daily?.length) {
+          const hasPoints = daily.some(row => row.points.length);
           history.set(day, mergeStationVtecHistory(history.get(day) ?? [], daily, 15));
-          publish([...history.values()].flat());
+          if (hasPoints) publish([...history.values()].flat());
         }
         checked.add(day);
-        if (checked.size < days.length) progress?.(checked.size, []);
+        progress?.(checked.size, [...failed]);
       }
     };
-    // A slow day should not hold up the rest of the month.
-    const workers = days.length > 7 ? 3 : 1;
-    await Promise.all(Array.from({ length: workers }, worker));
-    if (active) progress?.(checked.size, days.filter(day => !history.has(day)));
+    // The backend serializes history queries; avoid queuing requests that time out.
+    await worker();
+    if (active) progress?.(checked.size, [...failed]);
   }, interval);
   return () => { active = false; stop(); };
 }
@@ -471,12 +429,12 @@ export default function StormAnalysis({
   const [helio, setHelio] = useState<HeliosphericMonitorResponse | null>(peekHeliosphericMonitor);
   const [solarBrief, setSolarBrief] = useState<SolarBriefResponse | null>(null);
   const [rows, setRows] = useState<LiveStationVtecSeries[]>([]);
-  const [stationRows, setStationRows] = useState<LiveStationVtecSeries[]>([]);
   const [referenceRows, setReferenceRows] = useState<LiveStationVtecSeries[]>([]);
   const [quietDays, setQuietDays] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tecError, setTecError] = useState<string | null>(null);
   const [referenceError, setReferenceError] = useState<string | null>(null);
+  const [referenceLoading, setReferenceLoading] = useState(true);
   const [picked, setPicked] = useState<number | null>(null);
   const [flareArchive, setFlareArchive] = useState<{ day: string; data: SolarArchiveDay } | null>(null);
   const [checkedTecDays, setCheckedTecDays] = useState(0);
@@ -590,28 +548,32 @@ export default function StormAnalysis({
     setLoading(true);
     return pollTecArchive(archiveDays, today, setRows, 60_000, undefined, (checked, missing) => {
       setCheckedTecDays(checked);
-      if (checked !== archiveDays.length) return;
-      setLoading(false);
-      setTecError(null);
+      setLoading(checked !== archiveDays.length);
+      setTecError(missing.length ? `${missing.length} station archive day(s) could not be loaded and will be retried; displayed data may be incomplete.` : null);
     });
   }, [archiveDays, today]);
 
   useEffect(() => {
-    setStationRows([]);
-    if (!station) return;
-    return pollTecArchive(archiveDays, today, setStationRows, 5 * 60_000, [station]);
-  }, [archiveDays, today, station]);
-
-  useEffect(() => {
     let cancelled = false;
+    const referenceHistory = new Map<string, LiveStationVtecSeries[]>();
     setReferenceRows([]); setQuietDays([]); setReferenceError(null);
+    async function loadReferenceDay(day: string) {
+      const cached = referenceHistory.get(day);
+      if (cached) return cached;
+      const data = await getLiveVtecByStation(24, 15, 90000, day);
+      if (!data.length) throw new Error("Reference archive unavailable");
+      const selected = data.filter(row => normalizeStationCode(row.station) === station);
+      referenceHistory.set(day, selected);
+      return selected;
+    }
     async function loadReference() {
+      setReferenceLoading(true);
       try {
         if (referenceDay) {
-          const data = await getLiveVtecByStation(24, 15, 90000, referenceDay, [station]);
+          const selected = await loadReferenceDay(referenceDay);
           if (!cancelled) {
-            setReferenceRows(data);
-            if (!data.some(row => row.points.length)) setReferenceError("Reference archive unavailable.");
+            setReferenceRows(selected);
+            setReferenceError(selected.some(row => row.points.length) ? null : "No observations for the reference day.");
           }
           return;
         }
@@ -620,7 +582,7 @@ export default function StormAnalysis({
         const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
         const yesterday = new Date(Date.parse(today) - 86400000).toISOString().slice(0, 10);
         const end = monthEnd < yesterday ? monthEnd : yesterday;
-        const quietReference = await getGfzKpAnalysis(monthStart, end, station);
+        const quietReference = await getGfzKpAnalysis(monthStart, end, station, false);
         const ranked = quietReference.series
           .filter(row => row.date >= monthStart && row.date <= end && row.ap_daily != null)
           .sort((a, b) => a.ap_daily! - b.ap_daily! || a.date.localeCompare(b.date));
@@ -628,29 +590,36 @@ export default function StormAnalysis({
         const history: LiveStationVtecSeries[] = [];
         for (const candidate of ranked) {
           if (cancelled || chosen.length === 5) break;
-          const daily = await getLiveVtecByStation(24, 15, 90000, candidate.date, [station]);
-          if (!daily.some(row => row.points.some(point => point.vtec_tecu > 0 && point.vtec_tecu <= 50))) continue;
+          const selected = await loadReferenceDay(candidate.date);
+          if (!selected.some(row => row.points.some(point => point.vtec_tecu > 0 && point.vtec_tecu <= 50))) continue;
           chosen.push(candidate.date);
-          history.push(...daily);
+          history.push(...selected);
         }
         if (cancelled) return;
         setQuietDays(chosen);
         setReferenceRows(history);
-        if (chosen.length < 5) setReferenceError(`Only ${chosen.length} of 5 quiet reference days have usable station VTEC.`);
+        setReferenceError(chosen.length < 5 ? `Only ${chosen.length} of 5 quiet reference days have usable station VTEC.` : null);
       } catch {
-        if (!cancelled) setReferenceError("The quiet reference could not be loaded.");
+        if (!cancelled) setReferenceError("The quiet reference could not be loaded; retrying automatically.");
+      } finally {
+        if (!cancelled) setReferenceLoading(false);
       }
     }
-    void loadReference();
-    return () => { cancelled = true; };
+    const stop = startVisiblePolling(loadReference, 60_000);
+    return () => { cancelled = true; stop(); };
   }, [referenceDay, station, endDay, today]);
 
   const measurements = useMemo(() => {
-    const normalize = (code: string) => code.toLowerCase().replace(/_+$/, "");
-    const fromRows = (data: LiveStationVtecSeries[]) => data.filter(row => normalize(row.station) === normalize(station)).flatMap(row => row.points.map(point => ({ time: Date.parse(point.time), value: point.vtec_tecu })));
-    return referenceTec(fromRows(stationRows), fromRows(referenceRows), referenceDay ? 1 : 5)
-      .filter(point => point.time >= domain.min && point.time < domain.max);
-  }, [stationRows, referenceRows, referenceDay, station, domain]);
+    const stationData = rows.filter(row => normalizeStationCode(row.station) === station);
+    const reference = referenceRows.filter(row => normalizeStationCode(row.station) === station)
+      .flatMap(row => row.points.map(point => ({ time: Date.parse(point.time), value: point.vtec_tecu })));
+    return referenceTec(buildNetworkMeanVtecSeries(stationData, domain.min, domain.max), reference, referenceDay ? 1 : 5);
+  }, [rows, referenceRows, referenceDay, station, domain]);
+  const histogram = useMemo(() => vtecDifferenceHistogram(measurements), [measurements]);
+  const stationOptions = useMemo(() => [...new Set([
+    station,
+    ...rows.map(row => normalizeStationCode(row.station)).filter(code => Object.hasOwn(ZIMBABWE_STATION_LATS, code)),
+  ])].sort(), [rows, station]);
   const networkMean = useMemo(
     () => buildNetworkMeanVtecSeries(rows, domain.min, domain.max),
     [rows, domain],
@@ -927,8 +896,9 @@ export default function StormAnalysis({
         <input aria-label="Move pink analysis marker" aria-valuetext={markerLabel} type="range" min={domain.min} max={domain.max - 60000} step={60000} value={Math.min(selectedTime, domain.max - 60000)} onChange={event => pick(Number(event.target.value))} />
       </label>
     </details>
-    {(error || referenceError) && <p role="status">{[error, referenceError].filter(Boolean).join(" ")}</p>}
+    {(error || tecError) && <p role="status">{[error, tecError].filter(Boolean).join(" ")}</p>}
     {loading && <p role="status">Loading station archive... {checkedTecDays} of {archiveDays.length} UTC days checked.</p>}
+    {loading && days > 90 && <p>Long windows load measured station data day by day and can take considerable time. Narrow the window for faster results.</p>}
     {days >= 30 && <p>Solar wind, IMF and proton charts can have gaps where archived observations are unavailable.</p>}
     <div style={{ marginBottom: "1rem" }}>
       <SolarFlareMonthChart key={`${domain.min}/${endDay}`} showDailyStorms start={new Date(domain.min).toISOString().slice(0, 10)} end={endDay} />
@@ -1160,6 +1130,27 @@ export default function StormAnalysis({
     <AnalysisMarker layout={plotLayout} domain={domain} selectedTime={selectedTime}
       flarePeaks={chartFlarePeaks} selectedFlare={selectedFlare} pick={pick} />
     </div>
+    <section className="card" aria-label="Zimbabwe delta VTEC histogram">
+      <h3>Zimbabwe ΔVTEC histogram</h3>
+      <p>Distribution of observed minus quiet-reference VTEC for one Zimbabwe CORS station in the selected Analysis window.</p>
+      <div className={styles.controls}>
+        <label>CORS station
+          <select value={station} onChange={event => setStation(event.target.value)}>
+            {stationOptions.map(code => <option key={code} value={code}>{code.toUpperCase()}</option>)}
+          </select>
+        </label>
+      </div>
+      <p>ΔVTEC (TECU) = observed − quiet reference, matched by UTC quarter-hour. The quiet reference averages five completed days from the analysis end month, ranked by GFZ daily Ap, with all five days required per bin.</p>
+      {quietDays.length > 0 && <p>Reference days (UTC): {quietDays.join(", ")}.</p>}
+      {referenceLoading ? <p role="status">Loading the quiet reference for {station.toUpperCase()}…</p>
+        : histogram ? <>
+          <p>Samples: {histogram.count} · Mean: {histogram.mean.toFixed(2)} TECU · Standard deviation: {histogram.standardDeviation.toFixed(2)} TECU · Range: {histogram.minimum.toFixed(2)} to {histogram.maximum.toFixed(2)} TECU</p>
+          <p>|ΔVTEC| &gt; 5 TECU: {histogram.over5.toFixed(1)}% · |ΔVTEC| &gt; 10 TECU: {histogram.over10.toFixed(1)}%</p>
+          <BarChart labels={histogram.labels} values={histogram.percentages} yLabel="Samples (%)" xLabel="ΔVTEC (TECU), 1 TECU bins" color="#315dff" height={360} yMin={0} />
+        </> : <p role="status">{loading ? "Loading station observations…" : "No matched station observations and quiet-reference values are available for this window."}</p>}
+      {referenceError && <p role="status">{referenceError}</p>}
+      <p>This histogram uses signed differences in TECU, not the normalized percentage ΔVTEC = 100 × (observed − quiet reference) / quiet reference. A deviation alone does not establish a geomagnetic storm.</p>
+    </section>
     <p>ΔVTEC = 100 × (observed − quiet reference) / quiet reference. The default uses the analysis end month and ranks completed days with station data by GFZ daily Ap. Each UTC quarter-hour requires measurements from all five reference days, weighted equally. The ±25% guides follow <a href="https://doi.org/10.5140/JASS.2026.43.2.93" target="_blank" rel="noreferrer">Guibula et al. (2026)</a>.</p>
   </section>;
 }

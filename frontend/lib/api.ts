@@ -507,7 +507,15 @@ export const getDailyOutlook = () =>
 
 export const getHourlyScience = () =>
   dedupeGet("space-weather/hourly-science", () =>
-    get<import("./hourlyScience").HourlyScience>("/space-weather/hourly-science", undefined, 35_000),
+    get<import("./hourlyScience").HourlyScience>("/space-weather/hourly-science", undefined, 55_000),
+  );
+
+/** Published public news stories (persisted by the scheduled publication cycle), newest first. */
+export const getNewsStories = () =>
+  dedupeGet("space-weather/news-stories", () =>
+    get<{ items: import("./hourlyScience").NewsStory[]; available: boolean; generated_at: string }>(
+      "/space-weather/news/stories", { limit: 60 }, 15_000,
+    ),
   );
 
 export const getHourlyScienceArchive = (reference?: string) =>

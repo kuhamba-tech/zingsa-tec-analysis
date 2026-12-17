@@ -856,6 +856,98 @@ def _history_database_dsns() -> list[str]:
     return seen
 
 
+_BASELINE_CACHE: dict[str, object] = {"key": None, "rows": []}
+
+
+def _build_station_baseline(end: datetime, days: int = 27) -> list[dict]:
+    """Measured station VTEC for the same hour on each of the previous ``days`` days.
+
+    Returns archive-shaped records (``observed`` plus per-station ``value``, ``time``
+    and ``samples``) so the public-news comparison can use the stored measurements
+    immediately, instead of waiting for published hourly bulletins to accumulate.
+    Values use the same filters and 15-minute bins as the live station values.
+    Nothing is estimated: a day or station with no stored data is simply absent.
+    """
+    import psycopg2
+
+    step = 900
+    anchor = datetime.fromtimestamp(int(end.timestamp() // step) * step, tz=timezone.utc)
+    cached = _BASELINE_CACHE.get("key")
+    # The news comparison tolerates 30 minutes, so a baseline anchored in the last 20 minutes is still valid.
+    if cached and cached[1] == days and timedelta(0) <= anchor - cached[0] <= timedelta(minutes=20):
+        return list(_BASELINE_CACHE["rows"])  # type: ignore[arg-type]
+    dsns = _history_database_dsns()
+    if not dsns:
+        return []
+    if time.monotonic() < float(_BASELINE_CACHE.get("retry_after") or 0):
+        return []  # a recent read failed; do not make every request wait on it again
+
+    def read_day(n: int):
+        """One small query per day: the planner handles these far better than one batched query."""
+        stop = anchor - timedelta(days=n)
+        for dsn in dsns:
+            conn = None
+            try:
+                conn = psycopg2.connect(dsn, connect_timeout=4)
+                conn.autocommit = True
+                with conn.cursor() as cur:
+                    cur.execute("SET statement_timeout = '7000'")
+                    cur.execute(
+                        f"""
+                        SELECT LOWER(RTRIM(station, '_')), floor(extract(epoch FROM time) / {step}),
+                               MAX(time), AVG(vtec_tecu)
+                        FROM vtec_obs
+                        WHERE time > %s AND time <= %s
+                          AND vtec_tecu > 0 AND vtec_tecu < 200
+                          AND elevation_deg >= {ELEVATION_MIN_DEG:g}
+                          AND tec_method LIKE %s AND tec_method NOT LIKE 'dlr_%%'
+                        GROUP BY 1, 2
+                        """,
+                        ((stop - timedelta(hours=1)).isoformat(), stop.isoformat(), "%code_live%"),
+                    )
+                    return [(n, *row) for row in cur.fetchall()]
+            except Exception as exc:
+                message = str(exc).splitlines()[0]
+                if "://" in message or "@" in message:
+                    message = type(exc).__name__
+                log.warning("station baseline day %s read failed: %s", n, message[:200])
+            finally:
+                if conn is not None:
+                    conn.close()
+        return None
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(read_day, range(1, days + 1)))
+    rows = [row for day in results if day for row in day]
+    if not rows:
+        _BASELINE_CACHE["retry_after"] = time.monotonic() + 120
+        return []
+    bins: dict[tuple[int, str], list[tuple[datetime, float]]] = {}
+    for n, station, _bucket, observed_at, vtec in rows:
+        if not isinstance(observed_at, datetime):
+            continue
+        if observed_at.tzinfo is None:
+            observed_at = observed_at.replace(tzinfo=timezone.utc)
+        try:
+            bins.setdefault((int(n), str(station)), []).append((observed_at, float(vtec)))
+        except (TypeError, ValueError):
+            continue
+    by_day: dict[int, dict[str, dict]] = {}
+    for (n, station), points in bins.items():
+        by_day.setdefault(n, {})[station] = {
+            "value": sum(value for _, value in points) / len(points),
+            "time": max(when for when, _ in points).isoformat(),
+            "samples": len(points),
+        }
+    result = [
+        {"observed": (anchor - timedelta(days=n)).isoformat(), "stations": stations,
+         "regions": None, "event": None, "kp": None}
+        for n, stations in sorted(by_day.items())
+    ]
+    _BASELINE_CACHE.update(key=(anchor, days), rows=result)
+    return list(result)
+
+
 def _build_live_vtec_by_station(
     *,
     hours: float,

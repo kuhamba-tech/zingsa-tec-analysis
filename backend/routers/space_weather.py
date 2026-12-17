@@ -1509,7 +1509,7 @@ async def advisory_centre_current(
 
 
 async def _science_bulletin(now: datetime):
-    from backend.routers.live import _build_live_vtec_by_station
+    from backend.routers.live import _build_live_vtec_by_station, _build_station_baseline
     from backend.routers.tec import tec_gradients, zimbabwe_roti
     from zgiis.space_weather.heliospheric_monitor import build_heliospheric_monitor
     from zgiis.space_weather.hourly_bulletin import HOUR, build_hourly_bulletin, numeric, stamp
@@ -1530,7 +1530,7 @@ async def _science_bulletin(now: datetime):
         db = AdvisoryCentreDB()
         return db.public_news_history(now) if db.ready else []
 
-    monitor, brief, history, forecast, regional, roti, gradients, asysym, archive = await asyncio.gather(
+    monitor, brief, history, forecast, regional, roti, gradients, asysym, archive, baseline = await asyncio.gather(
         source("heliospheric", asyncio.to_thread(build_heliospheric_monitor), {}),
         source("solar brief", asyncio.to_thread(build_solar_brief), {}),
         source("recorded timelines", timelines(max_points=2000), SpaceWeatherTimelines()),
@@ -1542,7 +1542,11 @@ async def _science_bulletin(now: datetime):
         source("TEC gradients", tec_gradients(), {}),
         source("Kyoto SYM-H", asyncio.to_thread(fetch_asysym, 6), {}),
         source("public news history", asyncio.to_thread(published_history), []),
+        # Same-hour station readings from earlier days, measured and stored. This supplies the "typical level"
+        # immediately; the published-bulletin archive takes over as it accumulates.
+        source("station baseline", asyncio.to_thread(_build_station_baseline, now), []),
     )
+    archive = [*archive, *baseline]
     local_roti = [row for row in roti.get("stations", []) if (when := stamp(row.get("observed_at"))) and now - HOUR < when <= now and numeric(row.get("roti"))]
     gradient_time = stamp(gradients.get("window_end"))
     gradient = gradients.get("spatial_max_tecu_per_deg") if gradients.get("available") and gradient_time and now - HOUR < gradient_time <= now else None

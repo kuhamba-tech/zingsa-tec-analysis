@@ -177,7 +177,8 @@ def _deviation(f: dict) -> float | None:
 def _flagged(f: dict, sign: int | None = None) -> list[tuple[str, dict]]:
     """Assessed regions whose readings stand out from their own recent history."""
     rows = [(band, r) for band, r in f["regions"].items()
-            if r["assessable"] and r["direction"] and (sign is None or r["direction"] == sign)]
+            if r["assessable"] and r["direction"] and r["percent"] is not None
+            and (sign is None or r["direction"] == sign)]
     return sorted(rows, key=lambda item: abs(item[1]["percent"] or 0), reverse=True)
 
 
@@ -303,6 +304,17 @@ def _gnss_text(f: dict) -> str:
     return PENDING
 
 
+def _deviation_detail(f: dict, deviation: float | None) -> str | None:
+    """Say plainly when a sizeable difference is still inside normal day-to-day variation."""
+    if deviation is None:
+        return None
+    base = "Compared with the same hour on recent days"
+    if f["national"].get("direction") or abs(deviation) < 10:
+        return base
+    return (f"{base}. {'Lower' if deviation < 0 else 'Higher'} than the recent average, but within the normal "
+            "day-to-day variation, so it is not flagged as a disturbance")
+
+
 def build_today(bulletin: dict, f: dict, outlook: dict) -> dict:
     """The national daily summary: what is happening, how Zimbabwe responds, and what it means."""
     regions = [(band, r) for band, r in f["regions"].items() if r["assessable"] and r["percent"] is not None]
@@ -344,7 +356,7 @@ def build_today(bulletin: dict, f: dict, outlook: dict) -> dict:
              tone=_tone(iono) if iono in (PENDING, UNAVAILABLE) else ("ok" if "Within" in iono else "watch")),
         dict(key="tec_deviation", label="National TEC deviation",
              status=f"{deviation:+.1f}% from typical" if deviation is not None else PENDING,
-             detail="Compared with the same time on recent days" if deviation is not None else None,
+             detail=_deviation_detail(f, deviation),
              tone="off" if deviation is None else "ok"),
         dict(key="regional", label="Most significant regional observation",
              status=(f"{peak[0]} Zimbabwe {peak[1]['percent']:+.1f}%" if peak else PENDING),
@@ -369,12 +381,30 @@ def build_today(bulletin: dict, f: dict, outlook: dict) -> dict:
 
 # ----------------------------------------------------------------- stories
 
+SECTION_TITLES = (
+    ("what", "What happened"),
+    ("why", "Why it happened"),
+    ("now", "What is happening now"),
+    ("affects", "How it affects Zimbabwe"),
+    ("next", "What happens next"),
+)
+
+
+def _five(what, why, now, affects, upcoming) -> list[dict]:
+    """The five questions every news story answers, in order. Empty answers are left out, never invented."""
+    return [dict(key=key, title=title, text=text)
+            for (key, title), text in zip(SECTION_TITLES, (what, why, now, affects, upcoming)) if text]
+
+
 def _story(template, category, severity, headline, body, *, f, sources, visual=None, evidence=None,
            fingerprint="", kind="event", also=(), key=None, preview=None, links=None, parent=None):
     body = [paragraph for paragraph in body if paragraph]
+    sections = body if body and isinstance(body[0], dict) else []
+    if sections:
+        body = [section["text"] for section in sections]
     return dict(
         template=template, category=category, categories=[category, *also], severity=severity, kind=kind,
-        key=key, headline=headline, preview=preview or body[0], body=body, sources=list(sources),
+        sections=sections, key=key, headline=headline, preview=preview or body[0], body=body, sources=list(sources),
         visual=visual, evidence=evidence or {}, fingerprint=fingerprint, reading_minutes=_minutes(body),
         analysis_url=ANALYSIS_URL, links=links or [], parent_key=parent,
     )
@@ -387,16 +417,25 @@ def _t_solar(f, cfg):
     m, x = f["m_percent"], f["x_percent"]
     if m is None or x is None or not (m >= cfg["flare_m_percent"] or x >= cfg["flare_x_percent"]):
         return None
-    body = [
-        f"NOAA's Space Weather Prediction Center gives a {m:g}% chance of M-class flares and a {x:g}% chance of "
-        f"X-class flares in its latest forecast (issued {_cat(f['flare_issue'])})."
-        + (f" {f['active_regions']:g} sunspot regions currently face Earth." if f["active_regions"] is not None else "")
-        + (f" The latest GOES X-ray reading is at {f['flux_level']}." if f["flux_level"] else ""),
-        "Radiation from a solar flare reaches Earth in about eight minutes and can disturb shortwave (HF) radio "
-        "on the sunlit side of the planet. Whether a flare also affects the ionosphere above Zimbabwe depends on its "
-        "strength and on the time of day.",
-        _zim_line(f),
-    ]
+    regions = (f"{f['active_regions']:g} sunspot regions currently face Earth. " if f["active_regions"] is not None
+               else "")
+    body = _five(
+        f"The Sun is in an active phase. NOAA's Space Weather Prediction Center gives a {m:g}% chance of M-class "
+        f"flares and a {x:g}% chance of X-class flares in its latest forecast (issued {_cat(f['flare_issue'])}). "
+        "M-class flares are moderate and X-class flares are the most powerful.",
+        "Flares are sudden releases of magnetic energy stored in the twisted magnetic fields above sunspots. "
+        f"{regions}The more numerous and complex these regions are, the more energy is available to be released, "
+        "which is why the forecast chances rise.",
+        (f"The latest GOES X-ray measurement is at {f['flux_level']}, the background level against which any flare "
+         "would stand out. " if f["flux_level"] else "") + _zim_line(f),
+        "The X-rays from a flare reach Earth in about eight minutes and ionise the sunlit upper atmosphere. That can "
+        "disturb shortwave (HF) radio and briefly add electrons that delay satellite navigation signals. The effect "
+        "depends on the flare's strength and on whether Zimbabwe is in daylight when it happens. No impact on "
+        "Zimbabwe has been confirmed.",
+        "Flares cannot be predicted to the hour, so NOAA's chances are updated as the regions evolve. ZINGSA will "
+        "report if its stations record a response. HF radio operators and precision GNSS users should be aware that "
+        "short disturbances are possible during daylight.",
+    )
     return _story("solar_flare_risk", "international", 2 if x >= 25 else 1,
                   "Sun Is Active, With an Elevated Risk of Powerful Solar Flares", body, f=f,
                   sources=[NOAA, SDO, ZINGSA], visual=_sun_visual(f),
@@ -423,16 +462,25 @@ def _t_storm_enhancement(f, cfg):
     percent = _deviation(f)
     raised = _flagged(f, 1)[:2]
     where = (f", with the largest increases over {_join([_place(b) for b, _ in raised])}" if raised else "")
-    body = [
-        f"Global monitors report a {_storm_text(f)}.",
+    body = _five(
+        f"Global monitors report a {_storm_text(f)}, and at the same time ZINGSA's stations show more electrons in "
+        "the upper atmosphere above Zimbabwe than usual.",
+        "A geomagnetic storm begins when the solar wind carries a magnetic field that points opposite to Earth's. "
+        "Energy then flows into the upper atmosphere, driving electric fields and heating that can redistribute "
+        "charged particles and raise electron content in some regions. The two observations coincide; this analysis "
+        "does not prove one caused the other.",
         f"ZINGSA's CORS stations measure electron content about {_pct(percent)} above its recent typical level for "
         f"this time of day, averaged over {f['national']['matched']} of {f['total']} stations{where} "
-        f"(assessed {_cat(f['latest'])}). The two observations coincide; this analysis does not prove one caused the other.",
-        "Higher electron content changes the delay of satellite navigation signals. High-precision users such as "
-        "surveyors, precision farmers and construction teams should check the quality of their positioning "
-        "solutions. ZINGSA cannot confirm positioning errors from these measurements alone.",
-        "ZINGSA continues to monitor conditions and will update this story.",
-    ]
+        f"(assessed {_cat(f['latest'])}). The increase is seen across the network rather than at a single station, "
+        "which points to a regional change rather than a local fault.",
+        "Satellite navigation signals are delayed in proportion to electron content, so a rise changes the delay "
+        "that receivers must correct. High-precision users such as surveyors, precision farmers and construction "
+        "teams should check the quality of their positioning solutions. ZINGSA cannot confirm positioning errors "
+        "from these measurements alone.",
+        "Storm effects on the ionosphere can change over hours as the storm evolves. ZINGSA continues to monitor "
+        "conditions and will update this story. Until then, check solution quality indicators and repeat critical "
+        "measurements where accuracy matters.",
+    )
     powerful = "Powerful " if f["storm"] >= 3 else ""
     return _story("storm_tec_enhancement", "tec", 3 if f["storm"] >= 3 else 2,
                   f"{powerful}Geomagnetic Storm Coincides With Atmospheric Changes Over Zimbabwe", body, f=f,
@@ -451,14 +499,22 @@ def _t_contrast(f, cfg):
     a, b = f["regions"][high]["mean"], f["regions"][low]["mean"]
     if b <= 0 or a - b < cfg["regional_contrast_tecu"] or (a - b) / b < cfg["regional_contrast_ratio"]:
         return None
-    body = [
-        f"{high} stations averaged {a:.1f} TECU against {b:.1f} TECU for {low.lower()} stations, "
-        f"{a - b:.1f} TECU or {100 * (a - b) / b:.0f}% higher (assessed {_cat(f['latest'])}).",
-        f"International geomagnetic activity is below storm level (Kp {f['kp']:g}), so the difference may reflect natural "
-        "variation, including the time of day and the latitude of each station. ZINGSA has not established a "
-        "storm-related disturbance.",
-        "The live TEC map shows every reporting station.",
-    ]
+    body = _five(
+        f"{high} stations are recording more electrons in the atmosphere above them than {low.lower()} stations: "
+        f"{a:.1f} TECU against {b:.1f} TECU, {a - b:.1f} TECU or {100 * (a - b) / b:.0f}% higher "
+        f"(assessed {_cat(f['latest'])}).",
+        "Electron content is not spread evenly. It depends on latitude, on how high the Sun is and on the winds and "
+        "electric fields in the upper atmosphere, so some north-south difference is normal, particularly in "
+        "daylight.",
+        f"International geomagnetic activity is below storm level (Kp {f['kp']:g}) and no region stands out from its own "
+        "recent typical range for this time of day, so the difference is consistent with natural variation. "
+        "ZINGSA has not established a storm-related disturbance.",
+        "Positioning corrections normally account for this natural pattern. The difference matters mainly to users "
+        "comparing measurements made far apart, who may see slightly different signal delays. It does not by itself "
+        "indicate a GNSS problem.",
+        "ZINGSA will report if either region moves outside its typical range. The live TEC map shows every "
+        "reporting station.",
+    )
     return _story("regional_contrast", "regional", 1,
                   f"{high} Zimbabwe Records Higher Electron Content Than {low} Regions", body, f=f,
                   sources=[ZINGSA, NOAA], visual=_tec_visual(f), links=[dict(label="Open the live TEC map", url=MAP_URL)],
@@ -472,17 +528,52 @@ def _t_local_quiet(f, cfg):
     if f["kp"] is None or f["storm"] or not (hour >= 18 or hour < 5) or not raised:
         return None
     band, row = raised[0]
-    body = [
-        f"After sunset, ZINGSA stations in {_place(band)} measured electron content {_pct(row['percent'])} above their "
-        f"recent typical level for this time of day (assessed {_cat(f['latest'])}).",
-        f"International geomagnetic activity is quiet (Kp {f['kp']:g}), so the cause has not been established.",
-        "High-precision GNSS users should monitor positioning quality. ZINGSA cannot confirm positioning errors "
-        "from electron content alone.",
-    ]
+    body = _five(
+        f"After sunset, ZINGSA stations in {_place(band)} recorded more electrons in the upper atmosphere than is "
+        f"usual for this time of night, {_pct(row['percent'])} above their recent typical level "
+        f"(assessed {_cat(f['latest'])}).",
+        "Once the Sun sets, the ionosphere normally loses electrons because sunlight is no longer creating new ones. "
+        "Atmospheric winds and electric fields can still move charged particles around after dark and keep electron "
+        "content higher than expected. ZINGSA has not established which process applies here.",
+        f"International geomagnetic activity is below storm level (Kp {f['kp']:g}), so the increase is not explained "
+        "by a geomagnetic storm. The cause has not been established.",
+        "High electron content alone does not show that signals are unreliable. Rapid, irregular signal changes after "
+        "dark are the main concern for positioning and need their own measurements. High-precision GNSS users should "
+        "monitor positioning quality. ZINGSA cannot confirm positioning errors from electron content alone.",
+        "Night-time enhancements often fade later in the night. ZINGSA will update this story if the increase "
+        "persists or grows, and close it once conditions return to their usual range.",
+    )
     return _story("local_disturbance_quiet", "tec", 2, "Unusual Nighttime Atmospheric Activity Detected Over Zimbabwe",
                   body, f=f, sources=[ZINGSA, NOAA], visual=_tec_visual(f), also=("gnss",),
                   evidence=dict(region=band, percent=row["percent"], kp=f["kp"]),
                   fingerprint=f"{band}:{round(row['percent'] / 5)}")
+
+
+def _t_regional_enhancement_quiet(f, cfg):
+    raised = _flagged(f, 1)
+    if f["kp"] is None or f["storm"] or not 5 <= f["cat"].hour < 18 or not raised:
+        return None
+    band, row = raised[0]
+    percent = row["percent"]
+    body = _five(
+        f"ZINGSA's CORS stations in {_place(band)} are recording more electrons in the upper atmosphere than usual for "
+        f"this time of day, {_pct(percent)} above their recent typical level (assessed {_cat(f['latest'])}).",
+        "In daylight, sunlight creates electrons in the upper atmosphere, and winds and electric fields move them "
+        "around, so electron content varies from day to day even when the Earth's magnetic field is quiet. "
+        "The cause of this local departure has not been established.",
+        f"Global geomagnetic activity is below storm level (Kp {f['kp']:g}), so a geomagnetic storm does not explain "
+        "the increase.",
+        "Satellite signals are delayed in proportion to electron content, so receivers in this region must correct "
+        "for a larger delay than usual. High electron content alone does not establish rapid signal irregularities "
+        "or GPS performance. ZINGSA cannot confirm positioning problems without local receiver measurements.",
+        "ZINGSA will update this story if the difference grows or spreads, and close it once the region returns to its "
+        "usual range. Surveyors and precision agriculture users should check positioning quality if accuracy matters.",
+    )
+    return _story("regional_enhancement_quiet", "tec", 2,
+                  f"{band} Zimbabwe Records Higher Electron Content", body, f=f, sources=[ZINGSA, NOAA],
+                  visual=_tec_visual(f), also=("regional", "gnss"),
+                  evidence=dict(region=band, percent=percent, kp=f["kp"]),
+                  fingerprint=f"{band}:{round(percent / 5)}")
 
 
 def _t_stable(f, cfg):
@@ -490,14 +581,19 @@ def _t_stable(f, cfg):
         return None
     percent = _deviation(f)
     powerful = "Powerful Global Solar Storm" if f["storm"] >= 3 else "Global Geomagnetic Storm"
-    body = [
-        f"Global monitors report a {_storm_text(f)}.",
-        f"ZINGSA's CORS stations measure electron content within its recent typical range for this time of day "
-        f"({percent:+.1f}% from typical across {f['national']['matched']} stations, assessed {_cat(f['latest'])}). "
+    body = _five(
+        f"Global monitors report a {_storm_text(f)}, yet the upper atmosphere above Zimbabwe is behaving normally. "
         "No significant local TEC disturbance was detected in this assessment.",
-        "A global storm does not always disturb the ionosphere above Zimbabwe, and conditions can change, so ZINGSA "
-        "continues to monitor.",
-    ]
+        "A geomagnetic storm deposits most of its energy near the poles. How far its effects reach towards "
+        "lower latitudes depends on the storm's strength and phase and on the local time, so a storm elsewhere does "
+        "not always disturb the ionosphere above Zimbabwe.",
+        f"ZINGSA's CORS stations measure electron content within its recent typical range for this time of day "
+        f"({percent:+.1f}% from typical across {f['national']['matched']} stations, assessed {_cat(f['latest'])}).",
+        "The measurements indicate no ionospheric driver of GNSS error at present, so positioning corrections should "
+        "behave normally. This does not rule out effects at individual sites.",
+        "The storm may still evolve, and ionospheric effects can lag the magnetic activity, so ZINGSA continues to "
+        "monitor and will update this story if conditions change.",
+    )
     return _story("stable_during_storm", "tec", 1,
                   f"Zimbabwe's Upper Atmosphere Remains Stable Despite {powerful}", body, f=f,
                   sources=[NOAA, ZINGSA], visual=_tec_visual(f),
@@ -512,18 +608,30 @@ def _t_negative(f, cfg):
     band, row = lowered[0]
     after_storm = bool(f["recent_storm"]) and f["storm"] == 0 and f["kp"] is not None
     where = "Zimbabwe" if f["national"].get("direction", 0) < 0 else _place(band)
-    body = [
-        f"Electron content over {where} is {_pct(row['percent'])} below its recent typical level for this time of day "
-        f"(assessed {_cat(f['latest'])}), a negative ionospheric disturbance.",
-        (f"The decrease follows the geomagnetic storm recorded at {_cat(f['recent_storm'])} and coincides with the "
-         "global recovery phase. Ionospheric depletions can take longer to recover than Earth's magnetic environment."
-         if after_storm else
-         ("A geomagnetic storm is under way" + (f" (Kp {f['kp']:g})" if f["kp"] is not None else "") + "; the cause of "
-          "the decrease has not been established." if f["storm"] else
-          "No concurrent global geomagnetic storm is reported, so the cause has not been established.")),
-        "Departures from typical electron content in either direction can affect positioning corrections. ZINGSA "
-        "cannot confirm positioning errors from electron content alone.",
-    ]
+    if after_storm:
+        why = ("Storm heating can change the make-up of the upper atmosphere, increasing the gases that remove "
+               "electrons. This 'negative storm' effect can leave electron content depleted well after the magnetic "
+               "disturbance has passed, so the ionosphere recovers more slowly than Earth's magnetic environment.")
+        cause = (f"The decrease follows the geomagnetic storm recorded at {_cat(f['recent_storm'])} and coincides with "
+                 "the global recovery phase, which fits that pattern, but ZINGSA has not proven the link.")
+    else:
+        why = ("Electron content falls when the upper atmosphere produces fewer electrons or loses them faster, which "
+               "can follow changes in the atmosphere's composition, winds or electric fields.")
+        cause = (("A geomagnetic storm is under way" + (f" (Kp {f['kp']:g})" if f["kp"] is not None else "")
+                  + "; the cause of the decrease has not been established.") if f["storm"] else
+                 "Global geomagnetic activity is unavailable, so the cause has not been established."
+                 if f["kp"] is None else
+                 "Global geomagnetic activity is below storm level; the cause has not been established.")
+    body = _five(
+        f"Electron content over {where} has dropped to {_pct(row['percent'])} below its recent typical level for this "
+        f"time of day (assessed {_cat(f['latest'])}), a negative ionospheric disturbance.",
+        why,
+        cause,
+        "Positioning corrections assume typical electron content, so departures in either direction, including "
+        "decreases, can affect their accuracy. ZINGSA cannot confirm positioning errors from electron content alone.",
+        "Depletions usually recover over hours to a day or so. ZINGSA will report when electron content returns to its "
+        "usual range. Precision users should check positioning quality in the meantime.",
+    )
     return _story("negative_disturbance", "tec", 2,
                   f"Electron Content Drops Across {_place(band).title() if where != 'Zimbabwe' else 'Zimbabwe'}"
                   + (" Following Solar Storm" if after_storm else ""), body, f=f,
@@ -535,13 +643,21 @@ def _t_negative(f, cfg):
 def _t_infrastructure(f, cfg):
     if not f["storm"]:
         return None
-    body = [
-        "Geomagnetic storms can induce electric currents in long conductors such as power lines and pipelines. "
-        "These geomagnetically induced currents (GICs) can heat transformers under severe conditions.",
-        f"Global monitors currently report a {_storm_text(f)}. ZINGSA has not confirmed disruptions to Zimbabwe's "
-        "electricity infrastructure from the information available to it.",
-        "Operators follow their own procedures. ZINGSA's GIC monitor shows measurements where they are available.",
-    ]
+    body = _five(
+        f"Global monitors report a {_storm_text(f)}, so ZINGSA is paying closer attention to Zimbabwe's electricity "
+        "infrastructure.",
+        "During a geomagnetic storm, Earth's magnetic field changes quickly. A changing magnetic field induces "
+        "voltages in the ground, and these drive geomagnetically induced currents (GICs) through long conductors "
+        "such as power lines and pipelines.",
+        "The storm is under way now. ZINGSA has not confirmed disruptions to Zimbabwe's electricity infrastructure "
+        "from the information available to it, and storm level alone does not show whether currents are flowing "
+        "in the national grid.",
+        "Under severe conditions GICs can overheat transformers, and long transmission lines are the most exposed. "
+        "The size of any effect depends on the storm's strength, the ground's conductivity and the network design, so "
+        "the risk cannot be stated from the storm level alone.",
+        "Operators follow their own procedures. ZINGSA's GIC monitor shows measurements where they are available, and "
+        "this story will be updated if the storm strengthens or conditions change.",
+    )
     return _story("infrastructure_gic", "infrastructure", 2 if f["storm"] >= 3 else 1,
                   "Solar Storm Prompts Increased Monitoring of Zimbabwe's Electricity Infrastructure", body, f=f,
                   sources=[NOAA, ZINGSA], links=[dict(label="View electricity network monitoring", url="/gic-monitor/")],
@@ -556,14 +672,24 @@ def _t_forecast(f, cfg, outlook):
     for day in days:
         g1 = day["probabilities"].get("g1_percent")
         lines.append(f"{day['date']}: Kp up to {day['max_kp']:g}" + (f", G1 probability {g1:g}%" if g1 is not None else ""))
-    body = [
+    present = (f"Geomagnetic activity is currently at Kp {f['kp']:g}, below storm level, so the forecast describes a "
+               "change still to come." if f["kp"] is not None and not f["storm"] else
+               f"A {_storm_text(f)} is already under way." if f["storm"] else
+               "ZINGSA does not have a current Kp reading to compare with the forecast.")
+    body = _five(
         "NOAA's Space Weather Prediction Center forecasts storm-level geomagnetic activity within 72 hours: "
         + "; ".join(lines) + f" (issued {_cat(days[0]['issued_utc'])}).",
-        "Forecast confidence is expressed by NOAA as probabilities, shown above where published. This is an "
-        "international forecast, not a prediction for Zimbabwe.",
-        outlook["conditional_local"]["statements"][0] if outlook["conditional_local"]["statements"] else "",
-        "ZINGSA does not publish a national TEC forecast because no validated Zimbabwe-specific model is available.",
-    ]
+        "NOAA's forecasters base these outlooks on solar observations, such as coronal mass ejections (clouds of "
+        "solar plasma) and fast streams of solar wind, and on how these are expected to reach and couple with "
+        "Earth's magnetic field. Storm levels are reached when that coupling is strong.",
+        present,
+        (outlook["conditional_local"]["statements"] or
+         ["The effect on Zimbabwe cannot be forecast precisely from the international forecast alone."])[0],
+        "NOAA expresses its confidence as probabilities, shown above where published, and revises the forecast as new "
+        "observations arrive. This is an international forecast, not a prediction for Zimbabwe: ZINGSA does not "
+        "publish a national TEC forecast because no validated Zimbabwe-specific model is available. Check ZINGSA's "
+        "updates for what its stations measure.",
+    )
     return _story("forecast_storm_watch", "forecast", 1, "NOAA Forecasts Storm-Level Geomagnetic Activity Within 72 Hours",
                   body, f=f, sources=[NOAA],
                   links=[dict(label="View NOAA's 3-day forecast", url="https://www.swpc.noaa.gov/products/3-day-forecast")],
@@ -597,6 +723,12 @@ EDUCATION_TOPICS = {
         ["A surveyor and a farmer using tractor guidance both rely on precise satellite timing.",
          "A phone and a survey receiver use satellite signals, but they need different levels of accuracy. A change "
          "in signal travel time matters more for precision mapping than for finding a street."]),
+    "tec_and_irregularities": (
+        "Does High Electron Content Mean GPS Signals Are Unreliable?",
+        ["Electron content changes naturally with local time and season across Zimbabwe. A high TEC value alone "
+         "does not establish that satellite navigation signals or positioning are unreliable.",
+         "Rapid ionospheric variations and actual receiver performance need their own measurements. Surveyors "
+         "and precision agriculture users should check their positioning solution when conditions change."]),
 }
 
 
@@ -634,13 +766,19 @@ def _t_recovery(f, cfg, recent):
     parent = max(parents, key=lambda s: s["published_at"])
     storm = bool(parent["evidence"].get("storm") or parent["evidence"].get("after_storm"))
     percent = _deviation(f)
-    body = [
+    body = _five(
+        f"Electron content over Zimbabwe has returned to its usual range. This follows the story "
+        f"\"{parent['headline']}\" published {_cat(parent['published_at'])}.",
+        "After a disturbance, the upper atmosphere gradually restores its balance between producing and losing "
+        "electrons as heating eases and winds and electric fields settle. That process can take hours, which is why "
+        "ZINGSA waited for conditions to hold before calling the recovery.",
         f"ZINGSA's CORS stations now measure electron content within its recent typical range for this time of day "
-        f"({percent:+.1f}% from typical across {f['national']['matched']} stations, assessed {_cat(f['latest'])}).",
-        f"This follows the story \"{parent['headline']}\" published {_cat(parent['published_at'])}. "
+        f"({percent:+.1f}% from typical across {f['national']['matched']} stations, assessed {_cat(f['latest'])}). "
         f"Global geomagnetic activity is now below storm level (Kp {f['kp']:g}).",
-        "Conditions can change again, and ZINGSA continues to monitor.",
-    ]
+        "Positioning corrections should again behave as expected, and precision users can return to normal "
+        "operations. Local effects at individual sites cannot be ruled out.",
+        "Conditions can change again, particularly if further solar activity arrives, and ZINGSA continues to monitor.",
+    )
     return _story("recovery", "tec", 1,
                   "Zimbabwe's Upper Atmosphere Returns to Normal After "
                   + ("Solar Storm" if storm else "Atmospheric Disturbance"), body, f=f, kind="once",
@@ -652,11 +790,16 @@ def _t_daily(f, cfg, today):
     if f["cat"].hour < cfg["daily_hour_cat"]:
         return None
     answers = today["answers"]
-    body = [
-        f"What is happening internationally? {answers['international']}",
-        f"How is Zimbabwe responding? {answers['zimbabwe']}",
-        f"What does it mean for you? {answers['meaning']}",
-    ] + [f"{item['label']}: {item['status']}" for item in today["items"] if item["key"] in ("outlook", "infrastructure")]
+    items = {item["key"]: item["status"] for item in today["items"]}
+    body = _five(
+        answers["international"],
+        "Space weather starts at the Sun. Solar activity and the solar wind set how strongly Earth's magnetic field is "
+        "disturbed, and Zimbabwe's ionosphere also varies naturally with the time of day, the season and latitude, so "
+        "both are weighed together.",
+        answers["zimbabwe"],
+        answers["meaning"] + (f" Infrastructure: {items['infrastructure']}" if items.get("infrastructure") else ""),
+        items.get("outlook") or PENDING,
+    )
     day = f["cat"].date()
     return _story("daily_summary", "today", 0, f"Zimbabwe Space Weather Today: {day.day} {day.strftime('%B %Y')}", body, f=f,
                   kind="scheduled", key=f"daily:{day}", sources=[NOAA, ZINGSA], visual=_tec_visual(f),
@@ -681,17 +824,26 @@ def _t_weekly(f, cfg, recent):
     events = [s for s in recent if s["kind"] == "event" and (stamp(s["published_at"]) or week) > week]
     names = sorted({s["headline"] for s in events})
     year, number, _ = cat.isocalendar()
-    body = ["Average difference of ZINGSA station TEC from its same-time reference over the past seven days. "
-            + " ".join(lines),
-            (f"ZINGSA published {len(events)} event {'story' if len(events) == 1 else 'stories'} this week: "
-             + "; ".join(names) + ".") if events else "ZINGSA published no event stories this week.",
-            "Station means carry equal weight and do not measure the share of Zimbabwe covered."]
+    body = _five(
+        (f"ZINGSA published {len(events)} event {'story' if len(events) == 1 else 'stories'} this week: "
+         + "; ".join(names) + ".") if events else "ZINGSA published no event stories this week.",
+        "Electron content over Zimbabwe changes with the Sun's position, the season and space weather. Each station "
+        "is therefore compared with its own readings for the same hour on recent days, so a difference shows a change "
+        "from its normal pattern rather than from other stations.",
+        "Average difference of ZINGSA station TEC from its same-time reference over the past seven days. "
+        + " ".join(lines),
+        "Averages that stay close to zero would mean the ionosphere behaved as usual for the week, which is the "
+        "condition precision positioning corrections assume. Station means carry equal weight and do not measure the share of "
+        "Zimbabwe covered.",
+        "ZINGSA will publish the next review next week, and reports significant changes as they are measured.",
+    )
     return _story("weekly_review", "tec", 0, "Zimbabwe Space Weather Review: The Past Seven Days", body, f=f,
                   kind="scheduled", key=f"week:{year}-W{number:02d}", sources=[ZINGSA], visual=None,
                   evidence=dict(days=days))
 
 
-TEMPLATES = (_t_solar, _t_storm_enhancement, _t_contrast, _t_local_quiet, _t_stable, _t_negative, _t_infrastructure)
+TEMPLATES = (_t_solar, _t_storm_enhancement, _t_contrast, _t_local_quiet, _t_regional_enhancement_quiet,
+             _t_stable, _t_negative, _t_infrastructure)
 
 
 def assess(bulletin: dict, now: datetime, recent: list | None = None, cfg: dict | None = None) -> dict:
@@ -813,7 +965,7 @@ def apply_policy(candidates: list, store: NewsStore, now: datetime, cfg: dict | 
         age = now - (stamp(open_story["updated_at"]) or now)
         if cand["fingerprint"] != open_story["fingerprint"] and age >= timedelta(minutes=cfg["update_interval_min"]):
             for field in ("headline", "preview", "body", "sources", "visual", "evidence", "fingerprint",
-                          "reading_minutes", "links", "categories"):
+                          "reading_minutes", "links", "categories", "sections"):
                 open_story[field] = cand[field]
             open_story["severity"] = max(open_story["severity"], cand["severity"])
             open_story["version"] += 1
@@ -862,6 +1014,6 @@ def live_view(candidates: list, now: datetime) -> list[dict]:
 def public_view(story: dict) -> dict:
     """Fields the public page needs."""
     keys = ("id", "key", "template", "category", "categories", "severity", "status", "headline", "preview", "body",
-            "sources", "visual", "reading_minutes", "analysis_url", "links", "published_at", "updated_at", "version",
+            "sections", "sources", "visual", "reading_minutes", "analysis_url", "links", "published_at", "updated_at", "version",
             "parent_id", "updates")
     return {k: story.get(k) for k in keys}

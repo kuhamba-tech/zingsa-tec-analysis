@@ -83,3 +83,8 @@
   .chips {flex-wrap:nowrap;overflow-x:auto;padding-bottom:.35rem;scroll-snap-type:x proximity}
   .chips button {flex:0 0 auto;scroll-snap-align:start}
 }
+
+/* The five questions every story answers */
+.section {margin-top:.85rem}
+.paper .section h4 {margin:0;color:#50cfff;font-size:.74rem;letter-spacing:.07em;text-transform:uppercase}
+.paper .section p {margin:.25rem 0 0}

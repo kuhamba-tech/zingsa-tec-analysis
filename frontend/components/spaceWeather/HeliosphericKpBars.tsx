@@ -218,7 +218,31 @@ export default function HeliosphericKpBars({
       {" · "}Predicted Kp: {selectedReadings.predicted ? `${selectedReadings.predicted.value!.toFixed(2)} at ${new Date(selectedReadings.predicted.time).toISOString().slice(11, 16)} UTC` : "N/A"}
       {" · "}Dst: {selectedReadings.dst ? `${selectedReadings.dst.value!.toFixed(1)} nT at ${new Date(selectedReadings.dst.time).toISOString().slice(11, 16)} UTC` : "N/A"}
     </p>}
-    <div className="sw-chart-shell" style={{ height: 250, position: "relative" }}>
+    <div style={{ display: "flex", alignItems: "stretch", gap: ".55rem", minWidth: 0 }}>
+    <aside aria-label="Kp activity scale" style={{
+      width: 118, flex: "0 0 118px", height: 250, display: "flex", flexDirection: "column",
+      justifyContent: "space-between", padding: "1.5rem 0 .35rem", boxSizing: "border-box",
+    }}>
+      {[
+        ["Severe storm", "Kp 8–9", "#a855f7"],
+        ["Major storm", "Kp 7–<8", "#ec4899"],
+        ["Moderate storm", "Kp 6–<7", "#ef4444"],
+        ["Minor storm", "Kp 5–<6", "#f97316"],
+        ["Active", "Kp 4–<5", "#eab308"],
+        ["Unsettled", "Kp 3–<4", "#84cc16"],
+        ["Quiet", "Kp 0–<3", "#22c55e"],
+      ].map(([label, range, color]) => (
+        <div key={label} style={{ display: "flex", alignItems: "center", gap: ".35rem", minHeight: 0,
+          color, fontSize: ".65rem", lineHeight: 1.1 }}>
+          <i aria-hidden="true" style={{ width: 5, height: 15, flex: "0 0 5px", borderRadius: 2, background: color }}/>
+          <span><b style={{ display: "block" }}>{label}</b><small style={{ color: "#b3cde1" }}>{range}</small></span>
+        </div>
+      ))}
+      <small style={{ color: "#94a3b8", fontSize: ".62rem", lineHeight: 1.1, borderTop: "1px solid #334155", paddingTop: ".3rem" }}>
+        Preliminary: estimates and forecasts, not observed Kp
+      </small>
+    </aside>
+    <div className="sw-chart-shell" style={{ height: 250, position: "relative", flex: "1 1 0%", minWidth: 0 }}>
       <Chart
         type="bar"
         data={data}
@@ -317,6 +341,6 @@ export default function HeliosphericKpBars({
           },
         }}
       />
-    </div></div>
+    </div></div></div>
   );
 }

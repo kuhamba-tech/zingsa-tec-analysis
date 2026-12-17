@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import PublicNews from "./PublicNews";
 import dynamic from "next/dynamic";
-import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
+import { getDailyOutlook, getEkfStatus, getHeliosphericMonitor, getHourlyScience, getHourlyScienceArchive, getLiveStationReadings, getNewsStories, getTimelines, type SolarBriefOutlookDay } from "@/lib/api";
 import { parseTimelineEpoch, utcTimeAxisProps } from "@/lib/chartTimeAxis";
 import { readFlarePeak } from "@/lib/flareEruption";
 import { peekHeliosphericMonitor } from "@/lib/heliosphericStore";
-import type { HourlyScience } from "@/lib/hourlyScience";
+import type { HourlyScience, NewsStory } from "@/lib/hourlyScience";
 import { getLoadProfile } from "@/lib/loadBudget";
 import { loadLineChart } from "@/lib/loadLineChart";
 import type { ChartAnalysisBlock } from "@/lib/multiSourceChartAnalysis";
@@ -23,10 +23,11 @@ import {
 } from "@/lib/solarWindEducationalAnnotations";
 import { formatKpDisplay, noaaGScaleFromKp, SOLAR_WIND_SPEED_SCALE } from "@/lib/spaceWeatherMetrics";
 import { useAutoOpenOnView } from "@/lib/useAutoOpenOnView";
-import type { EkfPoint, EkfStatus, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
+import type { EkfPoint, EkfStatus, LiveStationVtecSeries, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
 import type { ObservatorySnapshot } from "./observatory/useObservatorySnapshot";
 import { useSpaceWeatherAudience } from "@/lib/spaceWeatherAudience";
 import { startVisiblePolling } from "@/lib/visiblePolling";
+import { isSurveyorGeneral } from "@/lib/liveStationStatus";
 import DeferredMount from "./DeferredMount";
 import SpaceWeatherNewsArticle from "./SpaceWeatherNewsArticle";
 import SwSectionBanner from "./SwSectionBanner";
@@ -745,31 +746,67 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
   const [loadingOutlook, setLoadingOutlook] = useState(true);
   const { audience, setAudience } = useSpaceWeatherAudience();
   const [liveBulletin, setLiveBulletin] = useState<HourlyScience | null>(null);
+  const [newsStations, setNewsStations] = useState<LiveStationVtecSeries[]>([]);
+  const [bulletinLoading, setBulletinLoading] = useState(true);
   const [archivedBulletin, setArchivedBulletin] = useState<HourlyScience | null>(null);
   const [archiveItems, setArchiveItems] = useState<Awaited<ReturnType<typeof getHourlyScienceArchive>>["items"]>([]);
   const [archiveReference, setArchiveReference] = useState("");
+  const [newsStories, setNewsStories] = useState<NewsStory[]>([]);
   const [bulletinStatus, setBulletinStatus] = useState("Loading space weather news…");
 
   // Public News first paint: bulletin + outlook + archive only.
   useEffect(() => {
     let active = true;
+    let nextBulletin = 0;
     const clock = window.setInterval(() => setNow(Date.now()), 30_000);
     const stop = startVisiblePolling(async () => {
       setNow(Date.now());
       await Promise.allSettled([
-        getDailyOutlook().then(days => { if (active && days.length) setOutlook(days); })
-          .finally(() => { if (active) setLoadingOutlook(false); }),
         getHourlyScienceArchive().then(value => { if (active) setArchiveItems(value.items); }).catch(() => {}),
-        getHourlyScience().then(bulletin => {
-          if (!active) return;
-          setLiveBulletin(bulletin);
-          setBulletinStatus("");
-        }).catch(() => {
-          if (active) setBulletinStatus("The space weather news feed could not be refreshed.");
-        }),
+        getNewsStories().then(value => { if (active && value.available) setNewsStories(value.items); }).catch(() => {}),
       ]);
     }, 5 * 60_000);
-    return () => { active = false; stop(); window.clearInterval(clock); };
+    const stopBulletin = startVisiblePolling(async () => {
+      if (Date.now() < nextBulletin) return;
+      try {
+        const bulletin = await getHourlyScience();
+        if (!active) return;
+        setNow(Date.now());
+        setLiveBulletin(bulletin);
+        setBulletinStatus("");
+        nextBulletin = Date.now() + 5 * 60_000;
+      } catch {
+        if (active) setBulletinStatus("The space weather news feed could not be refreshed; retrying.");
+      } finally {
+        if (active) setBulletinLoading(false);
+      }
+    }, 30_000);
+    let nextOutlook = 0;
+    const stopOutlook = startVisiblePolling(async () => {
+      if (Date.now() < nextOutlook) return;
+      try {
+        const days = await getDailyOutlook();
+        if (active && days.length) {
+          setNow(Date.now());
+          setOutlook(days);
+          nextOutlook = Date.now() + 5 * 60_000;
+        }
+      } finally {
+        if (active) setLoadingOutlook(false);
+      }
+    }, 30_000);
+    const stopStations = startVisiblePolling(async () => {
+      try {
+        const rows = await getLiveStationReadings();
+        if (active) {
+          setNow(Date.now());
+          setNewsStations(rows.filter(row => !isSurveyorGeneral(row.station)));
+        }
+      } catch {
+        if (active) setNewsStations([]);
+      }
+    }, 60_000);
+    return () => { active = false; stop(); stopBulletin(); stopOutlook(); stopStations(); window.clearInterval(clock); };
   }, []);
 
   // Engineer feeds: heliospheric / timelines / EKF — only while Engineers is open.
@@ -1004,7 +1041,7 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
       )}
     </div>
 
-    {audience === "public" && <PublicNews solarFeed={solar} current={current} days={outlook} data={liveBulletin} status={bulletinStatus} now={now} />}
+    {audience === "public" && <PublicNews solarFeed={solar} current={current} days={outlook} data={liveBulletin} archive={newsStories} status={bulletinStatus} loading={bulletinLoading} stations={newsStations} now={now} />}
     {audience === "engineers" && (
       <>
         <DeferredMount fallback={<ObservatoryLoading />}>

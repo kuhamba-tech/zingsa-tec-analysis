@@ -284,6 +284,68 @@ export function latBandDiurnalTimeline(
   return output;
 }
 
+export type LatBandReferenceTimelinePoint = {
+  time: number;
+  values: Record<ZimbabweLatBandId, number | null>;
+  median5: Record<ZimbabweLatBandId, number | null>;
+  median27: Record<ZimbabweLatBandId, number | null>;
+  samples5: Record<ZimbabweLatBandId, number>;
+  samples27: Record<ZimbabweLatBandId, number>;
+};
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** Match each regional observation to prior measured values at the same UTC hour. */
+export function latBandReferenceTimeline(
+  series: LiveStationVtecSeries[],
+  historyStartMs: number,
+  endMs: number,
+  displayStartMs = historyStartMs,
+  latByStation?: Map<string, number>,
+): LatBandReferenceTimelinePoint[] {
+  const history = latBandDiurnalTimeline(series, historyStartMs, endMs, latByStation);
+  const byDayHour = new Map<number, LatBandTimelinePoint>();
+  for (const point of history) {
+    const day = Math.floor(point.time / 86_400_000);
+    const hour = new Date(point.time).getUTCHours();
+    byDayHour.set(day * 24 + hour, point);
+  }
+  return history.filter(point => point.time >= displayStartMs).map(point => {
+    const day = Math.floor(point.time / 86_400_000);
+    const hour = new Date(point.time).getUTCHours();
+    const median5 = {} as Record<ZimbabweLatBandId, number | null>;
+    const median27 = {} as Record<ZimbabweLatBandId, number | null>;
+    const samples5 = {} as Record<ZimbabweLatBandId, number>;
+    const samples27 = {} as Record<ZimbabweLatBandId, number>;
+    for (const band of ZIMBABWE_LAT_BANDS) {
+      const previous: number[] = [];
+      for (let offset = 1; offset <= 27; offset++) {
+        const value = byDayHour.get((day - offset) * 24 + hour)?.values[band.id];
+        if (value != null && Number.isFinite(value)) previous.push(value);
+        if (offset === 5) {
+          samples5[band.id] = previous.length;
+          median5[band.id] = previous.length >= 3 ? median(previous) : null;
+        }
+      }
+      samples27[band.id] = previous.length;
+      median27[band.id] = previous.length >= 10 ? median(previous) : null;
+    }
+    return {
+      time: point.time,
+      values: point.values,
+      median5,
+      median27,
+      samples5,
+      samples27,
+    };
+  });
+}
+
 export function latBandDiurnalFromStationSeries(
   series: LiveStationVtecSeries[],
   latByStation?: Map<string, number>,

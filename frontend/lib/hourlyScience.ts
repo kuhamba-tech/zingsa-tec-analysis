@@ -136,6 +136,8 @@ export type NewsStory = {
   id: string; key: string; template: string; category: string; categories: string[];
   severity: number; status: "open" | "resolved" | "superseded" | "closed" | "live";
   headline: string; preview: string; body: string[]; sources: string[]; visual: NewsVisual | null;
+  /** What happened, why, what is happening now, how it affects Zimbabwe, what happens next. */
+  sections?: { key: "what" | "why" | "now" | "affects" | "next"; title: string; text: string }[];
   reading_minutes: number; analysis_url: string; links: { label: string; url: string }[];
   published_at: string; updated_at: string; version: number; parent_id: string | null;
   updates: { at: string; note: string }[];

@@ -121,6 +121,41 @@ def test_nighttime_local_disturbance_only_in_quiet_conditions_after_sunset():
     assert "local_disturbance_quiet" not in templates(assess(bulletin(night, shift, kp=6), night))
 
 
+def test_daytime_regional_increase_reports_only_supported_observations():
+    now = at(10)
+    data = bulletin(now, {c: 10 for c in NORTH}, kp=2)
+    story = next(c for c in assess(data, now)["candidates"] if c["template"] == "regional_enhancement_quiet")
+    assert "Northern Zimbabwe" in story["headline"]
+    assert f"{data['public_news']['regions']['Northern']['percent']:.0f}%" in " ".join(story["body"])
+    assert "cannot confirm" in " ".join(story["body"])
+    assert "regional_enhancement_quiet" not in templates(assess(bulletin(now), now))
+    assert "regional_enhancement_quiet" not in templates(assess(bulletin(now, {c: 10 for c in NORTH}, kp=None), now))
+    assert "regional_enhancement_quiet" not in templates(assess(bulletin(now, {c: 10 for c in NORTH}, kp=6), now))
+    assert "regional_enhancement_quiet" not in templates(assess(bulletin(now, {c: 10 for c in NORTH}, stale=True), now))
+    night = at(21)
+    assert "regional_enhancement_quiet" not in templates(assess(bulletin(night, {c: 10 for c in NORTH}), night))
+
+
+def test_regional_decrease_does_not_claim_quiet_conditions_without_kp():
+    now = at(10)
+    story = next(c for c in assess(bulletin(now, {c: -10 for c in SOUTH}, kp=None), now)["candidates"]
+                 if c["template"] == "negative_disturbance")
+    assert "unavailable" in " ".join(story["body"]).lower()
+    assert "No concurrent global geomagnetic storm" not in " ".join(story["body"])
+
+
+def test_regional_stories_require_a_numeric_reference_percentage():
+    now = at(10)
+    data = bulletin(now, {c: 10 for c in NORTH})
+    data["public_news"]["regions"]["Northern"]["percent"] = None
+    result = assess(data, now)
+    assert "regional_enhancement_quiet" not in templates(result)
+    night = at(21)
+    data = bulletin(night, {c: 10 for c in NORTH})
+    data["public_news"]["regions"]["Northern"]["percent"] = None
+    assert "local_disturbance_quiet" not in templates(assess(data, night))
+
+
 def test_solar_story_needs_a_fresh_forecast_and_uses_the_real_sun_image():
     now = at(10)
     solar = dict(flare_issue=now.isoformat(), m_percent=60, x_percent=15, active_regions=4, flux_level="M1.2",
@@ -128,7 +163,7 @@ def test_solar_story_needs_a_fresh_forecast_and_uses_the_real_sun_image():
     result = assess(bulletin(now, solar=solar, xray=1.2e-5), now)
     story = next(c for c in result["candidates"] if c["template"] == "solar_flare_risk")
     assert story["visual"]["url"] == "https://sdo.example/aia.jpg" and story["visual"]["credit"] == "NASA SDO / GSFC"
-    assert "60% chance" in story["body"][0] and "4 sunspot" in story["body"][0]
+    assert "60% chance" in story["body"][0] and "4 sunspot" in " ".join(story["body"])
     stale = {**solar, "flare_issue": (now - timedelta(hours=40)).isoformat()}
     assert "solar_flare_risk" not in templates(assess(bulletin(now, solar=stale), now))
     low = {**solar, "m_percent": 10, "x_percent": 1}
@@ -269,7 +304,7 @@ def test_daily_summary_is_published_once_per_cat_day_and_reports_pending_data():
     daily = event_stories(store, "daily_summary")
     assert sorted(s["key"] for s in daily) == ["daily:2026-11-14", "daily:2026-11-15"]
     assert daily[0]["headline"].startswith("Zimbabwe Space Weather Today:")
-    assert any("What does it mean for you?" in p for p in daily[0]["body"])
+    assert [s["key"] for s in daily[0]["sections"]] == ["what", "why", "now", "affects", "next"]
 
 
 def test_education_is_capped_spaced_and_rotates_topics():
@@ -294,8 +329,9 @@ def test_weekly_review_needs_real_history_and_runs_once_per_week():
     run_publication(data, store, now + timedelta(hours=1))
     weekly = event_stories(store, "weekly_review")
     assert len(weekly) == 1 and weekly[0]["key"] == "week:2026-W47"
-    assert "Northern stations averaged +1.5 TECU" in weekly[0]["body"][0]
-    assert "Central" not in weekly[0]["body"][0]
+    now_text = next(s["text"] for s in weekly[0]["sections"] if s["key"] == "now")
+    assert "Northern stations averaged +1.5 TECU" in now_text
+    assert "Central" not in now_text
     sparse = bulletin(at(8, day=23))
     assert "weekly_review" not in templates(assess(sparse, at(8, day=23)))
     early = assess(data, at(5, day=16))  # Monday 07:00 CAT, before the configured publication hour
@@ -319,3 +355,39 @@ def test_public_view_is_json_safe_and_hides_internal_fields():
     view = [public_view(s) for s in store.list()]
     json.dumps(view)
     assert all("fingerprint" not in item and "evidence" not in item for item in view)
+
+
+FIVE = ["what", "why", "now", "affects", "next"]
+
+
+def test_every_event_story_answers_the_five_questions_in_order():
+    """What happened, why, what is happening now, how it affects Zimbabwe, what happens next."""
+    night, day = at(21), at(10)
+    forecast = [dict(date=day.date().isoformat(), issued_utc=day.isoformat(), geomag_issued_utc=day.isoformat(),
+                     max_kp=6, g1_percent=35)]
+    solar = dict(flare_issue=day.isoformat(), m_percent=60, x_percent=15, active_regions=4, flux_level="M1.2")
+    north_high = {**BASE, **{c: 30 for c in NORTH}}
+    past = history(day)
+    past[1]["kp"] = 7
+    scenarios = [
+        (assess(bulletin(day, {**everywhere(0), **{c: 25 for c in NORTH + CENTRAL}, **{c: 8 for c in SOUTH}}, kp=7), day),
+         "storm_tec_enhancement"),
+        (assess(bulletin(day, kp=7), day), "stable_during_storm"),
+        (assess(bulletin(day, kp=7), day), "infrastructure_gic"),
+        (assess(bulletin(day, {c: -14 for c in SOUTH}, kp=2, past=past), day), "negative_disturbance"),
+        (assess(bulletin(day, base=north_high), day), "regional_contrast"),
+        (assess(bulletin(night, {c: 20 for c in NORTH}, kp=2), night), "local_disturbance_quiet"),
+        (assess(bulletin(day, {c: 10 for c in NORTH}, kp=2), day), "regional_enhancement_quiet"),
+        (assess(bulletin(day, solar=solar), day), "solar_flare_risk"),
+        (assess(bulletin(day, forecast=forecast), day), "forecast_storm_watch"),
+    ]
+    for result, template in scenarios:
+        story = next(c for c in result["candidates"] if c["template"] == template)
+        assert [s["key"] for s in story["sections"]] == FIVE, template
+        assert [s["title"] for s in story["sections"]][:2] == ["What happened", "Why it happened"], template
+        assert all(len(s["text"].split()) >= 12 for s in story["sections"]), template
+        assert story["preview"] == story["sections"][0]["text"], template
+        assert story["body"] == [s["text"] for s in story["sections"]], template
+        # the mechanism is explained in words, not just numbers
+        assert len(story["sections"][1]["text"].split()) >= 25, template
+        assert "sections" in public_view({**story, "id": "x", "status": "open", "version": 1, "updates": []})

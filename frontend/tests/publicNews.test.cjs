@@ -39,7 +39,9 @@ test("nighttime regional story needs a matched reference and stays concise", () 
   assert.match(article(),/12.6% above/);
   const body = [...article().matchAll(/<p>(.*?)<\/p>/g)].map(m=>m[1].replace(/<b>.*?<\/b>/,"")).join(" ");
   const words = body.trim().split(/\s+/).length;
-  assert.ok(words >= 50 && words <= 90);
+  assert.ok(words >= 50 && words <= 220);
+  for (const title of ["What happened","Why it happened","What is happening now","How it affects Zimbabwe","What happens next"])
+    assert.ok(article().includes(title), title);
   region.matched = 1;
   assert.doesNotMatch(article(),/12.6%|overnight/);
 });
@@ -51,12 +53,119 @@ test("fast wind alone does not trigger a storm headline", () => {
   assert.match(html,/cannot confirm GPS problems or power outages/);
 });
 
-test("only current, sourced event articles within the editorial length appear once", () => {
-  const story = {id:"one",category:"Navigation",status:"live",updated_at:time,
-    body:["word ".repeat(55)],headline:"Event headline",sources:["ZINGSA"]};
+test("fresh station snapshot is shown while the bulletin loads without inventing a comparison", () => {
+  const stations = [
+    {station:"gutu",points:[{time,vtec_tecu:12}]},
+    {station:"kari",points:[{time,vtec_tecu:20}]},
+    {station:"old",points:[{time:"2026-12-17T20:00:00Z",vtec_tecu:90}]},
+    {station:"gutu_",points:[{time:"2026-12-17T21:59:00Z",vtec_tecu:40}]},
+  ];
+  const html = render({stations,loading:true,current:{kp:2,updated_utc:time}});
+  assert.match(html,/16\.0 TECU/);
+  assert.match(html,/2 stations · latest snapshot/);
+  assert.match(html,/snapshot reports Kp 2/);
+  assert.match(html,/Loading assessment/);
+  assert.match(html,/Historical comparison unavailable/);
+  assert.doesNotMatch(html,/90\.0 TECU|0 matched stations/);
+  assert.doesNotMatch(render({stations,now:now+3600000}),/16\.0 TECU/);
+});
+
+test("a stale outlook does not hide a current bulletin forecast", () => {
+  const html = render({days:[{date:"2026-12-18",max_kp:9,issued_utc:"2026-12-10"}],
+    data:{metrics:{},forecast:[{date:"2026-12-18",max_kp:2,issued_utc:time}]}});
+  assert.match(html,/Below storm level/);
+  assert.doesNotMatch(html,/Storm levels possible/);
+});
+
+const story = {id:"live-one",key:"k1",template:"storm_tec_enhancement",category:"tec",categories:["tec","gnss"],
+  severity:2,status:"live",headline:"Event headline",preview:"A short preview.",body:["A short preview.","More detail."],
+  sources:["ZINGSA National CORS Network","NOAA SWPC"],visual:null,reading_minutes:3,analysis_url:"/space-weather/?tab=analysis",
+  links:[],published_at:time,updated_at:time,version:1,parent_id:null,updates:[]};
+
+test("only current, sourced, complete live stories appear once", () => {
   const html = render({data:{metrics:{},news_candidates:[story,story,
-    {...story,headline:"Unsourced",sources:[]},{...story,headline:"Expired",updated_at:"2025-01-01"},
-    {...story,headline:"Incomplete",body:["short"]}]}});
+    {...story,id:"b",headline:"Unsourced",sources:[]},{...story,id:"c",headline:"Expired",updated_at:"2025-01-01"},
+    {...story,id:"d",headline:"Incomplete",body:[]}]}});
   assert.equal(html.split("Event headline").length,2);
   assert.doesNotMatch(html,/Unsourced|Expired|Incomplete/);
+});
+
+test("each news card shows category, headline, preview, time, reading time, source and analysis link", () => {
+  const html = render({data:{metrics:{},news_candidates:[story]}});
+  assert.match(html,/Zimbabwe TEC Intelligence/);
+  assert.match(html,/3 min read/);
+  assert.match(html,/Event headline/);
+  assert.match(html,/A short preview\./);
+  assert.match(html,/Assessed 18 Dec, 00:00 CAT/);
+  assert.match(html,/Source: ZINGSA National CORS Network, NOAA SWPC/);
+  assert.match(html,/Read the scientific analysis/);
+});
+
+test("stories with sections show the five questions in order; older stories fall back to paragraphs", () => {
+  const titles = ["What happened","Why it happened","What is happening now","How it affects Zimbabwe","What happens next"];
+  const sections = ["what","why","now","affects","next"].map((key, i) => ({key, title: titles[i], text: "Answer " + key + "."}));
+  const html = render({data:{metrics:{},news_candidates:[{...story, sections}]}});
+  const positions = titles.map(t => html.indexOf(t));
+  assert.ok(positions.every(p => p > 0), "all five headings render");
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  const old = render({data:{metrics:{},news_candidates:[story]}});
+  assert.doesNotMatch(old,/Why it happened/);
+  assert.match(old,/More detail\./);
+});
+
+test("real visuals render, and stories without one get a plain category tile instead of stock art", () => {
+  const points = [{code:"A",name:"Harare",lat:-17.8,lon:31,value:20,percent:12},{code:"B",name:"Bulawayo",lat:-20.1,lon:28.6,value:18,percent:-9}];
+  const map = render({data:{metrics:{},news_candidates:[{...story,visual:{type:"station_tec",points,unit:"TECU",time,caption:"Latest TEC",credit:"ZINGSA"}}]}});
+  assert.match(map,/<svg/);
+  assert.match(map,/Harare/);
+  const sun = render({data:{metrics:{},news_candidates:[{...story,visual:{type:"image",url:"https://sdo.example/aia193.jpg",alt:"AIA 193",caption:"Sun",credit:"NASA SDO / GSFC"}}]}});
+  assert.match(sun,/<img src="https:\/\/sdo.example\/aia193.jpg"/);
+  const plain = render({data:{metrics:{},news_candidates:[story]}});
+  assert.doesNotMatch(plain,/<img|<figure/);
+});
+
+test("archived stories merge with live ones without duplicating an open event", () => {
+  const archived = {...story,id:"db-1",status:"open",headline:"Stored duplicate"};
+  const other = {...story,id:"db-2",template:"daily_summary",category:"today",categories:["today"],status:"open",headline:"Daily summary story"};
+  const html = render({archive:[archived,other],data:{metrics:{},news_candidates:[story]}});
+  assert.match(html,/Event headline/);
+  assert.doesNotMatch(html,/Stored duplicate/);
+  assert.match(html,/Daily summary story/);
+});
+
+test("all ten categories are offered and Scientific Discoveries is empty rather than invented", () => {
+  const html = render({data:{metrics:{}}});
+  for (const label of ["Latest Space Weather News","Zimbabwe Space Weather Today","International Space Weather","Zimbabwe TEC Intelligence",
+    "Regional Ionospheric Conditions","GNSS and Technology","Infrastructure Protection","Space Weather Forecast",
+    "Space Weather Education","Scientific Discoveries"]) assert.ok(html.includes(label), label);
+});
+
+test("Today panel answers the three questions and never assumes normal when pending", () => {
+  const today = {assessed:time,updated:time,answers:{international:"International line.",zimbabwe:"Zimbabwe line.",meaning:"Meaning line."},
+    items:[{key:"solar",label:"Solar activity",status:"Data Unavailable",detail:null,tone:"off"},
+      {key:"ionosphere",label:"Zimbabwe ionospheric status",status:"Assessment Pending",detail:null,tone:"off"}]};
+  const html = render({data:{metrics:{},news_today:today}});
+  assert.match(html,/What is happening internationally\?/);
+  assert.match(html,/How is Zimbabwe responding\?/);
+  assert.match(html,/What does it mean for you\?/);
+  assert.match(html,/Data Unavailable/);
+  assert.match(html,/Assessment Pending/);
+  const stale = render({data:{metrics:{},news_today:today}, now:now+3600000});
+  assert.doesNotMatch(stale,/International line\./);
+  assert.match(stale,/Assessment Pending/);
+});
+
+test("outlook keeps the four evidence classes apart and never forecasts national TEC", () => {
+  const outlook = {updated:time,verified_international:{source:"NOAA",status:"available",days:[
+    {date:"2026-12-18",max_kp:2,level:"Below storm level",issued_utc:time,confidence:"NOAA probabilities shown",probabilities:{g1_percent:5}}]},
+    current_zimbabwe:{status:"Within typical range",assessed:time,deviation:1.2,matched:12,total:19},
+    conditional_local:{statements:["If storm-level activity develops, electron content may change."],status:"available",basis:"Reasoning from the international forecast; not a measurement"},
+    zimbabwe_forecast:{available:false,status:"Assessment Pending",note:"No validated Zimbabwe-specific model is available."}};
+  const html = render({data:{metrics:{},news_outlook:outlook},days:[{date:"2026-12-18",issued_utc:time,max_kp:2}]});
+  for (const label of ["Verified international forecast","Current Zimbabwe observation","Conditional local outlook","Zimbabwe-specific forecast"])
+    assert.ok(html.includes(label), label);
+  assert.match(html,/G1 probability 5%/);
+  assert.match(html,/NOAA probabilities shown/);
+  assert.match(html,/No validated Zimbabwe-specific model/);
+  assert.match(html,/Issued/);
 });

@@ -85,6 +85,33 @@ export function referenceTec(points: AnalysisPoint[], reference: AnalysisPoint[]
   });
 }
 
+/** Distribution of observed minus quiet-reference VTEC, in TECU. */
+export function vtecDifferenceHistogram(points: { value: number | null; baseline: number | null }[]) {
+  const differences = points.flatMap(({ value, baseline }) =>
+    value != null && baseline != null && Number.isFinite(value) && Number.isFinite(baseline)
+      ? [value - baseline] : [],
+  );
+  if (!differences.length) return null;
+
+  const count = differences.length;
+  const mean = differences.reduce((sum, value) => sum + value, 0) / count;
+  const standardDeviation = Math.sqrt(differences.reduce((sum, value) => sum + (value - mean) ** 2, 0) / count);
+  const minimum = differences.reduce((min, value) => Math.min(min, value), Infinity);
+  const maximum = differences.reduce((max, value) => Math.max(max, value), -Infinity);
+  const firstBin = Math.min(-30, Math.floor(minimum + 0.5));
+  const lastBin = Math.max(30, Math.floor(maximum + 0.5));
+  const counts = Array<number>(lastBin - firstBin + 1).fill(0);
+  for (const value of differences) counts[Math.floor(value + 0.5) - firstBin]++;
+
+  return {
+    count, mean, standardDeviation, minimum, maximum,
+    over5: 100 * differences.filter(value => Math.abs(value) > 5).length / count,
+    over10: 100 * differences.filter(value => Math.abs(value) > 10).length / count,
+    labels: counts.map((_, index) => String(firstBin + index)),
+    percentages: counts.map(value => 100 * value / count),
+  };
+}
+
 export function nearestReading(points: AnalysisPoint[], time: number, tolerance: number) {
   let best: AnalysisPoint | null = null;
   for (const point of points) {

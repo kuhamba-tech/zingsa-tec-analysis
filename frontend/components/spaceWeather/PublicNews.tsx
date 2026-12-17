@@ -1,5 +1,6 @@
-import type { SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
-import type { HourlyScience } from "@/lib/hourlyScience";
+import { useState } from "react";
+import type { LiveStationVtecSeries, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
+import type { HourlyScience, NewsStory, NewsVisual } from "@/lib/hourlyScience";
 import type { SolarBriefOutlookDay } from "@/lib/api";
 import styles from "./PublicNews.module.css";
 
@@ -8,7 +9,7 @@ const fmt = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Africa/Harare", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
 });
 function cat(value?: string | null) {
-  return value && Number.isFinite(Date.parse(value)) ? fmt.format(new Date(value)) + " CAT" : "Pending";
+  return value && Number.isFinite(Date.parse(value)) ? fmt.format(new Date(value)) + " CAT" : "Unavailable";
 }
 function fresh(value: string | null | undefined, now: number, hours: number) {
   const age = now - Date.parse(value || "");
@@ -26,10 +27,102 @@ const sectors = [
   ["Electricity and satellites", "Operators use local current measurements and satellite telemetry to assess equipment performance. Global activity alone cannot confirm damage."],
 ];
 
-export default function PublicNews({data, status, now, days, solarFeed, current}: {
-  solarFeed: SolarActivityFull | null; current?: SpaceWeatherCurrent | null;
+const categories: [string, string][] = [
+  ["latest", "Latest Space Weather News"], ["today", "Zimbabwe Space Weather Today"],
+  ["international", "International Space Weather"], ["tec", "Zimbabwe TEC Intelligence"],
+  ["regional", "Regional Ionospheric Conditions"], ["gnss", "GNSS and Technology"],
+  ["infrastructure", "Infrastructure Protection"], ["forecast", "Space Weather Forecast"],
+  ["education", "Space Weather Education"], ["science", "Scientific Discoveries"],
+];
+const categoryLabel = Object.fromEntries(categories);
+const emptyCategory: Record<string, string> = {
+  science: "No verified scientific discoveries have been published yet. Stories appear here only after source verification.",
+};
+const pageSize = 9;
+
+function storyCategories(story: NewsStory) {
+  return story.categories?.length ? story.categories : [story.category];
+}
+
+/** Real station positions from the ZINGSA CORS network, coloured by measured deviation. Nothing is interpolated. */
+function StationMap({visual}: {visual: Extract<NewsVisual, {type: "station_tec" | "cors_network"}>}) {
+  const points = visual.points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  if (!points.length) return null;
+  const pad = .5;
+  const lons = points.map(p => p.lon), lats = points.map(p => p.lat);
+  const minLon = Math.min(...lons) - pad, minLat = Math.min(...lats) - pad, maxLat = Math.max(...lats) + pad;
+  const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
+  const spanX = Math.max(.5, (Math.max(...lons) + pad - minLon) * k), spanY = Math.max(.5, maxLat - minLat);
+  const scale = Math.min(360 / spanX, 260 / spanY);
+  const width = spanX * scale + 40, height = spanY * scale + 40;
+  const colour = (percent: number | null) =>
+    percent == null ? "#8fa9bd" : percent > 5 ? "#53d7ff" : percent < -5 ? "#ffbd64" : "#3fd68f";
+  return <svg className={styles.map} viewBox={`0 0 ${width.toFixed(0)} ${height.toFixed(0)}`} role="img"
+    aria-label={visual.caption}>
+    <rect width={width} height={height} fill="#06182a"/>
+    {points.map(p => <circle key={p.code} cx={20 + (p.lon - minLon) * k * scale} cy={20 + (maxLat - p.lat) * scale}
+      r={7} fill={colour(visual.type === "station_tec" ? p.percent : null)} stroke="#030b16" strokeWidth={2}>
+      <title>{(p.name || p.code) + (p.value != null ? " · " + p.value.toFixed(1) + " " + (visual.unit || "TECU") : "") +
+        (p.percent != null ? " · " + signed(p.percent) + "% from typical" : "")}</title>
+    </circle>)}
+  </svg>;
+}
+
+function StoryVisual({story}: {story: NewsStory}) {
+  const visual = story.visual;
+  if (!visual) return <div className={styles.tile}>{categoryLabel[story.category] || story.category}</div>;
+  return <figure className={styles.visual}>
+    {visual.type === "image"
+      // eslint-disable-next-line @next/next/no-img-element
+      ? <img src={visual.url} alt={visual.alt} loading="lazy" decoding="async"/>
+      : <StationMap visual={visual}/>}
+    <figcaption>{visual.caption}{visual.time ? " · " + cat(visual.time) : ""} · {visual.credit}
+      {visual.type === "station_tec" && " · Blue above, amber below, green near typical, grey no comparison."}</figcaption>
+  </figure>;
+}
+
+function StoryCard({story}: {story: NewsStory}) {
+  const live = story.status === "live";
+  const state = live ? "Live" : story.status === "open" ? (story.version > 1 ? "Updated" : "") :
+    story.status === "superseded" ? "Superseded" : story.status === "resolved" || story.status === "closed" ? "Resolved" : "";
+  return <article className={styles.card + (story.severity >= 3 ? " " + styles.breaking : "")}>
+    <StoryVisual story={story}/>
+    <div className={styles.cardBody}>
+      <div className={styles.label}>{categoryLabel[story.category] || story.category} &middot; {Math.max(1, story.reading_minutes || 1)} min read
+        {story.severity >= 3 && <span className={styles.badge + " " + styles.badgeAlert}>Breaking</span>}
+        {state && <span className={styles.badge}>{state}</span>}</div>
+      <h3>{story.headline}</h3>
+      <p>{story.preview || story.body[0]}</p>
+      <details><summary>Read the full story</summary>
+        {story.sections?.length ?
+          story.sections.map(section => <div key={section.key} className={styles.section}>
+            <h4>{section.title}</h4><p>{section.text}</p>
+          </div>) :
+          story.body.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+        {!!story.updates?.length && <ul className={styles.updates}>
+          {story.updates.map(u => <li key={u.at + u.note}>{cat(u.at)}: {u.note}</li>)}
+        </ul>}
+      </details>
+      <div className={styles.meta}>
+        <span>{live ? "Assessed " + cat(story.updated_at) : "Published " + cat(story.published_at)}</span>
+        {!live && story.updated_at !== story.published_at && <span>Updated {cat(story.updated_at)}</span>}
+        <span>Source: {story.sources.join(", ")}</span>
+      </div>
+      <div className={styles.actions}>
+        <a href={story.analysis_url || "/space-weather/?tab=analysis"}>Read the scientific analysis &rarr;</a>
+        {story.links?.map(link => <a key={link.url} href={link.url}>{link.label} &rarr;</a>)}
+      </div>
+    </div>
+  </article>;
+}
+
+export default function PublicNews({data, status, now, days, solarFeed, current, archive, stations = [], loading = false}: {
+  solarFeed: SolarActivityFull | null; current?: SpaceWeatherCurrent | null; archive?: NewsStory[];
   data: HourlyScience | null; status: string; now: number; days: SolarBriefOutlookDay[];
+  stations?: LiveStationVtecSeries[]; loading?: boolean;
 }) {
+  const [selected, setSelected] = useState("latest");
+  const [shown, setShown] = useState(pageSize);
   const news = fresh(data?.public_news?.assessed, now, .5) ? data?.public_news : undefined;
   const local = fresh(news?.latest, now, .5) ? news : undefined;
   const n = local?.national;
@@ -42,13 +135,31 @@ export default function PublicNews({data, status, now, days, solarFeed, current}
   const flux = live ? solarFeed.flux : fresh(x?.time, now, .5) ? x?.latest : null;
   const snapshot = fresh(current?.updated_utc, now, .25) && current?.kp != null &&
     current.kp >= 0 && current.kp <= 9 ? current : null;
+  const latestStations = new Map<string, { value: number; time: string }>();
+  for (const row of stations) {
+    const code = row.station.toLowerCase().replace(/_+$/, "");
+    for (const point of row.points) {
+      if (!code || !fresh(point.time, now, .25) || !Number.isFinite(point.vtec_tecu) || point.vtec_tecu <= 0) continue;
+      const previous = latestStations.get(code);
+      if (!previous || Date.parse(point.time) > Date.parse(previous.time)) {
+        latestStations.set(code, { value: point.vtec_tecu, time: point.time });
+      }
+    }
+  }
+  const stationValues = [...latestStations.values()];
+  const stationMean = stationValues.length
+    ? stationValues.reduce((sum, row) => sum + row.value, 0) / stationValues.length : null;
+  const latestStationTime = stationValues.reduce<string | null>((latest, row) =>
+    !latest || Date.parse(row.time) > Date.parse(latest) ? row.time : latest, null);
   const solar = flux == null || flux <= 0 ? "Data unavailable" :
     flux >= 1e-4 ? "X-class level" : flux >= 1e-5 ? "M-class level" : flux >= 1e-6 ? "C-class level" : "Below C-class";
   const global = kp == null ? (snapshot ? "Snapshot Kp " + snapshot.kp : "Data unavailable") : storm ? "G" + storm + " storm" : "Below storm level";
-  const forecast = (days.length ? days : data?.forecast || []).filter(d => d.date.slice(0,10) >= new Date(now).toISOString().slice(0,10)
+  const currentForecast = (items: SolarBriefOutlookDay[]) => items.filter(d => d.date.slice(0,10) >= new Date(now).toISOString().slice(0,10)
     && Date.parse(d.date.slice(0,10)) < now + 72 * hour
     && fresh(d.geomag_issued_utc || d.issued_utc, now, 36)
     && d.max_kp != null && d.max_kp >= 0 && d.max_kp <= 9).slice(0,3);
+  const dailyForecast = currentForecast(days);
+  const forecast = dailyForecast.length ? dailyForecast : currentForecast(data?.forecast || []);
   const regions = Object.entries(local?.regions || {});
   const area = event?.area;
   const scope = area === "Zimbabwe" ? n : area ? local?.regions[area] : undefined;
@@ -77,9 +188,15 @@ export default function PublicNews({data, status, now, days, solarFeed, current}
     "How Zimbabwe’s survey stations help us understand GPS";
   const intro = storm ? "Global monitors recorded a G" + storm + " magnetic storm. Its effects can vary by location." :
     fast ? "Solar wind reached " + Math.round(speed.latest!) + " km/s. " +
-      (kp == null ? "The global magnetic assessment is pending." : "Magnetic activity remains below storm level.") :
-    kp == null ? "The latest global magnetic assessment is pending. Conditions can vary across Zimbabwe." :
+      (kp == null ? "A current global magnetic assessment is unavailable." : "Magnetic activity remains below storm level.") :
+    kp == null ? snapshot ? "The latest global magnetic snapshot reports Kp " + snapshot.kp + ". Conditions can vary across Zimbabwe." :
+      "Global magnetic readings are currently unavailable. Conditions can vary across Zimbabwe." :
     "Global magnetic activity is below storm level. Local conditions can still vary across Zimbabwe.";
+  const why = storm ?
+    "A magnetic storm begins when the solar wind carries a magnetic field that points opposite to Earth's. Energy then flows into the upper atmosphere and can change how many electrons it holds." :
+    fast ? "Fast solar wind usually comes from open regions in the Sun's magnetic field or from eruptions. It compresses and stirs Earth's magnetic field, and can raise geomagnetic activity if its own field points southward." :
+    anomaly ? "Electron content follows sunlight, the season, atmospheric winds and electric fields as well as space weather. A departure from the usual level can have any of these causes, and the cause remains unclear." :
+    "Navigation signals are slowed by free electrons in the ionosphere. Measuring that delay at each station shows how the ionosphere changes, and why space weather matters to positioning.";
   const change = anomaly && scope?.percent != null ?
     "At " + scope.matched + " stations in " + place + ", electron content averaged " +
     Math.abs(scope.percent).toFixed(1) + "% " + (higher ? "above" : "below") +
@@ -87,6 +204,8 @@ export default function PublicNews({data, status, now, days, solarFeed, current}
     n?.mean != null ? "Across " + n.count + " reporting stations, electron content averaged " +
       n.mean.toFixed(1) + " TECU. " + (n.delta != null ?
       "The comparison uses the same stations at the same hour." : "More observations are needed to establish the usual range.") :
+    stationMean != null ? "The latest readings from " + stationValues.length + " Zimbabwe stations average " +
+      stationMean.toFixed(1) + " TECU. A comparison with the usual level is not yet available." :
     "Fresh local readings are unavailable. Survey stations normally track how charged particles change the travel time of satellite signals.";
   const impact = storm || fast ?
     "These readings alone cannot confirm GPS problems or power outages. Operators need local equipment measurements." :
@@ -94,44 +213,90 @@ export default function PublicNews({data, status, now, days, solarFeed, current}
     news?.lesson || "Small timing differences matter more for precise land surveys than for everyday directions.";
   const next = watch ? "NOAA forecasts possible storm conditions. Effects in Zimbabwe remain uncertain." :
     forecast.length ? "NOAA forecasts activity below storm level for the dates shown. Local monitoring continues." :
-    "The forecast is pending. The next station readings will help track local changes.";
+    "The current forecast is unavailable. The next station readings will help track local changes.";
   const peak = regions.filter(([,r]) => r.percent != null).sort((a,b) => Math.abs(b[1].percent!) - Math.abs(a[1].percent!))[0];
-  const stories = (data?.news_candidates || []).filter(story => {
-    const words = story.body?.join(" ").trim().split(/\s+/).length || 0;
-    return story.status === "live" && fresh(story.updated_at, now, .5) &&
-      story.sources?.length && story.headline && words >= 50 && words <= 90;
-  }).sort((a, b) => b.severity - a.severity)
-    .filter((story, index, all) => all.findIndex(item => item.headline === story.headline) === index);
+  const complete = (story: NewsStory) => !!story.headline && !!story.body?.length && !!story.sources?.length;
+  // Live stories are what the current measurements support. A published story for the same open event is the
+  // same story, so only one is shown. Older, resolved or scheduled stories come from the archive.
+  const liveStories = (data?.news_candidates || []).filter(story =>
+    story.status === "live" && fresh(story.updated_at, now, .5) && complete(story));
+  const liveTemplates = new Set(liveStories.map(story => story.template));
+  const published = (archive || []).filter(story => complete(story) &&
+    !(story.status === "open" && liveTemplates.has(story.template)));
+  const priority = (story: NewsStory) => now - Date.parse(story.updated_at) < 24 * hour ? story.severity : 0;
+  const stories = [...liveStories, ...published]
+    .filter((story, index, all) => all.findIndex(item => item.id === story.id || item.headline === story.headline) === index)
+    .sort((a, b) => priority(b) - priority(a) || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  const inCategory = (key: string) => key === "latest" ? stories : stories.filter(story => storyCategories(story).includes(key));
+  const visible = inCategory(selected);
+  const today = fresh(data?.news_today?.updated, now, .5) ? data?.news_today : undefined;
+  const outlook = fresh(data?.news_outlook?.updated, now, .5) ? data?.news_outlook : undefined;
+  const outlookDay = (date: string) => outlook?.verified_international.days.find(d => d.date === date.slice(0, 10));
   const anyHistory = news?.weekly.some(day => bands.some(b => typeof day[b] === "number"));
   return <div className={styles.paper}>
     <header>
       <div><strong>ZINGSA SPACE WEATHER NEWS</strong><br/>National Space Weather Intelligence Platform</div>
       <span>Global Events. Local Observations. Real-World Impacts.</span>
     </header>
-    <section>
-      <div className={styles.label}>Zimbabwe Space Weather Today · {cat(news?.assessed)}</div>
-      <div className={styles.stats}>
+    <section className={styles.today}>
+      <div className={styles.label}>Zimbabwe Space Weather Today · {today || news ? cat(today?.assessed || today?.updated || news?.assessed) : loading ? "Loading assessment…" : "Assessment unavailable"}</div>
+      {today && <>
+        <div className={styles.answers}>
+          <div><b>What is happening internationally?</b><span>{today.answers.international}</span></div>
+          <div><b>How is Zimbabwe responding?</b><span>{today.answers.zimbabwe}</span></div>
+          <div><b>What does it mean for you?</b><span>{today.answers.meaning}</span></div>
+        </div>
+        <div className={styles.todayGrid}>
+          {today.items.map(item => <div key={item.key} className={styles.todayItem + " " + styles["tone_" + item.tone]}>
+            <small>{item.label}</small><b>{item.status}</b>{item.detail && <span>{item.detail}</span>}
+          </div>)}
+        </div>
+      </>}
+      {!today && <div className={styles.stats}>
         <div>Solar X-rays<b>{solar}</b>{cat(live ? goes?.timestamp : flux ? x?.time : null)}</div>
         <div>Global magnetic activity<b>{global}</b>{cat(kp != null ? news?.kp_time : snapshot?.updated_utc)}</div>
-        <div>Zimbabwe station mean<b>{n?.mean != null ? n.mean.toFixed(1) + " TECU" : "Data unavailable"}</b>{n ? n.count + " of " + local?.total + " stations" : "Assessment pending"}</div>
-        <div>Change from usual<b>{n?.percent != null ? signed(n.percent) + "%" : "Assessment pending"}</b>{n?.matched || 0} matched stations</div>
-      </div>
+        <div>Zimbabwe station mean<b>{n?.mean != null ? n.mean.toFixed(1) + " TECU" : stationMean != null ? stationMean.toFixed(1) + " TECU" : "Data unavailable"}</b>{n?.mean != null ? n.count + " of " + local?.total + " stations" : stationMean != null ? stationValues.length + " stations · latest snapshot" : loading ? "Loading station data…" : "No fresh station readings"}</div>
+        <div>Change from usual<b>{n?.percent != null ? signed(n.percent) + "%" : loading && !news ? "Loading…" : "Insufficient reference data"}</b>{news ? (n?.matched || 0) + " matched stations" : "Historical comparison unavailable"}</div>
+      </div>}
+      {data && !today && <p role="status">Today&rsquo;s detailed summary is unavailable; showing available readings instead.</p>}
       {status && <p role="status">{status}</p>}
       {data && !news && <p role="status">A current national assessment is unavailable.</p>}
-      <p>{peak ? "Largest relative change among measured areas · " + peak[0] + " Zimbabwe " + signed(peak[1].percent!) + "%." : "Regional comparisons are pending."} Local GPS and electricity disruptions cannot be verified from these readings.</p>
+      <p>{peak ? "Largest relative change among measured areas · " + peak[0] + " Zimbabwe " + signed(peak[1].percent!) + "%." : loading && !news ? "Loading regional comparisons." : "Regional comparisons lack sufficient reference data."} Local GPS and electricity disruptions cannot be verified from these readings.</p>
 
     </section>
+    <section aria-label="Space weather news">
+      <div className={styles.label}>Space weather news</div>
+      <div className={styles.chips} role="group" aria-label="News categories">
+        {categories.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key}
+          className={selected === key ? styles.chipActive : undefined}
+          onClick={() => { setSelected(key); setShown(pageSize); }}>
+          {label}<span>{inCategory(key).length}</span>
+        </button>)}
+      </div>
+      <p className={styles.note}>Stories are published only when measurements support them and are updated in place rather than repeated. Station figures are measured by the ZINGSA National CORS Network.</p>
+      <div className={styles.feed}>
+        {visible.slice(0, shown).map(story => <StoryCard key={story.id} story={story}/>)}
+        {!visible.length && <div className={styles.empty}>
+          {emptyCategory[selected] || (stories.length ? "No stories have been published in this category yet." :
+            data ? "No stories are supported by current measurements. Assessment Pending." : "Loading space weather news…")}
+        </div>}
+      </div>
+      {visible.length > shown && <div className={styles.actions}>
+        <button type="button" onClick={() => setShown(shown + pageSize)}>Show more stories</button>
+      </div>}
+    </section>
     <div className={styles.grid}>
-      <article>
+      {stories.length === 0 && <article>
         <div className={styles.label}>{category} · 1 min read</div>
         <h2>{title}</h2>
-        <p>{intro}</p>
-        <p><b>Zimbabwe observations</b> {change}</p>
-        <p><b>What it means for you</b> {impact}</p>
-        <p><b>Outlook</b> {next}</p>
-        <small>Latest local observation · {cat(local?.latest)}<br/>Live edition updated · {cat(news?.assessed)}<br/>NOAA SWPC · Powered by the ZINGSA National CORS Network.</small>
+        <p><b>What happened</b> {intro}</p>
+        <p><b>Why it happened</b> {why}</p>
+        <p><b>What is happening now</b> {change}</p>
+        <p><b>How it affects Zimbabwe</b> {impact}</p>
+        <p><b>What happens next</b> {next}</p>
+        <small>Latest local observation · {local?.latest || latestStationTime ? cat(local?.latest || latestStationTime) : "Unavailable"}<br/>Live edition updated · {news ? cat(news.assessed) : loading ? "Loading…" : "Unavailable"}<br/>NOAA SWPC · Powered by the ZINGSA National CORS Network.</small>
         <a href="/space-weather/?tab=analysis">Read the scientific analysis →</a>
-      </article>
+      </article>}
       <section>
         <div className={styles.label}>Regional ionospheric conditions</div>
         <h3>Above Zimbabwe</h3>
@@ -139,37 +304,63 @@ export default function PublicNews({data, status, now, days, solarFeed, current}
         {regions.map(([name, r]) => <div className={styles.row} key={name}>
           <span>{name} ({r.count})</span>
           <meter min={0} max={Math.max(1,...regions.map(([,v]) => v.mean || 0))} value={r.mean || 0} aria-label={name + " electron content"}/>
-          <b>{r.mean == null ? "Pending" : r.mean.toFixed(1) + " TECU"}</b>
+          <b>{r.mean == null ? "Unavailable" : r.mean.toFixed(1) + " TECU"}</b>
         </div>)}
         {!regions.length && <p>Station data unavailable.</p>}
         <small>Station counts in brackets. East and west overlap the latitude bands. Unmeasured areas and provinces remain unclassified.</small>
         <a href="/tec-heatmap/">Explore the live TEC map →</a>
       </section>
     </div>
-    {stories.length > 0 && <div className={styles.grid}>
-      {stories.map(story => <article key={story.id}>
-        <div className={styles.label}>{story.category} &middot; 1 min read</div>
-        <h3>{story.headline}</h3>
-        {story.body.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-        <small>Updated {cat(story.updated_at)} &middot; {story.sources.join(", ")}</small>
-        <a href="/space-weather/?tab=analysis">Read the scientific analysis &rarr;</a>
-      </article>)}
-    </div>}
     <section>
-      <div className={styles.label}>Space weather forecast · NOAA SWPC</div>
-      <h3>Three-day global outlook</h3>
-      <div className={styles.stats}>{forecast.map(d => <div key={d.date}>{d.date.slice(0,10)} UTC
-        <b>{d.max_kp! >= 5 ? "Storm levels possible" : "Below storm level"}</b>
-        Issued {cat(d.geomag_issued_utc || d.issued_utc)}
-      </div>)}</div>
-      {!forecast.length && <p>Current forecast unavailable.</p>}
-      <small>Forecast confidence unavailable. Zimbabwe’s local response remains uncertain.</small>
+      <div className={styles.label}>Space weather forecast · three-day outlook · {cat(outlook?.updated)}</div>
+      <h3>Three-day outlook</h3>
+      <p>Four kinds of information are kept separate: verified international forecasts, current Zimbabwe observations, conditional local outlooks and validated Zimbabwe-specific forecasts.</p>
+      <div className={styles.classes}>
+        <div className={styles.classCard}>
+          <span className={styles.tag}>Verified international forecast</span>
+          <p><b>NOAA SWPC, next 72 hours</b></p>
+          <div className={styles.stats}>{forecast.map(d => {
+            const detail = outlookDay(d.date);
+            const g1 = detail?.probabilities.g1_percent;
+            return <div key={d.date}>{d.date.slice(0,10)} UTC
+              <b>{d.max_kp! >= 5 ? "Storm levels possible" : "Below storm level"}</b>
+              {g1 != null ? "G1 probability " + g1 + "%. " : ""}{detail?.confidence || "Confidence unavailable"}.<br/>
+              Issued {cat(d.geomag_issued_utc || d.issued_utc)}
+            </div>;
+          })}</div>
+          {!forecast.length && <p>Current forecast unavailable.</p>}
+          <small>Forecast confidence is as published by NOAA.</small>
+        </div>
+        <div className={styles.classCard}>
+          <span className={styles.tag}>Current Zimbabwe observation</span>
+          <p><b>{outlook?.current_zimbabwe.status || "Assessment Pending"}</b></p>
+          <p>{outlook?.current_zimbabwe.deviation != null ?
+            signed(outlook.current_zimbabwe.deviation) + "% from typical across " + outlook.current_zimbabwe.matched + " of " +
+            outlook.current_zimbabwe.total + " stations. This is a measurement, not a forecast." :
+            "A current national comparison is not available."}</p>
+          <small>Assessed {cat(outlook?.current_zimbabwe.assessed)}</small>
+        </div>
+        <div className={styles.classCard}>
+          <span className={styles.tag}>Conditional local outlook</span>
+          {outlook?.conditional_local.statements.length ?
+            outlook.conditional_local.statements.map(text => <p key={text}>{text}</p>) :
+            <p><b>Assessment Pending</b></p>}
+          <small>{outlook?.conditional_local.basis || "Reasoning from the international forecast; not a measurement"}</small>
+        </div>
+        <div className={styles.classCard}>
+          <span className={styles.tag}>Zimbabwe-specific forecast</span>
+          <p><b>{outlook?.zimbabwe_forecast.status || "Assessment Pending"}</b></p>
+          <p>{outlook?.zimbabwe_forecast.note ||
+            "ZINGSA does not publish a national TEC forecast because no validated Zimbabwe-specific model is available."}</p>
+        </div>
+      </div>
+      <small>Forecast confidence is shown only where it is published. Zimbabwe’s local response remains uncertain.</small>
       <a href="https://www.swpc.noaa.gov/products/3-day-forecast">View NOAA’s forecast →</a>
     </section>
     <section>
       <div className={styles.label}>Zimbabwe Space Weather Review</div>
       <h3>Seven days of regional changes</h3>
-      <p>{anyHistory ? "Average difference from the reference in TECU. Blue means above and amber means below. Gaps indicate insufficient history." : "Assessment pending. The chart needs matching observations from earlier days."}</p>
+      <p>{anyHistory ? "Average difference from the reference in TECU. Blue means above and amber means below. Gaps indicate insufficient history." : "The chart needs matching observations from earlier days."}</p>
       {anyHistory && <div className={styles.week}><span>CAT</span>{news?.weekly.map(d => <span key={d.date}>{d.date.slice(8)}</span>)}
         {bands.map(b => <div key={b}><span>{b}</span>{news?.weekly.map(d => {
           const v = d[b];

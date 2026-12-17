@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNetworkMeanVtecSeries, mergeStationVtecHistory, referenceTec, nearestReading } from "../lib/stormAnalysis.ts";
+import { buildNetworkMeanVtecSeries, mergeStationVtecHistory, referenceTec, vtecDifferenceHistogram, nearestReading } from "../lib/stormAnalysis.ts";
 
 const day = Date.parse("2026-11-18T00:00:00Z");
 test("daily station refresh retains missing bins and replaces updated observations without double counting", () => {
@@ -45,6 +45,31 @@ test("five-day reference weights each day equally and leaves incomplete bins emp
   assert.equal(result[0].baseline, 20);
   assert.equal(result[0].delta, 50);
   assert.equal(result[1].delta, null);
+});
+test("histogram uses matched TECU differences, strict thresholds and all bins", () => {
+  const result = vtecDifferenceHistogram([
+    { value: 10, baseline: 15 }, { value: 30, baseline: 20 },
+    { value: 5, baseline: 20 }, { value: 50, baseline: 1 },
+    { value: 20, baseline: null }, { value: NaN, baseline: 10 },
+  ]);
+  assert.equal(result.count, 4);
+  assert.equal(result.mean, 9.75);
+  assert.equal(result.over5, 75);
+  assert.equal(result.over10, 50);
+  assert.equal(result.minimum, -15);
+  assert.equal(result.maximum, 49);
+  assert.equal(result.labels.at(-1), "49");
+  assert.equal(result.percentages[result.labels.indexOf("-5")], 25);
+  assert.equal(result.percentages.reduce((a, b) => a + b, 0), 100);
+  assert.ok(Math.abs(result.standardDeviation - Math.sqrt((14.75 ** 2 + 0.25 ** 2 + 24.75 ** 2 + 39.25 ** 2) / 4)) < 1e-10);
+});
+test("histogram is unavailable without matched finite observations", () => {
+  assert.equal(vtecDifferenceHistogram([{ value: 12, baseline: null }, { value: Infinity, baseline: 10 }]), null);
+});
+test("histogram handles long analysis windows without dropping samples", () => {
+  const result = vtecDifferenceHistogram(Array.from({ length: 140_000 }, () => ({ value: 12, baseline: 10 })));
+  assert.equal(result.count, 140_000);
+  assert.equal(result.percentages[result.labels.indexOf("2")], 100);
 });
 test("marker readouts reject observations too far from the selected time", () => {
   const points=[{time:day,value:20},{time:day+900000,value:null}];
