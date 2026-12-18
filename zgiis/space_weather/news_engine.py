@@ -399,7 +399,7 @@ def _sector_items(bulletin, f, days):
         elif quality == "stable" and f["assessable"] and not f["national"].get("direction") and not _flagged(f):
             status += " with stable reported positioning and typical national TEC."
     field = (f"Peak ROTI reached {roti:g} TECU/min. Check tractor guidance before planting."
-             if high else "Check the guidance receiver?s fix and correction link before planting.")
+             if high else "Check the guidance receiver's fix and correction link before planting.")
     storms = [d["date"] for d in days if d["max_kp"] >= 5]
     outlook = ("Global storm potential on " + ", ".join(storms) + " UTC" if storms else
                "Below storm level on available forecast days" if days else PENDING)

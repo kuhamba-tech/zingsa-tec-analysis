@@ -389,7 +389,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
       </>}
       {!today && <div className={styles.stats}>
         <div>Solar X-rays<b>{solar}</b>{cat(live ? goes?.timestamp : flux ? x?.time : null)}</div>
-        <div>Global magnetic activity<b>{global}</b>{cat(kp != null ? news?.kp_time : snapshot?.updated_utc)}</div>
+        <div>Global magnetic activity<b>{loading && !news ? "Loading…" : global}</b>{loading && !news ? "Waiting for the current assessment" : cat(kp != null ? news?.kp_time : snapshot?.updated_utc)}</div>
         <div>Zimbabwe station mean<b>{n?.mean != null ? n.mean.toFixed(1) + " TECU" : stationMean != null ? stationMean.toFixed(1) + " TECU" : "Data unavailable"}</b>{n?.mean != null ? n.count + " of " + local?.total + " stations" : stationMean != null ? stationValues.length + " stations · latest snapshot" : loading ? "Loading station data…" : "No fresh station readings"}</div>
         <div>Change from usual<b>{n?.percent != null ? signed(n.percent) + "%" : loading && !news ? "Loading…" : "Insufficient reference data"}</b>{news ? (n?.matched || 0) + " matched stations" : "Historical comparison unavailable"}</div>
       </div>}
