@@ -173,3 +173,47 @@ test("outlook keeps the four evidence classes apart and never forecasts national
   assert.match(html,/No validated Zimbabwe-specific model/);
   assert.match(html,/Issued/);
 });
+
+test("public NOAA graphics precede Zimbabwe context and keep forecast issue times separate", () => {
+  let received;
+  const html = render({
+    days: [
+      {date:"2026-12-18", issued_utc:"2026-12-10", geomag_issued_utc:time, max_kp:3,
+        g1_percent:15, r1_r2_percent:21, r3_percent:5, s1_percent:8},
+      {date:"2026-12-19", issued_utc:time, max_kp:4, r1_r2_percent:30, r3_percent:0, s1_percent:7},
+    ],
+    renderForecast: days => {
+      received = days;
+      return React.createElement("section", null, "NOAA graphic panels");
+    },
+  });
+  assert.match(html, /href="#public-noaa-outlook"/);
+  assert.match(html, /id="public-noaa-outlook"/);
+  assert.ok(html.indexOf("NOAA graphic panels") > html.indexOf("Next three days"));
+  assert.ok(html.indexOf("Current Zimbabwe observation") > html.indexOf("NOAA graphic panels"));
+  assert.equal(received[0].g1_percent, 15);
+  assert.equal(received[0].r1_r2_percent, null);
+  assert.equal(received[0].s1_percent, null);
+  assert.equal(received[1].r3_percent, 0);
+  assert.equal(received[1].s1_percent, 7);
+});
+
+test("national headlines precede regional and international news regardless of severity", () => {
+  const global = {...story,id:"global",category:"international",categories:["international"],headline:"Global headline",severity:4};
+  const regional = {...story,id:"regional",template:"provincial_conditions",category:"regional",categories:["regional"],headline:"Local headline",severity:3};
+  const html = render({data:{metrics:{},news_candidates:[global,regional,story]}});
+  const order = ["National news","Event headline","Regional news","Local headline","Compare regional electron content","More news and archives","Global headline"];
+  for (const [i,label] of order.entries()) {
+    assert.ok(html.includes(label),label);
+    if (i) assert.ok(html.indexOf(label) > html.indexOf(order[i-1]),label);
+  }
+  assert.equal(html.split("Local headline").length,2);
+});
+
+test("regional TEC coverage stays visible when the national feed is busy", () => {
+  const national = Array.from({length:12},(_,i)=>({...story,id:"n"+i,headline:"National event "+i}));
+  const local = {...story,id:"local",template:"local_disturbance_quiet",severity:1,headline:"Local nighttime change"};
+  const html = render({data:{metrics:{},news_candidates:[...national,local]}});
+  assert.ok(html.indexOf("Local nighttime change") > html.indexOf("Regional news"));
+  assert.ok(html.indexOf("Local nighttime change") < html.indexOf("More news and archives"));
+});

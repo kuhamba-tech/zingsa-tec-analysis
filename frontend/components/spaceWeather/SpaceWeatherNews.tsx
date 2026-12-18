@@ -72,7 +72,7 @@ function geomagneticOutlook(day: SolarBriefOutlookDay) {
   const g2 = day.g2_percent;
   const g35 = day.g3_g5_percent;
   const watch = kp != null && kp >= 5
-    ? "Aurora Likely"
+    ? "Storm Watch"
     : kp != null && kp >= 4
       ? "Wind Watch"
       : kp != null && kp >= 3
@@ -81,17 +81,11 @@ function geomagneticOutlook(day: SolarBriefOutlookDay) {
   const chanceColor = (g2 != null && g2 >= 20) || (g1 != null && g1 >= 40) || (kp != null && kp >= 5)
     ? "#ff8c00"
     : scale.color;
-  const chance = g2 != null && g2 > 0
-    ? `${g2}% Chance Minor Storm`
-    : g1 != null && g1 > 0
-      ? `${g1}% Chance Active`
-      : g35 != null && g35 > 0
-        ? `${g35}% Chance Strong Storm`
-        : kp == null
-          ? "Forecast unavailable"
-          : scale.isStorm
-            ? `${scale.code} storm conditions possible`
-            : `${scale.title} conditions expected`;
+  const chance = [
+    g1 != null && `${g1}% G1`,
+    g2 != null && `${g2}% G2`,
+    g35 != null && `${g35}% G3–G5`,
+  ].filter(Boolean).join(" · ") || `Peak Kp ${kp}`;
   return {
     status: scale.display.toUpperCase(),
     statusColor: scale.color,
@@ -107,12 +101,13 @@ function radioOutlook(day: SolarBriefOutlookDay) {
   const r12 = day.r1_r2_percent;
   const r3 = day.r3_percent;
   const elevated = (r12 != null && r12 >= 25) || (r3 != null && r3 >= 5);
+  const partial = r12 == null || r3 == null;
   const quietScore = r12 == null ? null : Math.max(0, Math.min(99, Math.round(100 - r12)));
   return {
     status: quietScore == null ? "—" : String(quietScore),
     statusColor: elevated ? "#ff8c00" : "#00ff88",
-    watch: elevated ? "Radio Watch" : "Low Noise",
-    scale: elevated ? "(R1+)" : "(R0)",
+    watch: elevated ? "Radio Watch" : partial ? "Partial forecast" : "Low Noise",
+    scale: elevated ? "(R1+)" : partial ? "—" : "(R0)",
     chance: `${probability(r12)} M-Class (R1–R2)`,
     chanceSecondary: `${probability(r3)} X-Class (R3)`,
     chanceColor: elevated ? "#ff8c00" : "#00ff88",
@@ -124,7 +119,7 @@ function radiationOutlook(day: SolarBriefOutlookDay) {
   const s1 = day.s1_percent;
   const elevated = s1 != null && s1 >= 10;
   return {
-    status: elevated ? "ELEVATED" : "D1 NORMAL",
+    status: elevated ? "ELEVATED" : "NORMAL",
     statusColor: elevated ? "#ff8c00" : "#00ff88",
     watch: elevated ? "Radiation Watch" : "Quiet",
     scale: elevated ? "(S1+)" : "(S0)",
@@ -173,6 +168,9 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
       <div className={styles.days} style={{ gridTemplateColumns: `repeat(${Math.max(displayDays.length, 1)}, minmax(0, 1fr))` }}>
         {displayDays.map(day => {
           const date = new Date(day.date);
+          const missing = topic.id === "geomagnetic" ? day.max_kp == null
+            : topic.id === "radio" ? day.r1_r2_percent == null && day.r3_percent == null
+            : day.s1_percent == null;
           const forecast = topic.build(day);
           const stormy = topic.id === "geomagnetic" && day.max_kp != null && day.max_kp >= 4;
           return <article className={styles.day} key={day.date}>
@@ -180,6 +178,7 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
               <strong>{weekday.format(date)}</strong>
               <span>{dayLabel.format(date)}</span>
             </time>
+            {missing ? <span className={styles.watch}>Forecast unavailable</span> : <>
             {topic.id !== "radio" && (
               <strong className={styles.condition} style={{ color: forecast.statusColor }}>{forecast.status}</strong>
             )}
@@ -198,6 +197,7 @@ function ForecastGraphics({ days, now, loading }: { days: SolarBriefOutlookDay[]
             {"chanceSecondary" in forecast && typeof forecast.chanceSecondary === "string" && (
               <span className={styles.chance} style={{ color: forecast.chanceColor }}>{forecast.chanceSecondary}</span>
             )}
+            </>}
           </article>;
         })}
       </div>
@@ -1041,7 +1041,9 @@ export default function SpaceWeatherNews({ solar, current, liveMeanVtec, observa
       )}
     </div>
 
-    {audience === "public" && <PublicNews solarFeed={solar} current={current} days={outlook} data={liveBulletin} archive={newsStories} status={bulletinStatus} loading={bulletinLoading} stations={newsStations} now={now} />}
+    {audience === "public" && <PublicNews
+      renderForecast={days => <ForecastGraphics days={days} now={now} loading={loadingOutlook} />}
+      solarFeed={solar} current={current} days={outlook} data={liveBulletin} archive={newsStories} status={bulletinStatus} loading={bulletinLoading} stations={newsStations} now={now} />}
     {audience === "engineers" && (
       <>
         <DeferredMount fallback={<ObservatoryLoading />}>
