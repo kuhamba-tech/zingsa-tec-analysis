@@ -407,7 +407,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
   <NewsFrontPage stories={stories} national={frontNational} regional={isRegional} local={local}
     stamp={cat(today?.assessed || news?.assessed || latestStationTime)}
     solar={itemStatus("solar") || solar}
-    magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : snapshot ? "Kp " + snapshot.kp + (snapshot.kp >= 5 ? " (storm level)" : " (below storm level)") : global)}
+    magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : snapshot ? "Kp " + snapshot.kp + (snapshot.kp! >= 5 ? " (storm level)" : " (below storm level)") : global)}
     ionosphere={n?.percent != null ? signed(n.percent) + "% TEC" : stationMean != null ? stationMean.toFixed(1) + " TECU" : itemStatus("ionosphere") || "Pending"}
     gnss={quality?.startsWith("RTK fixes available") ? quality.split(" with ")[0]
       : /within its typical range|no measurable ionospheric/i.test(itemStatus("gnss") || "") ? "Within typical range"
