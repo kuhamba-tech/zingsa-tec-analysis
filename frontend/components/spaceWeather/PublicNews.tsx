@@ -235,7 +235,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
   const goes = solarFeed?.feed_status?.goes_xray;
   const live = goes?.fresh && fresh(goes.timestamp, now, .5) && solarFeed?.flux != null;
   const flux = live ? solarFeed.flux : fresh(x?.time, now, .5) ? x?.latest : null;
-  const snapshot = fresh(current?.updated_utc, now, .25) && current?.kp != null &&
+  const snapshot = fresh(current?.updated_utc, now, 3) && current?.kp != null &&
     current.kp >= 0 && current.kp <= 9 ? current : null;
   const latestStations = new Map<string, { value: number; time: string }>();
   for (const row of stations) {
@@ -383,7 +383,10 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
       details?.querySelector("summary")?.focus({preventScroll:true});
     });
   }
-  const itemStatus = (key:string) => today?.items.find(item => item.key === key)?.status;
+  const itemStatus = (key:string) => {
+    const status = today?.items.find(item => item.key === key)?.status;
+    return status && !/unavailable|pending/i.test(status) ? status : undefined;
+  };
   const quality = itemStatus("surveying");
   const sunImage = data?.solar_gallery?.find(image => image.key === "aia304")?.url
     || data?.solar?.aia193?.url || data?.solar_gallery?.find(image => image.key === "aia193")?.url || null;
@@ -404,7 +407,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
   <NewsFrontPage stories={stories} national={frontNational} regional={isRegional} local={local}
     stamp={cat(today?.assessed || news?.assessed || latestStationTime)}
     solar={itemStatus("solar") || solar}
-    magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : global)}
+    magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : snapshot ? "Kp " + snapshot.kp + (snapshot.kp >= 5 ? " (storm level)" : " (below storm level)") : global)}
     ionosphere={n?.percent != null ? signed(n.percent) + "% TEC" : stationMean != null ? stationMean.toFixed(1) + " TECU" : itemStatus("ionosphere") || "Pending"}
     gnss={quality?.startsWith("RTK fixes available") ? quality.split(" with ")[0]
       : /within its typical range|no measurable ionospheric/i.test(itemStatus("gnss") || "") ? "Within typical range"
