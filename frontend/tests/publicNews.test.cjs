@@ -7,8 +7,14 @@ const { renderToStaticMarkup } = require("react-dom/server");
 const code = ts.transpileModule(fs.readFileSync("components/spaceWeather/PublicNews.tsx", "utf8"), {
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
+const icons = {};
+const iconCode = ts.transpileModule(fs.readFileSync("components/spaceWeather/MetricCardIcons.tsx","utf8"), {
+  compilerOptions: {jsx:ts.JsxEmit.ReactJSX,module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
+}).outputText;
+new Function("exports","require",iconCode)(icons,require);
 const component = {};
 new Function("exports", "require", code)(component, id => {
+  if (id === "./MetricCardIcons") return icons;
   if (id === "./NewsFrontPage") return {default: () => null};
   if (id === "./DeferredMount") return {default: ({fallback}) => fallback};
   if (id === "next/dynamic") return {default: () => () => null};
@@ -217,4 +223,30 @@ test("regional TEC coverage stays visible when the national feed is busy", () =>
   const html = render({data:{metrics:{},news_candidates:[...national,local]}});
   assert.ok(html.indexOf("Local nighttime change") > html.indexOf("Regional news"));
   assert.ok(html.indexOf("Local nighttime change") < html.indexOf("More news and archives"));
+});
+
+test("Today uses dashboard cards and keeps the full assessment beside extracted readings", () => {
+  const today = {assessed:time, updated:time, answers:{international:"Global",zimbabwe:"Local",meaning:"Impact"},
+    items:[
+      {key:"solar", label:"Solar activity", status:"B1.8 X-ray level", detail:null, tone:"ok"},
+      {key:"geomagnetic", label:"Global magnetic activity", status:"Below storm level (Kp 1.67)", detail:"08:00 CAT",tone:"ok"},
+      {key:"tec_deviation",label:"National TEC deviation",status:"+16.3% from typical",detail:"Compared with recent days",tone:"ok"},
+    ]};
+  const html = render({data:{metrics:{},news_today:today}});
+  assert.match(html,/dashboard-metric-grid sw-metric-grid/);
+  const panel = html.split('aria-label="Zimbabwe Space Weather Today"')[1].split("</section>")[0];
+  assert.equal(panel.match(/class="sw-metric-icon"/g).length,3);
+  for(const value of ["B1.8","Kp 1.67","+16.3%"]) assert.ok(html.includes(">"+value+"</span>"));
+  assert.match(html,/Below storm level \(Kp 1.67\)/);
+  assert.match(html,/Compared with recent days/);
+});
+
+test("outlook presents three daily forecasts followed by three Zimbabwe cards", () => {
+  const days = [18,19,20].map((day,i)=>({date:"2026-12-"+day,issued_utc:time,max_kp:3+i,g1_percent:i*15}));
+  const panel = render({days}).split('aria-label="Three-day outlook"')[1].split("</section>")[0];
+  const [global,local] = panel.split("What the outlook means for Zimbabwe");
+  for (const section of [global,local]) assert.equal(section.match(/class="sw-metric-icon"/g).length,3);
+  assert.match(global,/G1 probability 0%/);
+  assert.match(global,/Storm levels possible/);
+  assert.match(local,/Assessment Pending/);
 });

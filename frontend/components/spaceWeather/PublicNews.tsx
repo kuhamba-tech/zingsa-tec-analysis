@@ -2,7 +2,9 @@ import NewsFrontPage from "./NewsFrontPage";
 import { useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { LiveStationVtecSeries, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
-import type { HourlyScience, NewsStory } from "@/lib/hourlyScience";
+import { MetricCardIcon } from "./MetricCardIcons";
+import type { MetricKey } from "@/lib/spaceWeatherMetrics";
+import type { HourlyScience, NewsStory, NewsTodayItem } from "@/lib/hourlyScience";
 import type { SolarBriefOutlookDay } from "@/lib/api";
 import DeferredMount from "./DeferredMount";
 import styles from "./PublicNews.module.css";
@@ -178,6 +180,43 @@ function StoryCard({story, hideMaps = false}: {story: NewsStory; hideMaps?: bool
   </article>;
 }
 
+const readingIcons: Record<string, MetricKey> = {
+  solar:"solar_activity", geomagnetic:"geomagnetic_storm", ionosphere:"zimbabwe_iono",
+  tec_deviation:"zimbabwe_iono", regional:"stations", gnss:"gnss_risk",
+  infrastructure:"imf_bz", outlook:"solar_wind", daytime:"solar_activity",
+  nighttime:"zimbabwe_iono", radio:"solar_flare", mining:"geomagnetic_storm",
+  agriculture:"gnss_risk", surveying:"stations",
+};
+
+function TodayReading({item}: {item:NewsTodayItem}) {
+  const {key, label, status, detail, tone} = item;
+  const value = status.match(/(?:^|level )([ABCMX]\d+(?:\.\d+)?)(?: |$)/)?.[1]
+    || status.match(/Kp [0-9.]+(?=\)|$)/)?.[0]
+    || status.match(/[+-]\d+(?:\.\d+)?%/)?.[0]
+    || status;
+  const tint = tone === "off" ? "#b0c4d7" : tone === "alert" ? "#ff6969" :
+    tone === "watch" ? "#ffbd24" : key === "solar" || key === "radio" ? "#ffcf33" :
+    key === "regional" || key === "tec_deviation" ? "#42caff" : "#00ff99";
+  const note = value !== status ? status : null;
+  return <ReadingCard icon={readingIcons[key] || "stations"} label={label} value={value}
+    tint={tint} note={note} detail={detail}/>;
+}
+
+function ReadingCard({icon,label,value,tint,note,detail}: {
+  icon:MetricKey; label:string; value:string; tint:string; note?:ReactNode; detail?:ReactNode;
+}) {
+  const heading = <>
+    <span className="sw-metric-icon" aria-hidden="true"><MetricCardIcon metricKey={icon}/></span>
+    <span className="sw-metric-label">{label}</span>
+    <span className={"sw-metric-value" + (value.length > 32 ? " " + styles.proseValue : "")} style={{color:tint}}>{value}</span>
+    {note && <span className={styles.readingNote}>{note}</span>}
+  </>;
+  return detail ? <details className={styles.reading}>
+    <summary className="sw-metric-card">{heading}<span className={styles.expand}>Details</span></summary>
+    <div className={styles.explanation}>{detail}</div>
+  </details> : <div className={"sw-metric-card "+styles.staticReading}>{heading}</div>;
+}
+
 export default function PublicNews({data, status, now, days, renderForecast, solarFeed, current, archive, stations = [], loading = false}: {
   renderForecast?: (days: SolarBriefOutlookDay[]) => ReactNode;
   solarFeed: SolarActivityFull | null; current?: SpaceWeatherCurrent | null; archive?: NewsStory[];
@@ -350,6 +389,17 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
     || data?.solar?.aia193?.url || data?.solar_gallery?.find(image => image.key === "aia193")?.url || null;
   const frontNational = national.length ? national : stories.filter(story => !isRegional(story) &&
     ["today", "tec", "gnss", "infrastructure"].includes(story.category)).slice(0, 1);
+  const readings: NewsTodayItem[] = today?.items?.length ? today.items : [
+    {key:"solar",label:"Solar X-rays",status:solar,detail:cat(live ? goes?.timestamp : flux ? x?.time : null),tone:flux ? "ok" : "off"},
+    {key:"geomagnetic",label:"Global magnetic activity",status:loading && !news ? "Loading…" : global,
+      detail:loading && !news ? "Waiting for the current assessment" : cat(kp != null ? news?.kp_time : snapshot?.updated_utc),
+      tone:kp == null ? "off" : storm ? "alert" : "ok"},
+    {key:"ionosphere",label:"Zimbabwe station mean",status:n?.mean != null ? n.mean.toFixed(1)+" TECU" : stationMean != null ? stationMean.toFixed(1)+" TECU" : "Data unavailable",
+      detail:n?.mean != null ? n.count+" of "+local?.total+" stations" : stationMean != null ? stationValues.length+" stations \u00b7 latest snapshot" : loading ? "Loading station data…" : "No fresh station readings",
+      tone:n?.mean != null || stationMean != null ? "ok" : "off"},
+    {key:"tec_deviation",label:"Change from usual",status:n?.percent != null ? signed(n.percent)+"%" : loading && !news ? "Loading…" : "Insufficient reference data",
+      detail:news ? (n?.matched || 0)+" matched stations" : "Historical comparison unavailable",tone:n?.percent != null ? "ok" : "off"},
+  ];
   return <div className={styles.edition} id="news-front">
   <NewsFrontPage stories={stories} national={frontNational} regional={isRegional} local={local}
     stamp={cat(today?.assessed || news?.assessed || latestStationTime)}
@@ -396,26 +446,20 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
         <a href="/tec-heatmap/">Explore the live TEC map →</a>
       </details>
     </section>
-    <section className={styles.today}>
-      <div className={styles.label}>Zimbabwe Space Weather Today · {today || news ? cat(today?.assessed || today?.updated || news?.assessed) : loading ? "Loading assessment…" : "Assessment unavailable"}</div>
-      {today && <>
+  </div>
+  <section className={styles.today} aria-label="Zimbabwe Space Weather Today">
+      <div className="sw-metric-hint">Zimbabwe Space Weather Today &middot; {today || news ? cat(today?.assessed || today?.updated || news?.assessed) : loading ? "Loading assessment…" : "Assessment unavailable"}</div>
+      <div className="dashboard-metric-grid sw-metric-grid">
+        {readings.map(item => <TodayReading key={item.key} item={item}/>)}
+      </div>
+      {today && <details className={styles.context}>
+        <summary>What these readings mean for Zimbabwe</summary>
         <div className={styles.answers}>
           <div><b>What is happening internationally?</b><span>{today.answers.international}</span></div>
           <div><b>How is Zimbabwe responding?</b><span>{today.answers.zimbabwe}</span></div>
           <div><b>What does it mean for you?</b><span>{today.answers.meaning}</span></div>
         </div>
-        <div className={styles.todayGrid}>
-          {today.items.map(item => <div key={item.key} className={styles.todayItem + " " + styles["tone_" + item.tone]}>
-            <small>{item.label}</small><b>{item.status}</b>{item.detail && <span>{item.detail}</span>}
-          </div>)}
-        </div>
-      </>}
-      {!today && <div className={styles.stats}>
-        <div>Solar X-rays<b>{solar}</b>{cat(live ? goes?.timestamp : flux ? x?.time : null)}</div>
-        <div>Global magnetic activity<b>{loading && !news ? "Loading…" : global}</b>{loading && !news ? "Waiting for the current assessment" : cat(kp != null ? news?.kp_time : snapshot?.updated_utc)}</div>
-        <div>Zimbabwe station mean<b>{n?.mean != null ? n.mean.toFixed(1) + " TECU" : stationMean != null ? stationMean.toFixed(1) + " TECU" : "Data unavailable"}</b>{n?.mean != null ? n.count + " of " + local?.total + " stations" : stationMean != null ? stationValues.length + " stations · latest snapshot" : loading ? "Loading station data…" : "No fresh station readings"}</div>
-        <div>Change from usual<b>{n?.percent != null ? signed(n.percent) + "%" : loading && !news ? "Loading…" : "Insufficient reference data"}</b>{news ? (n?.matched || 0) + " matched stations" : "Historical comparison unavailable"}</div>
-      </div>}
+      </details>}
       {data && !today && <p role="status">Today&rsquo;s detailed summary is unavailable; showing available readings instead.</p>}
       {status && <p role="status">{status}</p>}
       {data && !news && <p role="status">A current national assessment is unavailable.</p>}
@@ -425,6 +469,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
         <span>Next three days</span> Aurora, radio and radiation outlook &darr;
       </a>}
     </section>
+  <div className={styles.paper}>
     <section aria-label="Space weather news">
       <h2>More news and archives</h2>
       <div className={styles.chips} role="group" aria-label="News categories">
@@ -454,53 +499,52 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
     {graphics}
     <p>These global forecasts cover mid-latitude auroras, sunlit radio paths and polar flights. See Zimbabwe's measured conditions below.</p>
   </div>}
+  <section className={styles.today} aria-label="Three-day outlook" id={graphics ? undefined : "public-noaa-outlook"}>
+    <div className="sw-metric-hint">Space weather forecast &middot; Three-day outlook &middot; {cat(outlook?.updated)}</div>
+    <h3 className={styles.outlookHeading}>Verified international forecast</h3>
+    <div className="dashboard-metric-grid sw-metric-grid">
+      {forecast.map(day => {
+        const info = outlookDay(day.date);
+        const probability = info?.probabilities.g1_percent ?? day.g1_percent;
+        const possibleStorm = day.max_kp! >= 5;
+        return <ReadingCard key={day.date} icon="geomagnetic_storm"
+          label={day.date.slice(0,10) + " UTC"}
+          value={possibleStorm ? "Storm levels possible" : "Below storm level"}
+          tint={possibleStorm ? "#ffbd24" : "#00ff99"}
+          note={<>Peak Kp {day.max_kp}{probability != null && probability >= 0 && probability <= 100 &&
+            " \u00b7 G1 probability " + probability + "%"}</>}
+          detail={<>NOAA SWPC &middot; Issued {cat(day.geomag_issued_utc || day.issued_utc)}<br/>
+            {info?.confidence || "Confidence unavailable"}</>}/>;
+      })}
+      {!forecast.length && <ReadingCard icon="geomagnetic_storm" label="NOAA SWPC"
+        value="Current forecast unavailable." tint="#b0c4d7"/>}
+    </div>
+    <h3 className={styles.outlookHeading}>What the outlook means for Zimbabwe</h3>
+    <div className="dashboard-metric-grid sw-metric-grid">
+      <ReadingCard icon="zimbabwe_iono" label="Current Zimbabwe observation"
+        value={outlook?.current_zimbabwe.status || "Assessment Pending"}
+        tint={outlook?.current_zimbabwe.deviation != null ? "#42caff" : "#b0c4d7"}
+        note={outlook?.current_zimbabwe.deviation != null ?
+          signed(outlook.current_zimbabwe.deviation) + "% from typical across " + outlook.current_zimbabwe.matched + " of " +
+          outlook.current_zimbabwe.total + " stations." : "A current national comparison is not available."}
+        detail={<>Assessed {cat(outlook?.current_zimbabwe.assessed)}<br/>This is a measurement, not a forecast.</>}/>
+      <ReadingCard icon="solar_wind" label="Conditional local outlook"
+        value={outlook?.conditional_local.statements.length ? "Conditional" : "Assessment Pending"}
+        tint={outlook?.conditional_local.statements.length ? "#ffcf33" : "#b0c4d7"}
+        note={outlook?.conditional_local.statements.join(" ")}
+        detail={outlook?.conditional_local.basis || "Reasoning from the international forecast; not a measurement"}/>
+      <ReadingCard icon="stations" label="Zimbabwe-specific forecast"
+        value={outlook?.zimbabwe_forecast.status || "Assessment Pending"}
+        tint={outlook?.zimbabwe_forecast.available ? "#42caff" : "#b0c4d7"}
+        detail={outlook?.zimbabwe_forecast.note ||
+          "ZINGSA does not publish a national TEC forecast because no validated Zimbabwe-specific model is available."}/>
+    </div>
+    <div className={styles.outlookFooter}>
+      <span>Forecast confidence is shown only where published. Zimbabwe's local response remains uncertain.</span>
+      <a href="https://www.swpc.noaa.gov/products/3-day-forecast">View NOAA's forecast &rarr;</a>
+    </div>
+  </section>
   <div className={styles.paper}>
-    <section>
-      <div className={styles.label}>Space weather forecast · three-day outlook · {cat(outlook?.updated)}</div>
-      <h3 id={graphics ? undefined : "public-noaa-outlook"}>{graphics ? "What the outlook means for Zimbabwe" : "Three-day outlook"}</h3>
-      <p>Four kinds of information are kept separate: verified international forecasts, current Zimbabwe observations, conditional local outlooks and validated Zimbabwe-specific forecasts.</p>
-      <div className={styles.classes}>
-        <div className={styles.classCard}>
-          <span className={styles.tag}>Verified international forecast</span>
-          <p><b>NOAA SWPC, next 72 hours</b></p>
-          <div className={styles.stats}>{forecast.map(d => {
-            const detail = outlookDay(d.date);
-            const g1 = detail?.probabilities.g1_percent;
-            return <div key={d.date}>{d.date.slice(0,10)} UTC
-              <b>{d.max_kp! >= 5 ? "Storm levels possible" : "Below storm level"}</b>
-              {g1 != null ? "G1 probability " + g1 + "%. " : ""}{detail?.confidence || "Confidence unavailable"}.<br/>
-              Issued {cat(d.geomag_issued_utc || d.issued_utc)}
-            </div>;
-          })}</div>
-          {!forecast.length && <p>Current forecast unavailable.</p>}
-          <small>Forecast confidence is as published by NOAA.</small>
-        </div>
-        <div className={styles.classCard}>
-          <span className={styles.tag}>Current Zimbabwe observation</span>
-          <p><b>{outlook?.current_zimbabwe.status || "Assessment Pending"}</b></p>
-          <p>{outlook?.current_zimbabwe.deviation != null ?
-            signed(outlook.current_zimbabwe.deviation) + "% from typical across " + outlook.current_zimbabwe.matched + " of " +
-            outlook.current_zimbabwe.total + " stations. This is a measurement, not a forecast." :
-            "A current national comparison is not available."}</p>
-          <small>Assessed {cat(outlook?.current_zimbabwe.assessed)}</small>
-        </div>
-        <div className={styles.classCard}>
-          <span className={styles.tag}>Conditional local outlook</span>
-          {outlook?.conditional_local.statements.length ?
-            outlook.conditional_local.statements.map(text => <p key={text}>{text}</p>) :
-            <p><b>Assessment Pending</b></p>}
-          <small>{outlook?.conditional_local.basis || "Reasoning from the international forecast; not a measurement"}</small>
-        </div>
-        <div className={styles.classCard}>
-          <span className={styles.tag}>Zimbabwe-specific forecast</span>
-          <p><b>{outlook?.zimbabwe_forecast.status || "Assessment Pending"}</b></p>
-          <p>{outlook?.zimbabwe_forecast.note ||
-            "ZINGSA does not publish a national TEC forecast because no validated Zimbabwe-specific model is available."}</p>
-        </div>
-      </div>
-      <small>Forecast confidence is shown only where it is published. Zimbabwe’s local response remains uncertain.</small>
-      <a href="https://www.swpc.noaa.gov/products/3-day-forecast">View NOAA’s forecast →</a>
-    </section>
     <section>
       <div className={styles.label}>Zimbabwe Space Weather Review</div>
       <h3 id="weekly-news">Seven days of regional changes</h3>

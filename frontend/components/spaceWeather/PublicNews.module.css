@@ -24,27 +24,35 @@
 .week div {display:contents}
 
 /* Zimbabwe Space Weather Today */
-.paper .today {background:linear-gradient(135deg,#06243d,#030b16 70%);border-color:#2a73a8;box-shadow:0 0 0 1px #0f3a5c inset}
-.answers {display:grid;gap:.75rem;margin:.9rem 0 1.1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
-.answers div {display:grid;gap:.25rem;align-content:start;border-left:3px solid #50cfff;padding-left:.9rem}
+.edition .today {
+  display:grid; gap:.55rem; min-width:0; padding:.8rem; border-radius:8px;
+  background:#000; color:#fff; color-scheme:dark; --text:#fff; --text-muted:#fff;
+}
+.today p,.today .answers {margin:0;color:#e1f2ff;font-size:.78rem;line-height:1.45}
+.today .reading {display:block;min-width:0;border:1px solid #244d73;border-radius:8px;background:#000}
+.today .reading summary {border:0;width:100%;height:100%;list-style:none;color:#fff}
+.today .reading summary::-webkit-details-marker {display:none}
+.today .reading[open] summary {height:auto}
+.today .reading:hover,.today .reading[open],.today .reading:focus-within {border-color:#4dbbff}
+.today .staticReading {cursor:default;color:#fff}
+.today .readingNote,.today .explanation {
+  width:100%;border-top:1px solid #174166;padding-top:.35rem;margin-top:.35rem;
+  color:#e8f6ff;font-size:.75rem;line-height:1.4;overflow-wrap:anywhere
+}
+.today .explanation {padding:.55rem .7rem;margin:0;text-align:center}
+.today .proseValue {font-size:.9rem;line-height:1.35;font-weight:650;overflow-wrap:anywhere;white-space:normal}
+.today .expand {font-size:.68rem;color:#6ecfff;margin-top:.4rem;font-weight:700}
+.today .expand::after {content:" +"}
+.today .reading[open] .expand::after {content:" \2212"}
+.context summary {cursor:pointer;font-size:.82rem;color:#6ecfff;font-weight:700}
+.today .answers {display:grid;gap:.75rem;margin-top:.6rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.answers div {display:grid;gap:.25rem;align-content:start;border-left:2px solid #50cfff;padding-left:.8rem}
 .answers b {color:#fff}
-.answers span {color:#fff}
-.todayGrid {display:grid;gap:.7rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
-.todayItem {display:grid;gap:.2rem;align-content:start;padding:.7rem .85rem;border:1px solid #1d4467;border-left-width:4px;border-radius:7px;background:#04101d;min-width:0}
-.todayItem small {margin:0;font-size:.75rem;letter-spacing:.04em;text-transform:uppercase}
-.todayItem b {color:#fff;font-size:.98rem;line-height:1.3;overflow-wrap:anywhere}
-.todayItem span {color:#fff;font-size:.82rem}
-.tone_ok {border-left-color:#3fd68f}
-.tone_watch {border-left-color:#ffbd64}
-.tone_alert {border-left-color:#ff6b6b}
-.tone_off {border-left-color:#6d869b}
 
 /* Three-day outlook */
-.classes {display:grid;gap:.8rem;margin:1rem 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
-.classCard {border:1px solid #1d4467;border-radius:8px;padding:.85rem 1rem;background:#04101d;min-width:0}
-.classCard p {margin:.55rem 0;font-size:.9rem}
-.classCard small {margin-top:.2rem}
-.tag {display:inline-block;padding:.15rem .55rem;border-radius:999px;background:#0b3a5e;color:#8fdcff;font-size:.74rem;font-weight:700;letter-spacing:.03em}
+.edition .today .outlookHeading {margin:.2rem 0 0;color:#fff;font-size:.95rem;letter-spacing:normal;text-transform:none}
+.outlookFooter {display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;color:#c6deef;font-size:.77rem}
+.outlookFooter a {color:#6ecfff;font-weight:700}
 
 /* Category navigation */
 .chips {display:flex;flex-wrap:wrap;gap:.5rem}
@@ -93,9 +101,9 @@
 .paper .section p {margin:.25rem 0 0}
 
 .edition {display:grid;gap:1rem;min-width:0;color-scheme:dark;scroll-margin-top:5rem;background:var(--diagram-fill-deep,#000)}
-.paper .forecastJump {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .8rem;padding:.8rem 1rem;border:1px solid #266080;border-radius:8px;background:linear-gradient(105deg,#0a2b46,#0a162c);text-decoration:none}
+.today .forecastJump {color:#50cfff;display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .8rem;padding:.8rem 1rem;border:1px solid #266080;border-radius:8px;background:linear-gradient(105deg,#0a2b46,#0a162c);text-decoration:none}
 .forecastJump span {color:white;font-size:.76rem;letter-spacing:.08em;text-transform:uppercase}
-.paper .forecastJump:hover,.paper .forecastJump:focus-visible {border-color:#50cfff;text-decoration:underline}
+.today .forecastJump:hover,.today .forecastJump:focus-visible {border-color:#50cfff;text-decoration:underline}
 .forecastFeature {scroll-margin-top:6rem;min-width:0}
 .forecastFeature > p {margin:.7rem .4rem 0;color:#bdd7ec;font-size:.92rem;line-height:1.55}
 
@@ -126,18 +134,14 @@
 /* Light public edition matching the news front page. NOAA graphics keep their own dark backgrounds. */
 .edition {background:#f5f8fd;border-radius:14px;padding:clamp(8px,1.5vw,22px);color:#0a1935;scroll-margin-top:5rem;color-scheme:light}
 .edition .paper {color:#0a1935}
-.edition .paper :is(article,section,.today,.regionalData,.classCard,.todayItem,.empty) {background:#fff;border-color:#d3e1f3;color:#0b2040;box-shadow:0 2px 8px #21466c0b}
+.edition .paper :is(article,section,.regionalData,.empty) {background:#fff;border-color:#d3e1f3;color:#0b2040;box-shadow:0 2px 8px #21466c0b}
 .edition .paper :is(.nationalDesk,.regionalDesk) {background:transparent;box-shadow:none}
-.edition .paper :is(h2,h3,h4,p,b,.answers span,.todayItem span,.stats) {color:#0a1935}
+.edition .paper :is(h2,h3,h4,p,b,.stats) {color:#0a1935}
 .edition .paper :is(small,.updates,.meta,.note),.edition .forecastFeature>p {color:#445b76}
 .edition .paper :is(.label,.section h4,summary,a,.actions button) {color:#0359b3}
 .edition .paper :is(.forecastJump,.heatMapLink,.actions button:hover) {color:#fff}
 .edition .paper .nationalDesk>div:first-of-type .card,.edition .paper .nationalDesk>article {background:linear-gradient(120deg,#fff,#eaf4ff);border-color:#91bde9}
 .edition .paper .regionalDesk .card {border-top-color:#21997d}
 .edition .paper .breaking {border-color:#da443a}
-.edition .paper .todayItem {border-left-color:#66829d}
-.edition .paper .tone_ok {border-left-color:#138767}
-.edition .paper .tone_watch {border-left-color:#e89820}
-.edition .paper .tone_alert {border-left-color:#d24439}
 .edition .chips button {color:#123a69;background:white;border-color:#adc8e6}
 .edition .chips .chipActive,.edition .chips button:hover {background:#045aca;color:white}
