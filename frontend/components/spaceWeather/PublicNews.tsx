@@ -133,7 +133,7 @@ function StoryVisual({story}: {story: NewsStory}) {
       // eslint-disable-next-line @next/next/no-img-element
       ? <img src={visual.url} alt={visual.alt} loading="lazy" decoding="async"/>
       : heatMap
-        ? <DeferredMount minHeight={220} fallback={<div className={styles.heatMapLoading} role="status">Loading live TEC map…</div>}>
+        ? <DeferredMount minHeight={420} fallback={<div className={styles.heatMapLoading} role="status">Loading live TEC map…</div>}>
             <NewsTecHeatMap />
           </DeferredMount>
         : null}
@@ -141,12 +141,13 @@ function StoryVisual({story}: {story: NewsStory}) {
   </figure>;
 }
 
-function StoryCard({story}: {story: NewsStory}) {
+function StoryCard({story, hideMaps = false}: {story: NewsStory; hideMaps?: boolean}) {
+  const mapVisual = story.visual?.type === "station_tec" || story.visual?.type === "cors_network";
   const live = story.status === "live";
   const state = live ? "Live" : story.status === "open" ? (story.version > 1 ? "Updated" : "") :
     story.status === "superseded" ? "Superseded" : story.status === "resolved" || story.status === "closed" ? "Resolved" : "";
   return <article className={styles.card + (story.severity >= 3 ? " " + styles.breaking : "")}>
-    <StoryVisual story={story}/>
+    {!(hideMaps && mapVisual) && <StoryVisual story={story}/>}
     <div className={styles.cardBody}>
       <div className={styles.label}>{categoryLabel[story.category] || story.category} &middot; {Math.max(1, story.reading_minutes || 1)} min read
         {story.severity >= 3 && <span className={styles.badge + " " + styles.badgeAlert}>Breaking</span>}
@@ -416,7 +417,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
       {selected === "latest" && !visible.length && stories.length > 0 &&
         <p className={styles.note}>All current stories are in the national and regional sections above.</p>}
       <div className={styles.feed}>
-        {visible.slice(0, shown).map(story => <StoryCard key={story.id} story={story}/>)}
+        {visible.slice(0, shown).map(story => <StoryCard key={story.id} story={story} hideMaps/>)}
         {!visible.length && !matchesAbove.length && <div className={styles.empty}>
           {emptyCategory[selected] || (stories.length ? "No stories have been published in this category yet." :
             data ? "No stories are supported by current measurements. Assessment Pending." : "Loading space weather news…")}

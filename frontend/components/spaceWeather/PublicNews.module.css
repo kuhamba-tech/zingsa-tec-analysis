@@ -65,9 +65,9 @@
 .visual img {display:block;width:100%;aspect-ratio:16/10;object-fit:cover;background:#000}
 .visual figcaption {padding:.45rem .8rem;font-size:.72rem;color:#fff;line-height:1.35}
 .map {display:block;width:100%;height:auto;max-height:260px}
-.paper .heatMapLink {display:block;position:relative;height:220px;margin:0;overflow:hidden;background:#06182a;color:inherit;font-weight:inherit}
-.heatMapLink :global(.cors-map-shell) {height:220px !important;pointer-events:none}
-.heatMapLoading {display:grid;place-items:center;height:220px;color:#8fdcff;font-size:.8rem;background:#06182a}
+.paper .heatMapLink {display:block;position:relative;height:420px;margin:0;overflow:hidden;background:#06182a;color:inherit;font-weight:inherit}
+.heatMapLink :global(.cors-map-shell) {height:420px !important;pointer-events:none}
+.heatMapLoading {display:grid;place-items:center;height:420px;color:#8fdcff;font-size:.8rem;background:#06182a}
 .tile {display:grid;place-items:center;min-height:84px;padding:.8rem 1rem;background:linear-gradient(120deg,#093354,#041320);border-bottom:1px solid #1d4467;color:#8fdcff;font-size:.78rem;font-weight:700;letter-spacing:.07em;text-transform:uppercase;text-align:center}
 .badge {display:inline-block;margin-left:.55rem;padding:.08rem .5rem;border-radius:999px;background:#0b3a5e;color:#8fdcff;font-size:.7rem;letter-spacing:.04em;vertical-align:middle}
 .badgeAlert {background:#5a1d1d;color:#ffb3b3}
@@ -117,7 +117,7 @@
 @media(min-width:850px) {
   .paper .nationalDesk {grid-template-columns:repeat(2,minmax(0,1fr))}
   .nationalDesk > h2,.nationalDesk > article,.nationalDesk > p,.nationalDesk > div:first-of-type,.nationalDesk > div:nth-of-type(2):last-child {grid-column:1/-1}
-  .paper .nationalDesk > div:first-of-type .card:has(.visual),.paper .regionalFeed > div:only-child .card:has(.visual) {grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);grid-template-rows:auto;align-items:center}
+  .paper .nationalDesk > div:first-of-type .card:has(.visual),.paper .regionalFeed > div:only-child .card:has(.visual) {grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-rows:auto;align-items:center}
   .nationalDesk > div:first-of-type .visual,.regionalFeed > div:only-child .visual {order:2}
   .nationalDesk > div:not(:first-of-type) .visual {display:none}
 }

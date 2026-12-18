@@ -26,7 +26,7 @@ const CorsMap = dynamic(() => import("@/components/maps/CorsMap"), {
 });
 
 /** Compact live TEC heat map for news cards. Uses measured CORS VTEC only. */
-export default function NewsTecHeatMap({ height = 220 }: { height?: number }) {
+export default function NewsTecHeatMap({ height = 420 }: { height?: number }) {
   const [stations, setStations] = useState<Station[]>(() => {
     const cached = peekStations();
     return cached.length ? cached : corsRegistryStations();
