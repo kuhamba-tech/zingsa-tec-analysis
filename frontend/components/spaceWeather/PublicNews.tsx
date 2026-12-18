@@ -356,7 +356,10 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
     solar={itemStatus("solar") || solar}
     magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : global)}
     ionosphere={n?.percent != null ? signed(n.percent) + "% TEC" : stationMean != null ? stationMean.toFixed(1) + " TECU" : itemStatus("ionosphere") || "Pending"}
-    gnss={quality?.startsWith("RTK fixes available") ? quality.split(" with ")[0] : itemStatus("gnss") || "Unverified"}
+    gnss={quality?.startsWith("RTK fixes available") ? quality.split(" with ")[0]
+      : /within its typical range|no measurable ionospheric/i.test(itemStatus("gnss") || "") ? "Within typical range"
+      : /unverified|pending/i.test(quality || itemStatus("gnss") || "") ? "Unverified"
+      : itemStatus("gnss") || "Unverified"}
     sunImage={sunImage} trend={data?.series?.vtec}
     fallback={title} summary={today?.answers.zimbabwe || change} openStory={openStory}/>
   <div className={styles.paper}>

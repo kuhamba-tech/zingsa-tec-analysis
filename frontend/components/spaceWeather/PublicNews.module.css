@@ -122,3 +122,22 @@
   .nationalDesk > div:not(:first-of-type) .visual {display:none}
 }
 .edition [id] {scroll-margin-top:6rem}
+
+/* Light public edition matching the news front page. NOAA graphics keep their own dark backgrounds. */
+.edition {background:#f5f8fd;border-radius:14px;padding:clamp(8px,1.5vw,22px);color:#0a1935;scroll-margin-top:5rem;color-scheme:light}
+.edition .paper {color:#0a1935}
+.edition .paper :is(article,section,.today,.regionalData,.classCard,.todayItem,.empty) {background:#fff;border-color:#d3e1f3;color:#0b2040;box-shadow:0 2px 8px #21466c0b}
+.edition .paper :is(.nationalDesk,.regionalDesk) {background:transparent;box-shadow:none}
+.edition .paper :is(h2,h3,h4,p,b,.answers span,.todayItem span,.stats) {color:#0a1935}
+.edition .paper :is(small,.updates,.meta,.note),.edition .forecastFeature>p {color:#445b76}
+.edition .paper :is(.label,.section h4,summary,a,.actions button) {color:#0359b3}
+.edition .paper :is(.forecastJump,.heatMapLink,.actions button:hover) {color:#fff}
+.edition .paper .nationalDesk>div:first-of-type .card,.edition .paper .nationalDesk>article {background:linear-gradient(120deg,#fff,#eaf4ff);border-color:#91bde9}
+.edition .paper .regionalDesk .card {border-top-color:#21997d}
+.edition .paper .breaking {border-color:#da443a}
+.edition .paper .todayItem {border-left-color:#66829d}
+.edition .paper .tone_ok {border-left-color:#138767}
+.edition .paper .tone_watch {border-left-color:#e89820}
+.edition .paper .tone_alert {border-left-color:#d24439}
+.edition .chips button {color:#123a69;background:white;border-color:#adc8e6}
+.edition .chips .chipActive,.edition .chips button:hover {background:#045aca;color:white}
