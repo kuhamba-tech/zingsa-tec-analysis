@@ -92,7 +92,7 @@
 .paper .section h4 {margin:0;color:#50cfff;font-size:.74rem;letter-spacing:.07em;text-transform:uppercase}
 .paper .section p {margin:.25rem 0 0}
 
-.edition {display:grid;gap:1rem;min-width:0}
+.edition {display:grid;gap:1rem;min-width:0;color-scheme:dark;scroll-margin-top:5rem;background:var(--diagram-fill-deep,#000)}
 .paper .forecastJump {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .8rem;padding:.8rem 1rem;border:1px solid #266080;border-radius:8px;background:linear-gradient(105deg,#0a2b46,#0a162c);text-decoration:none}
 .forecastJump span {color:white;font-size:.76rem;letter-spacing:.08em;text-transform:uppercase}
 .paper .forecastJump:hover,.paper .forecastJump:focus-visible {border-color:#50cfff;text-decoration:underline}
@@ -121,3 +121,4 @@
   .nationalDesk > div:first-of-type .visual,.regionalFeed > div:only-child .visual {order:2}
   .nationalDesk > div:not(:first-of-type) .visual {display:none}
 }
+.edition [id] {scroll-margin-top:6rem}

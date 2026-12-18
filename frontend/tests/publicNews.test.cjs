@@ -9,6 +9,7 @@ const code = ts.transpileModule(fs.readFileSync("components/spaceWeather/PublicN
 }).outputText;
 const component = {};
 new Function("exports", "require", code)(component, id => {
+  if (id === "./NewsFrontPage") return {default: () => null};
   if (id === "./DeferredMount") return {default: ({fallback}) => fallback};
   if (id === "next/dynamic") return {default: () => () => null};
   return id.endsWith(".css") ? {default:{}} : require(id);

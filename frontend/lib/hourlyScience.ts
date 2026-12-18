@@ -170,6 +170,7 @@ export type HourlyScience = {
   news_candidates?: NewsStory[];
   public_news?: {
     national: NewsArea; regions: Record<string, NewsArea>; total: number;
+    provinces?: Record<string, NewsArea>;
     kp: number | null; kp_time: string | null; assessed: string; latest: string | null;
     recent_storm: string | null; lesson: string; window: number;
     event: { key: string; kind: string; storm: number; direction: number; area: string | null; first: string };

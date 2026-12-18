@@ -1,3 +1,4 @@
+import NewsFrontPage from "./NewsFrontPage";
 import { useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { LiveStationVtecSeries, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
@@ -146,7 +147,7 @@ function StoryCard({story, hideMaps = false}: {story: NewsStory; hideMaps?: bool
   const live = story.status === "live";
   const state = live ? "Live" : story.status === "open" ? (story.version > 1 ? "Updated" : "") :
     story.status === "superseded" ? "Superseded" : story.status === "resolved" || story.status === "closed" ? "Resolved" : "";
-  return <article className={styles.card + (story.severity >= 3 ? " " + styles.breaking : "")}>
+  return <article id={"story-" + story.id} className={styles.card + (story.severity >= 3 ? " " + styles.breaking : "")}>
     {!(hideMaps && mapVisual) && <StoryVisual story={story}/>}
     <div className={styles.cardBody}>
       <div className={styles.label}>{categoryLabel[story.category] || story.category} &middot; {Math.max(1, story.reading_minutes || 1)} min read
@@ -332,15 +333,33 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
         <a href="/space-weather/?tab=analysis">Read the scientific analysis →</a>
       </article>
   );
-  return <div className={styles.edition}>
+  function openStory(story: NewsStory) {
+    setSelected("latest");
+    setShown(Math.max(pageSize, stories.indexOf(story)+1));
+    requestAnimationFrame(() => {
+      const card = document.getElementById("story-" + story.id);
+      const details = card?.querySelector("details");
+      if (details) details.open = true;
+      card?.scrollIntoView({block:"start"});
+      details?.querySelector("summary")?.focus({preventScroll:true});
+    });
+  }
+  const itemStatus = (key:string) => today?.items.find(item => item.key === key)?.status;
+  const quality = itemStatus("surveying");
+  const sunImage = data?.solar_gallery?.find(image => image.key === "aia304")?.url
+    || data?.solar?.aia193?.url || data?.solar_gallery?.find(image => image.key === "aia193")?.url || null;
+  const frontNational = national.length ? national : stories.filter(story => !isRegional(story) &&
+    ["today", "tec", "gnss", "infrastructure"].includes(story.category)).slice(0, 1);
+  return <div className={styles.edition} id="news-front">
+  <NewsFrontPage stories={stories} national={frontNational} regional={isRegional} local={local}
+    stamp={cat(today?.assessed || news?.assessed || latestStationTime)}
+    solar={itemStatus("solar") || solar}
+    magnetic={itemStatus("geomagnetic") || (kp != null ? global + " (Kp " + kp + ")" : global)}
+    ionosphere={n?.percent != null ? signed(n.percent) + "% TEC" : stationMean != null ? stationMean.toFixed(1) + " TECU" : itemStatus("ionosphere") || "Pending"}
+    gnss={quality?.startsWith("RTK fixes available") ? quality.split(" with ")[0] : itemStatus("gnss") || "Unverified"}
+    sunImage={sunImage} trend={data?.series?.vtec}
+    fallback={title} summary={today?.answers.zimbabwe || change} openStory={openStory}/>
   <div className={styles.paper}>
-    <header>
-      <div><strong>ZINGSA SPACE WEATHER NEWS</strong><br/>National Space Weather Intelligence Platform</div>
-      <nav aria-label="News sections" className={styles.deskLinks}>
-        <a href="#national-news">National</a><a href="#regional-news">Regional</a>
-        {graphics && <a href="#public-noaa-outlook">Forecast</a>}
-      </nav>
-    </header>
     <section className={styles.nationalDesk} aria-labelledby="national-news">
       <h2 id="national-news">National news</h2>
       {national.map(story => <div key={story.id} id={"featured-" + story.id}>
@@ -435,7 +454,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
   <div className={styles.paper}>
     <section>
       <div className={styles.label}>Space weather forecast · three-day outlook · {cat(outlook?.updated)}</div>
-      <h3>{graphics ? "What the outlook means for Zimbabwe" : "Three-day outlook"}</h3>
+      <h3 id={graphics ? undefined : "public-noaa-outlook"}>{graphics ? "What the outlook means for Zimbabwe" : "Three-day outlook"}</h3>
       <p>Four kinds of information are kept separate: verified international forecasts, current Zimbabwe observations, conditional local outlooks and validated Zimbabwe-specific forecasts.</p>
       <div className={styles.classes}>
         <div className={styles.classCard}>
@@ -481,7 +500,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
     </section>
     <section>
       <div className={styles.label}>Zimbabwe Space Weather Review</div>
-      <h3>Seven days of regional changes</h3>
+      <h3 id="weekly-news">Seven days of regional changes</h3>
       <p>{anyHistory ? "Average difference from the reference in TECU. Blue means above and amber means below. Gaps indicate insufficient history." : "The chart needs matching observations from earlier days."}</p>
       {anyHistory && <div className={styles.week}><span>CAT</span>{news?.weekly.map(d => <span key={d.date}>{d.date.slice(8)}</span>)}
         {bands.map(b => <div key={b}><span>{b}</span>{news?.weekly.map(d => {
@@ -502,7 +521,7 @@ export default function PublicNews({data, status, now, days, renderForecast, sol
       </details>
     </section>
     <section><div className={styles.label}>GNSS and technology · Infrastructure protection</div>
-      <h3>What it means for your work</h3>
+      <h3 id="news-impacts">What it means for your work</h3>
       {sectors.map(([name,body]) => <details key={name}><summary>{name}</summary><p>{body}</p></details>)}
       <details><summary>Scientific discoveries</summary><p>Research updates will appear here after source verification and editorial review.</p></details>
       <a href="/gic-monitor/">View electricity network monitoring →</a>
