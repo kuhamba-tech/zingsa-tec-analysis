@@ -391,3 +391,55 @@ def test_every_event_story_answers_the_five_questions_in_order():
         # the mechanism is explained in words, not just numbers
         assert len(story["sections"][1]["text"].split()) >= 25, template
         assert "sections" in public_view({**story, "id": "x", "status": "open", "version": 1, "updates": []})
+
+
+def test_opposing_regions_use_separate_baselines_and_one_regional_headline():
+    now = at(21)
+    data = bulletin(now, {**dict.fromkeys(NORTH, 10), **dict.fromkeys(SOUTH, -8)})
+    result = assess(data, now)
+    story = next(c for c in result["candidates"] if c["template"] == "opposing_regions")
+    assert story["evidence"] == dict(north=50, south=-40, kp=2)
+    assert "negative_disturbance" not in templates(result)
+    assert "local_disturbance_quiet" not in templates(result)
+
+
+def test_wind_story_requires_fresh_wind_and_typical_tec():
+    now = at(11)
+    data = bulletin(now)
+    data["metrics"]["speed"] = dict(latest=610, time=now.isoformat())
+    assert "fast_wind_typical_tec" in templates(assess(data, now))
+    data["metrics"]["speed"]["time"] = (now - timedelta(hours=2)).isoformat()
+    assert "fast_wind_typical_tec" not in templates(assess(data, now))
+    data = bulletin(now, everywhere(10))
+    data["metrics"]["speed"] = dict(latest=610, time=now.isoformat())
+    assert "fast_wind_typical_tec" not in templates(assess(data, now))
+
+
+def test_periods_compare_like_hours_and_sector_reports_require_measurements():
+    now = at(10)
+    past = history(now)
+    for hour in (9, 18, 19):
+        when = at(hour, day=13 if hour > 10 else 14)
+        past.append(dict(observed=when.isoformat(), kp=2, regions={
+            "Northern": dict(matched=3, percent=20, delta=4),
+            "Southern": dict(matched=1, percent=35, delta=7)}))
+    data = bulletin(now, past=past)
+    data["local"] = dict(roti_max=1.3)
+    items = {row["key"]: row for row in assess(data, now)["today"]["items"]}
+    assert "Midday" in items["daytime"]["detail"] and "+10.0%" in items["daytime"]["detail"]
+    assert "Northern +20.0%" in items["nighttime"]["detail"]
+    assert "Southern" not in items["nighttime"]["detail"]
+    assert items["mining"]["status"] == PENDING
+    assert "unverified" in items["surveying"]["status"]
+    assert items["agriculture"]["tone"] == "watch"
+    data["local"].update(positioning_quality="degraded", rtk_fix_availability_percent=65)
+    items = {row["key"]: row for row in assess(data, now)["today"]["items"]}
+    assert "65%" in items["surveying"]["status"] and "uncertain" in items["surveying"]["status"]
+
+
+def test_national_depletion_uses_network_percentage():
+    now = at(10)
+    data = bulletin(now, {**everywhere(-7), **dict.fromkeys(NORTH, -10)}, kp=6)
+    story = next(c for c in assess(data, now)["candidates"] if c["template"] == "negative_disturbance")
+    assert story["evidence"]["percent"] == data["public_news"]["national"]["percent"]
+    assert story["evidence"]["region"] == "Zimbabwe"

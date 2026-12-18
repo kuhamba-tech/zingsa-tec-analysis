@@ -53,7 +53,76 @@ def valid_station(row, end):
             and end - 20 * MINUTE <= t <= end)
 
 
-def build_news(bulletin, archive, now):
+PROVINCE_SITES = {
+    "Mashonaland Central": ("cent",),
+    "Mashonaland West": ("karo", "kari"),
+    "Mashonaland East": ("muto", "chiv"),
+    "Harare": ("zinh", "hara", "hacy"),
+    "Manicaland": ("chim", "muta"),
+    "Midlands": ("mata", "gwer", "kwek", "gokw"),
+    "Masvingo": ("masv", "chir", "gutu"),
+    "Matabeleland North": ("lupa", "tsho", "vicf", "bing", "nkay"),
+    "Matabeleland South": ("beit", "gsu"),
+    "Bulawayo": ("bula",),
+}
+
+
+def provincial_reports(stations, previous, roti_rows, registry, now):
+    reports = {}
+    prior = previous.get("stations") or {}
+    for province, codes in PROVINCE_SITES.items():
+        sites = {c: stations[c] for c in codes if c in stations}
+        area = summarize(list(sites.values()), 2)
+        findings = []
+        for code, row in sites.items():
+            old = prior.get(code) or {}
+            sign = row.get("direction")
+            pct = row.get("percent")
+            if not numeric(pct) or not numeric(row.get("score")):
+                continue
+            # Require spatial agreement or persistence at the same site.
+            if sign and sign * pct >= 20 and (area["direction"] == sign or old.get("direction") == sign):
+                kind = "above" if sign > 0 else "below"
+                row["provincial_anomaly"] = True
+            elif old.get("provincial_anomaly") and abs(pct) <= 10 and not sign:
+                kind = "near"
+            else:
+                continue
+            findings.append(dict(code=code, site=registry[code].name, kind=kind, time=row["time"],
+                                 value=row["value"], percent=pct, reference=row["reference"],
+                                 persistent=bool(sign and old.get("direction") == sign)))
+        for row in roti_rows:
+            code = row.get("code")
+            t = stamp(row.get("observed_at"))
+            if (code in codes and code in registry and t and now - 15 * MINUTE <= t <= now
+                    and numeric(row.get("roti")) and row["roti"] >= 1 and (row.get("satellites") or 0) >= 4):
+                findings.append(dict(code=code, site=registry[code].name, kind="roti",
+                                     time=row["observed_at"], value=row["roti"]))
+        reports[province] = dict(**area, sites=list(sites), findings=findings)
+    return reports
+
+
+def period_assessments(history, regions, now):
+    """One assessment per CAT clock hour, comparing each hour with its own baseline."""
+    slots = {}
+    for t, record in sorted(history.items()):
+        if now - DAY < t < now and record.get("regions"):
+            slots[(t + CAT).hour] = record["regions"]
+    slots[(now + CAT).hour] = regions
+    periods = {}
+    for label, hours in (("Morning", range(5, 11)), ("Midday", range(11, 14)),
+                         ("Afternoon", range(14, 18)), ("Nighttime", (*range(18, 24), *range(5)))):
+        periods[label] = {}
+        for name in (*BANDS, "Eastern", "Western"):
+            rows = [(slots.get(h, {}).get(name) or {}) for h in hours]
+            values = [r["percent"] for r in rows if (r.get("matched") or 0) >= 2
+                      and numeric(r.get("percent")) and numeric(r.get("delta"))]
+            if len(values) >= 2:
+                periods[label][name] = dict(percent=mean(values), hours=len(values))
+    return periods
+
+
+def build_news(bulletin, archive, now, *, roti_rows=()):
     registry = {s.code.lower().rstrip("_"): s for s in zingsa_cors_stations()
                 if not is_surveyor_general(s.code.lower().rstrip("_"))}
     history = {}
@@ -79,7 +148,7 @@ def build_news(bulletin, archive, now):
         comparison = reference(row["value"], list(past.values()), cutoff=cutoff) if row["samples"] >= 2 else {}
         stations[code] = {**row, **comparison}
 
-    groups = {name: [] for name in (*BANDS, "Eastern", "Western")}
+    groups = {name: [] for name in (*BANDS, "Eastern", "Western", "Northeastern", "Southeastern")}
     for code, row in stations.items():
         s = registry[code]
         groups["Northern" if s.lat > -18.2 else "Central" if s.lat > -20.2 else "Southern"].append(row)
@@ -87,6 +156,10 @@ def build_news(bulletin, archive, now):
             groups["Eastern"].append(row)
         elif s.lon <= 29:
             groups["Western"].append(row)
+        if s.lat > -18.2 and s.lon >= 31:
+            groups["Northeastern"].append(row)
+        if s.lat <= -20.2 and s.lon >= 30.5:
+            groups["Southeastern"].append(row)
     regions = {k: summarize(v, 2) for k, v in groups.items()}
     national = summarize(list(stations.values()), 5)
     if any(not regions[k]["matched"] for k in BANDS):
@@ -129,7 +202,9 @@ def build_news(bulletin, archive, now):
             point[name] = mean(diffs) if diffs else None
             point[name + "_hours"] = len(diffs)
         week.append(point)
-    return dict(stations=stations, national=national, regions=regions, total=len(registry), window=window,
+    provinces = provincial_reports(stations, previous, roti_rows, registry, now)
+    return dict(stations=stations, national=national, regions=regions, provinces=provinces, total=len(registry), window=window,
+                periods=period_assessments(history, regions, now),
                 weekly=week, event=event, kp=k, kp_time=kp["time"] if k is not None else None,
                 recent_storm=max(recent).isoformat() if recent else None,
                 lesson=EDUCATION[event.get("lesson", ((now+CAT).date().toordinal() // 3) % 3)],

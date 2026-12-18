@@ -1564,7 +1564,7 @@ async def _science_bulletin(now: datetime):
 
 
     try:
-        bulletin["public_news"] = build_news(bulletin, archive, now)
+        bulletin["public_news"] = build_news(bulletin, archive, now, roti_rows=local_roti)
     except Exception:
         log.exception("Public news analysis unavailable")
     try:

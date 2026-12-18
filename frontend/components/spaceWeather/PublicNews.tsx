@@ -1,8 +1,19 @@
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import type { LiveStationVtecSeries, SolarActivityFull, SpaceWeatherCurrent } from "@/lib/types";
-import type { HourlyScience, NewsStory, NewsVisual } from "@/lib/hourlyScience";
+import type { HourlyScience, NewsStory } from "@/lib/hourlyScience";
 import type { SolarBriefOutlookDay } from "@/lib/api";
+import DeferredMount from "./DeferredMount";
 import styles from "./PublicNews.module.css";
+
+const NewsTecHeatMap = dynamic(() => import("./NewsTecHeatMap"), {
+  ssr: false,
+  loading: () => (
+    <div className={styles.heatMapLoading} role="status">
+      Loading live TEC map…
+    </div>
+  ),
+});
 
 const hour = 3600000;
 const fmt = new Intl.DateTimeFormat("en-GB", {
@@ -40,44 +51,86 @@ const emptyCategory: Record<string, string> = {
 };
 const pageSize = 9;
 
-function storyCategories(story: NewsStory) {
-  return story.categories?.length ? story.categories : [story.category];
+/** One reading on a five-level scale. Level is null when the measurement is missing, stale or has no reference. */
+type Gauge = { key: string; label: string; level: number | null; word: string; value: string; note: string };
+type GaugeGroup = { key: "sun" | "magnetosphere" | "ionosphere"; title: string; subtitle: string; gauges: Gauge[] };
+
+const levelColours = ["#3fd68f", "#a6e05a", "#ffbd64", "#ff8a4c", "#ff6b6b"];
+const levelNames = ["Quiet", "Elevated", "Active", "Strong", "Extreme"];
+
+/** 1 plus the number of thresholds the value has reached. */
+function rank(value: number, cuts: number[]) {
+  return 1 + cuts.filter(cut => value >= cut).length;
 }
 
-/** Real station positions from the ZINGSA CORS network, coloured by measured deviation. Nothing is interpolated. */
-function StationMap({visual}: {visual: Extract<NewsVisual, {type: "station_tec" | "cors_network"}>}) {
-  const points = visual.points.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
-  if (!points.length) return null;
-  const pad = .5;
-  const lons = points.map(p => p.lon), lats = points.map(p => p.lat);
-  const minLon = Math.min(...lons) - pad, minLat = Math.min(...lats) - pad, maxLat = Math.max(...lats) + pad;
-  const k = Math.cos(((minLat + maxLat) / 2) * Math.PI / 180);
-  const spanX = Math.max(.5, (Math.max(...lons) + pad - minLon) * k), spanY = Math.max(.5, maxLat - minLat);
-  const scale = Math.min(360 / spanX, 260 / spanY);
-  const width = spanX * scale + 40, height = spanY * scale + 40;
-  const colour = (percent: number | null) =>
-    percent == null ? "#8fa9bd" : percent > 5 ? "#53d7ff" : percent < -5 ? "#ffbd64" : "#3fd68f";
-  return <svg className={styles.map} viewBox={`0 0 ${width.toFixed(0)} ${height.toFixed(0)}`} role="img"
-    aria-label={visual.caption}>
-    <rect width={width} height={height} fill="#06182a"/>
-    {points.map(p => <circle key={p.code} cx={20 + (p.lon - minLon) * k * scale} cy={20 + (maxLat - p.lat) * scale}
-      r={7} fill={colour(visual.type === "station_tec" ? p.percent : null)} stroke="#030b16" strokeWidth={2}>
-      <title>{(p.name || p.code) + (p.value != null ? " · " + p.value.toFixed(1) + " " + (visual.unit || "TECU") : "") +
-        (p.percent != null ? " · " + signed(p.percent) + "% from typical" : "")}</title>
-    </circle>)}
-  </svg>;
+function GroupIcon({kind}: {kind: GaugeGroup["key"]}) {
+  const common = {width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6,
+    strokeLinecap: "round" as const, "aria-hidden": true};
+  if (kind === "sun") return <svg {...common}><circle cx="12" cy="12" r="4.2"/>
+    {[0, 45, 90, 135, 180, 225, 270, 315].map(a => <line key={a} x1="12" y1="2.6" x2="12" y2="5.2" transform={`rotate(${a} 12 12)`}/>)}</svg>;
+  if (kind === "magnetosphere") return <svg {...common}><circle cx="12" cy="12" r="2.2"/>
+    <path d="M12 9.8C12 4 20 4 20 12S12 20 12 14.2"/><path d="M12 9.8C12 4 4 4 4 12s8 8 8 2.2"/></svg>;
+  return <svg {...common}><path d="M3 18c3-8 15-8 18 0"/><path d="M6 18c2-5 10-5 12 0"/><path d="M9.5 18c1-2 3-2 4 0"/></svg>;
+}
+
+function GaugeBar({gauge}: {gauge: Gauge}) {
+  const {level} = gauge;
+  return <div className={styles.gauge} role="img"
+    aria-label={gauge.label + ": " + gauge.word + (level ? ", level " + level + " of 5" : "")}>
+    <span className={styles.gaugeLabel}>{gauge.label}</span>
+    <div className={styles.bar + (level == null ? " " + styles.barOff : "")} aria-hidden="true">
+      {[5, 4, 3, 2, 1].map(step => {
+        const on = level != null && step <= level;
+        return <i key={step} className={on ? styles.on + (step === level ? " " + styles.current : "") : undefined}
+          style={on ? {background: levelColours[step - 1], color: "#03101c"} : undefined}>
+          {step === level ? "Lv." + step : ""}</i>;
+      })}
+    </div>
+    <b className={styles.gaugeWord} style={level ? {color: levelColours[level - 1]} : undefined}>{gauge.word}</b>
+    <span className={styles.gaugeValue}>{gauge.value}</span>
+    <span className={styles.gaugeNote}>{gauge.note}</span>
+  </div>;
+}
+
+/** Current-status board: every gauge comes from a live measurement, and a missing one is shown as unavailable. */
+function StatusBoard({groups, updated}: {groups: GaugeGroup[]; updated: string}) {
+  return <div className={styles.board} aria-label="Current space weather status">
+    <div className={styles.boardHead}>
+      <span>Current status</span>
+      <span className={styles.legend} aria-label="Level scale">
+        {levelNames.map((name, index) => <span key={name}>
+          <i style={{background: levelColours[index]}}/>Lv.{index + 1} {name}</span>)}
+      </span>
+      <span>{updated}</span>
+    </div>
+    <div className={styles.groups}>
+      {groups.map(group => <div key={group.key} className={styles.group + " " + styles["group_" + group.key]}>
+        <div className={styles.groupHead}><GroupIcon kind={group.key}/>
+          <span><b>{group.title}</b><span>{group.subtitle}</span></span></div>
+        <div className={styles.gauges}>{group.gauges.map(gauge => <GaugeBar key={gauge.key} gauge={gauge}/>)}</div>
+      </div>)}
+    </div>
+  </div>;
+}
+
+function storyCategories(story: NewsStory) {
+  return story.categories?.length ? story.categories : [story.category];
 }
 
 function StoryVisual({story}: {story: NewsStory}) {
   const visual = story.visual;
   if (!visual) return <div className={styles.tile}>{categoryLabel[story.category] || story.category}</div>;
+  const heatMap = visual.type === "station_tec" || visual.type === "cors_network";
   return <figure className={styles.visual}>
     {visual.type === "image"
       // eslint-disable-next-line @next/next/no-img-element
       ? <img src={visual.url} alt={visual.alt} loading="lazy" decoding="async"/>
-      : <StationMap visual={visual}/>}
-    <figcaption>{visual.caption}{visual.time ? " · " + cat(visual.time) : ""} · {visual.credit}
-      {visual.type === "station_tec" && " · Blue above, amber below, green near typical, grey no comparison."}</figcaption>
+      : heatMap
+        ? <DeferredMount minHeight={220} fallback={<div className={styles.heatMapLoading} role="status">Loading live TEC map…</div>}>
+            <NewsTecHeatMap />
+          </DeferredMount>
+        : null}
+    <figcaption>{heatMap ? "Live Zimbabwe TEC heat map" : visual.caption}{visual.time ? " · " + cat(visual.time) : ""} · {visual.credit}</figcaption>
   </figure>;
 }
 

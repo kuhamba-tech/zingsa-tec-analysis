@@ -8,7 +8,11 @@ const code = ts.transpileModule(fs.readFileSync("components/spaceWeather/PublicN
   compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 const component = {};
-new Function("exports", "require", code)(component, id => id.endsWith(".css") ? {default:{}} : require(id));
+new Function("exports", "require", code)(component, id => {
+  if (id === "./DeferredMount") return {default: ({fallback}) => fallback};
+  if (id === "next/dynamic") return {default: () => () => null};
+  return id.endsWith(".css") ? {default:{}} : require(id);
+});
 const now = Date.parse("2026-12-17T22:00:00Z");
 const time = new Date(now).toISOString();
 const render = props => renderToStaticMarkup(React.createElement(component.default, {now, days:[], status:"", ...props}));
@@ -116,8 +120,8 @@ test("stories with sections show the five questions in order; older stories fall
 test("real visuals render, and stories without one get a plain category tile instead of stock art", () => {
   const points = [{code:"A",name:"Harare",lat:-17.8,lon:31,value:20,percent:12},{code:"B",name:"Bulawayo",lat:-20.1,lon:28.6,value:18,percent:-9}];
   const map = render({data:{metrics:{},news_candidates:[{...story,visual:{type:"station_tec",points,unit:"TECU",time,caption:"Latest TEC",credit:"ZINGSA"}}]}});
-  assert.match(map,/<svg/);
-  assert.match(map,/Harare/);
+  assert.match(map,/Loading live TEC map/);
+  assert.match(map,/Live Zimbabwe TEC heat map/);
   const sun = render({data:{metrics:{},news_candidates:[{...story,visual:{type:"image",url:"https://sdo.example/aia193.jpg",alt:"AIA 193",caption:"Sun",credit:"NASA SDO / GSFC"}}]}});
   assert.match(sun,/<img src="https:\/\/sdo.example\/aia193.jpg"/);
   const plain = render({data:{metrics:{},news_candidates:[story]}});

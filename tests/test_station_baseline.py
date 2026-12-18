@@ -43,6 +43,30 @@ def test_baseline_records_never_look_like_a_storm_or_an_event():
     assert news["recent_storm"] is None
 
 
+def _summary(value, kp=1.0, flux="B4.2"):
+    data = bulletin(value)
+    data["metrics"]["kp"]["latest"] = kp
+    data["solar"] = dict(flux_level=flux)
+    data["metrics"]["xray"] = dict(latest=4.2e-7)
+    data["public_news"] = build_news(data, baseline(20, 20), NOW)
+    return assess(data, NOW)
+
+
+def test_summary_explains_what_the_readings_mean_instead_of_listing_numbers():
+    result = _summary(20)
+    answers = result["today"]["answers"]
+    assert "no flare is disturbing" in answers["international"]
+    assert "storms begin at Kp 5" in answers["international"]
+    assert "behaving normally" in answers["zimbabwe"]
+    daily = next(c for c in result["candidates"] if c["template"] == "daily_summary")
+    assert [s["key"] for s in daily["sections"]] == ["what", "why", "now", "affects", "next"]
+
+
+def test_a_storm_is_linked_to_the_atmosphere_without_claiming_causation():
+    answers = _summary(20, kp=7)["today"]["answers"]
+    assert "G3 storm" in answers["international"] and "electron content" in answers["international"]
+
+
 def test_large_but_normal_variation_is_not_flagged_and_says_so():
     # Every station is far below its average, but the past days vary widely, so no disturbance is flagged.
     past = []
